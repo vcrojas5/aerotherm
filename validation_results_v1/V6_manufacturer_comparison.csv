@@ -1,0 +1,2 @@
+reference_temperature_C,predicted_temperature_C,difference_C,assumed_ambient_C,motor_efficiency,heat_generation_W,model_h_W_m2K,required_steady_h_W_m2K
+46.0,241.38993444661457,195.38993444661457,25.0,0.75,100.67145,56.71788531484779,600.48085347655

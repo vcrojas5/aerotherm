@@ -1,0 +1,2 @@
+design_id,mode,speed,start_temp_C,full_temp_C,mean_cooling_Wh,maximum_cooling_Wh,worst_esc_C,worst_motor_C,minimum_soc,minimum_esc_margin_C,minimum_system_margin_C,all_nominal_feasible,all_system_margins_met,all_esc_margins_met
+30,adaptive,0.5,55.0,80.0,0.007408320999013708,0.013504822785174387,79.89520876399206,76.88277569390284,0.3820111660569483,5.104791236007941,3.1172243060971567,True,False,True

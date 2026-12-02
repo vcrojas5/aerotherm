@@ -1,0 +1,13 @@
+test,metric,value,tolerance,status
+V1 Energy conservation,Maximum energy residual (J),9.455106919631362e-09,0.0001,PASS
+V2 Mass conservation,Maximum mass-flow residual (kg/s),0.0,1e-12,PASS
+V3 Analytical motor verification,Maximum temperature error (C),1.6918022538447985e-11,0.01,PASS
+V4 Numerical convergence,Baseline vs refined temperature error (C),7.652004541114366e-08,0.01,PASS
+V5 Equal-temperature limiting case,Maximum heat-transfer rate (W),0.0,1e-10,PASS
+V6 Manufacturer comparison,Version 2 absolute discrepancy (C),37.49356877115842,,DISCREPANCY
+V7 Motor sensitivity,Cases meeting motor threshold,24.0,,INVESTIGATED
+V8 Analytical battery verification,Maximum battery temperature error (C),7.105427357601002e-14,0.01,PASS
+V9 Coupled ESC and heat sink verification,Maximum coupled temperature error (C),3.6791256263768446e-08,0.01,PASS
+V10 SSSF cooling energy balance,Maximum airflow energy residual (W),4.440892098500626e-15,1e-08,PASS
+V11 Cooling air temperature bounds,Maximum temperature-bound violation (C),0.0,1e-08,PASS
+V12 System-wide uncertainty screening,Successfully simulated cases,19.0,,INVESTIGATED

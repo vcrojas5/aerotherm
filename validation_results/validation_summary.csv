@@ -1,0 +1,8 @@
+test,metric,value,tolerance,status
+V1 Energy conservation,Maximum absolute residual (J),9.455106919631362e-09,0.0001,PASS
+V2 Mass conservation,Mass-flow residual (kg/s),0.0,1e-12,PASS
+V3 Analytical verification,Maximum temperature error (C),82.15215473577956,0.01,FAIL
+V4 Numerical convergence,Baseline vs refined solution (C),7.652004541114366e-08,0.01,PASS
+V5 Thermal equilibrium,Maximum heat transfer at equal T (W),0.0,1e-10,PASS
+V6 Manufacturer comparison,Temperature difference (C),37.49356877115844,,DISCREPANCY
+V7 Motor sensitivity,Cases meeting motor threshold,24.0,,INVESTIGATED
