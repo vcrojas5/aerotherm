@@ -29,7 +29,9 @@ for (const m of FLIGHTS.filter((x) => !SPECIAL.includes(x.id))) {
         const r = fly(m, { ...style, seed });
         assert.equal(r.status, "delivered", `${name}/${seed}: ${JSON.stringify(r.failure)}`);
         // the streets are narrow: a sloppy pilot may graze a wall now and then
-        if (name === "quick") assert.equal(r.bumps, 0, `${name}/${seed} bumps`);
+        // (Dinner Rush: the leg out of the drive-in threads the giant donut's
+        // hole; the quick pilot may clip its rim once on a seed, never a wall)
+        if (name === "quick") assert.ok(r.bumps <= (m.id === "dinner-rush" ? 1 : 0), `${name}/${seed} bumps ${r.bumps}`);
         else assert.ok(r.bumps <= 8, `${name}/${seed} bumps ${r.bumps}`);
         assert.ok(r.time < m.timeLimit * 0.75, `${name}/${seed} took ${r.time} s of ${m.timeLimit}`);
       }
@@ -43,9 +45,9 @@ test("every level is a short, dense flight: 1 to about 4 minutes for a quick pil
     const r = fly(m, { ...STYLES.quick, seed: SEEDS[0], boost: m.boost ? "straights" : undefined, corners: CORNERS, strategy: m.id === "cool-budget" ? "Optimized" : undefined });
     assert.equal(r.status, "delivered", m.id);
     // First Delivery (the first hop) and Street Race (one lap) take about
-    // 2 minutes; the San Francisco relay (2.4 km and its pickup) and Dinner
-    // Rush (four orders, 2.1 km) a little over 4 (measured 3:58-4:10, 4:22)
-    const cap = { "cool-budget": 255, "dinner-rush": 290 }[m.id] ?? 240;
+    // 2 minutes; the San Francisco relay (1.4 km and its pickup) about 2:35;
+    // Dinner Rush (four orders, 2.1 km) a little over 4 (measured 4:22)
+    const cap = { "dinner-rush": 290 }[m.id] ?? 240;
     assert.ok(r.time > (["first-delivery", "street-race"].includes(m.id) ? 60 : 90) && r.time < cap, `${m.id}: ${r.time} s`);
   }
 });
@@ -228,14 +230,14 @@ test("Cool on a Budget: fans off cut out; Max empties the charge, then cuts out;
     const run = (o, style = STYLES.quick) => fly(m, { ...style, seed, ...o });
     const auto = run({ strategy: "Optimized" });
     assert.equal(auto.status, "delivered", `auto/${seed}`);
-    assert.ok(auto.time > 220 && auto.time < 255, `about a 4 minute flight (${auto.time} s)`);
+    assert.ok(auto.time > 140 && auto.time < 170, `about a 2:35 flight (${auto.time} s)`);
     assert.ok(auto.orders[0].pickupT < 25, `picked up at Steiner & Hayes at ${auto.orders[0].pickupT} s`);
     assert.deepEqual(auto.stars.map((x) => x.earned), [true, true, true], `auto/${seed}: esc ${esc(auto).peak}, used ${used(auto)}`);
     assert.ok(auto.peakMargins.find((x) => x.label === "Motor").margin > 2, "the motors are never the problem");
     // fans off the whole way (the hand-over setting): the ESCs cut out and the drone falls
     const off = run({ strategy: "Passive" });
     assert.equal(off.failure?.component, "ESC", `off/${seed}`);
-    assert.ok(off.failure.t < 200, `off cuts out before 3:20 (${off.failure.t})`);
+    assert.ok(off.failure.t < 120, `off cuts out before 2:00 (${off.failure.t})`);
     assert.ok(off.crash && off.crash.height > 10, `and falls (${off.crash?.height} m)`);
     assert.equal(off.coolingWh, 0);
     // Max the whole way: the charge is gone in under a minute, then the ESCs cut out before the finish
@@ -244,6 +246,7 @@ test("Cool on a Budget: fans off cut out; Max empties the charge, then cuts out;
     assert.equal(max.failure?.component, "ESC", `max/${seed}`);
     assert.ok(max.failure.t > max.charge.emptyAt + 60 && max.failure.t < auto.time - 10, `max cuts out at ${max.failure.t}`);
     // saving the charge, then Auto at the heat beep (8 °C from the limit): lands with every star
+    // (the ESCs are handed over at 78 °C, past the beep, so it sounds at once)
     const save = run({ strategy: "Passive", switchAt: { esc: 77, strategy: "Optimized" } });
     assert.deepEqual(save.stars.map((x) => x.earned), [true, true, true], `save>auto/${seed}`);
     // ...but Max at the beep spends the charge too fast and still cuts out
@@ -259,8 +262,9 @@ test("Cool on a Budget: fans off cut out; Max empties the charge, then cuts out;
   // ESC star on most seeds (the level forgives a late switch, not none)
   const sloppy = SEEDS.map((seed) => fly(m, { ...STYLES.sloppy, seed, strategy: "Optimized" }));
   assert.ok(sloppy.every((r) => r.status === "delivered"), "sloppy on Auto lands");
-  const quickEsc = Math.max(...SEEDS.map((seed) => esc(fly(m, { ...STYLES.quick, seed, strategy: "Optimized" })).peak));
-  assert.ok(sloppy.every((r) => esc(r).peak > quickEsc), `sloppy ESC peaks ${sloppy.map((r) => esc(r).peak.toFixed(1))} vs quick ${quickEsc.toFixed(1)}`);
+  // (seed by seed: on the short city route the gap is small, 0.1-1.2 °C)
+  const quickEsc = SEEDS.map((seed) => esc(fly(m, { ...STYLES.quick, seed, strategy: "Optimized" })).peak);
+  assert.ok(sloppy.every((r, i) => esc(r).peak > quickEsc[i]), `sloppy ESC peaks ${sloppy.map((r) => esc(r).peak.toFixed(1))} vs quick ${quickEsc.map((x) => x.toFixed(1))}`);
   const late = SEEDS.map((seed) => fly(m, { ...STYLES.sloppy, seed, strategy: "Passive", switchAt: { t: 60, strategy: "Optimized" } }));
   assert.ok(late.every((r) => r.status === "delivered"), "a late switch to Auto still lands");
   assert.ok(late.filter((r) => !r.stars[1].earned).length >= 2, `late-switch ESC peaks ${late.map((r) => esc(r).peak.toFixed(1))}`);

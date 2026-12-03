@@ -161,6 +161,8 @@ button { font: inherit; color: inherit; }
    as the rings do; a lighter glass than the other panels lets the
    street show through. */
 .quiz { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); width: min(600px, max(360px, calc(100vw - 560px))); padding: 8px 14px 10px; background: rgba(13, 23, 36, 0.66); border-top: 3px solid var(--air); }
+/* the rings are behind it at the top (climbing to a gate): the lower spot, above the prompt banner and the bottom bar */
+.quiz.low { top: auto; bottom: 260px; }
 .quiz.in { animation: quizin 0.28s cubic-bezier(.2,.7,.2,1); }
 @keyframes quizin { from { opacity: 0; transform: translate(-50%, -8px); } to { opacity: 1; transform: translate(-50%, 0); } }
 .quiz .q { font-size: 16px; font-weight: 600; line-height: 1.28; }

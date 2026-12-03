@@ -13,7 +13,7 @@ import { storedThermal } from "../physics/thermal.js";
 import { timeToLimit } from "../sim/forecast.js";
 import { bearing, turnCue } from "../render/guide.js";
 import { RING_RADIUS } from "../sim/world.js";
-import { quizLead, quizCardOn } from "./quizCue.js";
+import { quizLead, quizCardOn, QUIZ_CUE } from "./quizCue.js";
 import { coach, windAt, windWord } from "./coach.js";
 
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
@@ -786,15 +786,19 @@ export class Hud {
     // A quiz gate's question card shows only as the gate draws near
     // (ui/quizCue.js); until then the objective says one is coming.
     // (only while the gate is the objective: not on the way to a pickup)
-    const q = s.mission.free || (s.objective && s.objective().kind !== "gate") ? null : s.currentQuestion;
+    // While the winch works at a pad (you are stopped), the next leg's
+    // question already shows: a short leg (LA's burger stand to USC is
+    // about 80 m) would otherwise leave no time to read it.
+    const winching = !s.mission.free && s.hold > 0 && !!s.currentTask;
+    const q = s.mission.free || (s.objective && s.objective().kind !== "gate" && !winching) ? null : s.currentQuestion;
     let quizOn = false;
-    if (q) {
+    if (q && g && g.quiz !== undefined) {
       const dx = g.center.x - pos.x, dz = g.center.z - pos.z, d = Math.hypot(dx, dz) || 1e-6;
       // closing speed, or most of the ground speed while still turning onto
       // the gate's street (it will be closing at that speed a moment later)
       const closing = Math.max((p.flight.vel.x * dx + p.flight.vel.z * dz) / d, 0.75 * Math.hypot(p.flight.vel.x, p.flight.vel.z));
       if (this.quizGate !== g.index) { this.quizGate = g.index; this.quizShown = false; this.quizLead = quizLead(q); }
-      quizOn = this.quizShown = quizCardOn({ dist: d, closing, lead: this.quizLead, shown: this.quizShown });
+      quizOn = this.quizShown = (winching && d <= QUIZ_CUE.maxDist) || quizCardOn({ dist: d, closing, lead: this.quizLead, shown: this.quizShown });
     } else { this.quizGate = null; this.quizShown = false; }
     if (s.mission.free) {
       this.objBody.innerHTML =`<div class="big">Free flight</div><div class="small">${fx(p.ambient, 0)} °C air, ${p.payload.toFixed(1)} kg payload, ${p.strategy === "Manual" ? `fans ${Math.round(p.control.speed * 100)} %` : `fans ${fanName(p.strategy)}`}</div>`;
@@ -996,10 +1000,16 @@ export class Hud {
       // The rings must never sit under the card: when they reach it (in
       // the last second or so before the gate, once the choice is made)
       // it steps aside, and comes back only 40 px clear of them.
+      // If they are behind it at the top (climbing toward a gate right after
+      // take-off, the rings sit high on screen), it drops to the lower spot,
+      // above the status bar, before giving up and stepping aside.
       const wasHidden = this.quiz.hidden;
       this.quiz.hidden = false;
-      const r = this.quiz.getBoundingClientRect(), box = this.quizRingBox(g, project), m = this.quizBlocked ? 40 : -1;
-      this.quizBlocked = !!box && box.left < r.right + m && box.right > r.left - m && box.top < r.bottom + m && box.bottom > r.top - m;
+      const box = this.quizRingBox(g, project), m = this.quizBlocked ? 40 : -1;
+      const hits = () => { const r = this.quiz.getBoundingClientRect(); return !!box && box.left < r.right + m && box.right > r.left - m && box.top < r.bottom + m && box.bottom > r.top - m; };
+      this.quiz.classList.remove("low");
+      if (hits()) { this.quiz.classList.add("low"); if (hits()) this.quiz.classList.remove("low"); }
+      this.quizBlocked = hits();
       if (this.quizBlocked) this.quiz.hidden = true;
       else if (wasHidden) { this.quiz.classList.remove("in"); void this.quiz.offsetWidth; this.quiz.classList.add("in"); }
     } else { this.quiz.hidden = true; this.quizBlocked = false; }

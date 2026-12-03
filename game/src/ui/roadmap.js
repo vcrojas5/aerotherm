@@ -34,7 +34,7 @@ export const ROADMAP = [
   { id: "first-delivery", city: "New York", lon: -74.0, lat: 40.7, icon: "liberty", head: [0, 0], label: "below",
     place: "New York", goal: `Your first job: pick up medicine at the foot of the Statue of Liberty, fly ${n(M["first-delivery"].quiz.length)} quiz gates through Midtown Manhattan and drop it on the hospital roof by Central Park. Fly through the right answer.` },
   { id: "cool-budget", city: "San Francisco", lon: -122.4, lat: 37.8, icon: "bridge", head: [-52, -40], label: "above",
-    place: "San Francisco", goal: `Take over a drone with hot ESCs on a ${M["cool-budget"].ambient} °C day, pick up an insulin cooler and fly it across town under the Golden Gate. Its fans run on a ${Math.round(M["cool-budget"].coolingCharge * 1000)} mWh cooling charge: spend it well or the ESCs cut out.` },
+    place: "San Francisco", goal: `Take over a drone with hot ESCs on a ${M["cool-budget"].ambient} °C day, pick up an insulin cooler and fly it over Lombard Street to the Financial District. Its fans run on a ${Math.round(M["cool-budget"].coolingCharge * 1000)} mWh cooling charge: spend it well or the ESCs cut out.` },
   { id: "dinner-rush", city: "Los Angeles", lon: -118.2, lat: 34.1, icon: "palm", head: [-44, 40], label: "below",
     place: "Los Angeles", goal: "A warm night and half a battery: tacos, burgers for Prof. Penkova at USC, donuts and hot dogs to pick up and drop on the customers' roofs before the 20 % reserve cuts the power." },
   { id: "street-race", city: "Paris", lon: 2.35, lat: 48.9, icon: "eiffel", head: [0, 0], label: "below",

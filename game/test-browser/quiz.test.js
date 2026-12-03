@@ -43,11 +43,11 @@ function flyAndSample(maxSeconds) {
     const g = s.nextGate;
     if (!g || g.quiz === undefined || s.done) continue;
     const p = s.player.flight.pos, d = Math.hypot(g.center.x - p.x, g.center.z - p.z);
-    const rec = out.gates[g.index] ?? (out.gates[g.index] = { index: g.index, firstShown: null, maxShown: 0, shownSec: 0, comingUp: false, comingUpWhileShown: false });
+    const rec = out.gates[g.index] ?? (out.gates[g.index] = { index: g.index, firstShown: null, firstAtPad: false, maxShown: 0, shownSec: 0, comingUp: false, comingUpWhileShown: false });
     const card = vis(document.querySelector("#hud .panel.quiz"));
     const tip = document.querySelector("#hud .hud-objective .quiz-tip");
     if (card) {
-      if (rec.firstShown === null) rec.firstShown = d;
+      if (rec.firstShown === null) { rec.firstShown = d; rec.firstAtPad = s.hold > 0; }
       rec.maxShown = Math.max(rec.maxShown, d);
       rec.shownSec += 0.2;
       if (tip?.classList.contains("soon")) rec.comingUpWhileShown = true;
@@ -93,7 +93,8 @@ describe("Quiz gate cards", { skip: SKIP, timeout: 30 * 60 * 1000 }, () => {
           assert.ok(g.firstShown <= QUIZ_CUE.maxDist + 4, `${at}: first shown ${g.firstShown.toFixed(0)} m out (max ${QUIZ_CUE.maxDist})`);
           assert.ok(g.maxShown <= QUIZ_CUE.hideDist + 4, `${at}: shown ${g.maxShown.toFixed(0)} m out`);
           // ...but early enough to read and pick a ring
-          assert.ok(g.firstShown >= QUIZ_CUE.minDist - 6, `${at}: first shown only ${g.firstShown.toFixed(0)} m out`);
+          // (or already while the winch worked at the pad before a short leg: stopped, time to read)
+          assert.ok(g.firstShown >= QUIZ_CUE.minDist - 6 || g.firstAtPad, `${at}: first shown only ${g.firstShown.toFixed(0)} m out`);
           assert.ok(g.shownSec >= 3, `${at}: up for only ${g.shownSec.toFixed(1)} s`);
           assert.equal(g.comingUpWhileShown, false, `${at}: the objective still said "coming up" with the card up`);
         }

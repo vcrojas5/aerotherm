@@ -139,20 +139,21 @@ export const ROUTE_MESA_TOUR = {
 };
 
 // San Francisco (src/locations/san-francisco.js; N-S streets every 110 m,
-// E-W every 75 m): the relay for Cool on a Budget, about 2.5 km, in the
-// afternoon sea breeze from the west-north-west. Past the Painted Ladies,
-// up Steiner under an AI billboard and through another's hoop, west along
-// the Marina INTO the wind (under a third billboard), under the Golden
-// Gate's deck over Fort Point and between the south tower's legs in the
-// gap wind, across the bay with the wind behind you, over the giant bread
-// bowl on Hyde Street Pier (quiz), up Hyde with the cable cars to the top
-// of Lombard, down the crooked block, along Columbus through Washington
-// Square (quiz) straight at the Transamerica Pyramid, down Montgomery
-// under two more billboards and through a third's slot to the hospital
-// roof. Gates in the city stay at 12-16 m (the street walls are 20 m and
-// up); the hill gates sit 10-13 m above the street, and every gate after
-// a hilltop is above the hilltop street, so a pilot who drops toward the
-// next gate never lands on the hill by mistake.
+// E-W every 75 m): the relay for Cool on a Budget, all in the city (the
+// Golden Gate is the backdrop), in the afternoon sea breeze from the
+// west-north-west. Past the Painted Ladies, up Steiner under an AI
+// billboard and through another's hoop to Marina Green (quiz), east along
+// the Marina to the cable car turnaround at Hyde (quiz), up Hyde to the
+// top of Lombard, down the crooked block, along Columbus past Washington
+// Square (quiz) and the fortune cookie straight at the Transamerica
+// Pyramid, down Montgomery under two more billboards and through a third's
+// slot to the hospital roof. Eight gates: the three quiz gates, and only
+// the fly-throughs and corners that set the line (the hoop, the top and
+// the foot of the crooked block, the Pyramid corner, the slot). Gates in
+// the city stay at 14-16 m (the street walls are 20 m and up); the hill
+// gates sit 9 m or more above the street, and every gate after a hilltop
+// is above the hilltop street, so a pilot who drops toward the next gate
+// never lands on the hill by mistake.
 export const ROUTE_SAN_FRANCISCO = {
   start: { x: -55, z: 0 },                    // Alamo Square, facing the Painted Ladies
   // the parcel waits on a pad in the corner plaza at Steiner & Hayes,
@@ -162,22 +163,13 @@ export const ROUTE_SAN_FRANCISCO = {
     { id: "hospital", kind: "hospital", name: "Financial District Hospital", at: "finish" },
   ],
   gates: [
-    { x: 0, y: 13, z: -190 },                 // under the first AI billboard
-    { x: 0, y: 14, z: -340 },                 // through the hoop billboard
+    { x: 0, y: 14, z: -340 },                 // up Steiner under the first AI billboard, then through the hoop billboard
     { x: 0, y: 14, z: -450, quiz: 0 },        // Marina Green
-    { x: -200, y: 14, z: -450 },              // into the wind, under the Marina billboard
-    { x: -330, y: 22, z: -450 },              // under the bridge approach
-    { x: -330, y: 26, z: -580 },              // over Fort Point, between the south tower's legs
-    { x: -330, y: 24, z: -660 },
-    { x: -80, y: 22, z: -660 },               // across the bay, wind behind you, Alcatraz ahead
-    { x: 220, y: 22, z: -660 },
-    { x: 220, y: 29, z: -545, quiz: 1 },      // over the chowder, under the lid
-    { x: 220, y: 35, z: -430 },               // up Hyde with the cable cars
-    { x: 220, y: 39, z: -375 },               // Hyde & Lombard, the top of Russian Hill
-    { x: 275, y: 30, z: -375 },               // low over the switchbacks
-    { x: 330, y: 16, z: -375 },               // Leavenworth, the bottom of the crooked block
+    { x: 220, y: 18, z: -453, quiz: 1 },      // the cable car turnaround at Hyde, the wind behind you (3 m north of the centre line: ring C clears Russian Hill's foot)
+    { x: 220, y: 39, z: -375 },               // up Hyde to the top of Lombard (Russian Hill)
+    { x: 330, y: 16, z: -375 },               // down the crooked block to Leavenworth
     { x: 440, y: 14, z: -300, quiz: 2 },      // Columbus Ave, Washington Square
-    { x: 550, y: 14, z: -225 },               // Columbus ends at the Pyramid
+    { x: 550, y: 14, z: -225 },               // past the fortune cookie, Columbus ends at the Pyramid
     { x: 550, y: 16, z: -60 },                // the billboard slot on Montgomery, the hospital on your left
   ],
   finish: { x: 600, z: -40, roof: 20, size: 40 },
@@ -247,9 +239,9 @@ export const ROUTE_HARBOR_DELIVERY = {
 // the A/B/C rings at 30 m, over the 26 m rooftops by the legs.
 // Prof. Penkova's order comes first (the burger stand, then her class at USC),
 // then the pier, the donut drive-in and Hollywood as before.
-// The depot: on the open avenue beside the Big Donut Drive-In (a clear
+// The depot: on the open ground beside the Big Donut Drive-In (a clear
 // 28 m square, nothing solid up to 40 m), close to the burger stand and USC.
-const LA_DEPOT = { x: -70, z: 128 };
+const LA_DEPOT = { x: -64, z: 98 };
 const LA_LEGS = [LA_DEPOT, LA_BURGER.pad, LA_USC.pad, LA_STOPS.r1, LA_STOPS.h1, LA_STOPS.r2, LA_STOPS.h2, LA_STOPS.r3, LA_STOPS.h3, LA_DEPOT];
 export const ROUTE_LA_DELIVERY = {
   start: { x: LA_DEPOT.x, z: LA_DEPOT.z },
@@ -343,7 +335,7 @@ export const MISSIONS = [
     victoria: { code: "FT-02", name: "Into the heat" },
     map: "san-francisco",
     title: "Cool on a Budget",
-    tagline: "A San Francisco heatwave, a stiff sea breeze and a 25 mWh cooling charge: keep the ESCs safe all the way across town.",
+    tagline: "A San Francisco heatwave, a stiff sea breeze and a 25 mWh cooling charge: keep the ESCs safe all the way across the city.",
     // 35 °C downtown: a hot September afternoon (Victoria's FT-02 air
     // temperature; San Francisco's record is 41 °C / 106 °F, 1 Sept 2017).
     ambient: 35,
@@ -353,47 +345,48 @@ export const MISSIONS = [
     delivery: parcel("Insulin cooler", 0.5, "alamo", "hospital"),
     rivals: [],
     quiz: ["fans-cool", "sssf", "ambient"],
-    // Relay: the drone has just flown 10 minutes of cruise at 35 °C with
+    // Relay: the drone has just flown 13 minutes of cruise at 35 °C with
     // its fans off, carrying a 2.1 kg parcel it dropped before the
     // hand-over (simulated in the model, in calm air), so its ESCs start at
-    // 71.8 °C. You pick up a 0.5 kg insulin cooler on Steiner at Hayes (the
-    // empty pod is 1.6 kg: 2.1 kg again), then fly the gates. The fans run
-    // on a 25 mWh cooling charge. The map's sea breeze (from 285 deg, 5 m/s
-    // at 10 m, gusts +-30 %, 1.35x through the Golden Gate; flight.js F8)
-    // pushes every drone: into it a held stick covers less ground, so the
-    // leg takes longer and the same power makes more heat per block.
+    // 78.3 °C, already past the 77 °C heat beep. You pick up a 0.5 kg
+    // insulin cooler on Steiner at Hayes (the empty pod is 1.6 kg: 2.1 kg
+    // again), then fly the gates. The fans run on a 25 mWh cooling charge.
+    // The map's sea breeze (from 285 deg, 5 m/s at 10 m, gusts +-30 %,
+    // 1.35x through the Golden Gate; flight.js F8) pushes every drone: into
+    // it a held stick covers less ground, so the leg takes longer and the
+    // same power makes more heat per block (this route runs mostly across
+    // or with it).
     // Measured with the keyboard pilot (test/playability.test.js, seeds
-    // 7919/15838/23757, corners 8): fans off cut out at 3:07-3:11 and the
-    // drone falls 13-14 m; Max empties the charge in 48 s and cuts out at
-    // 3:39-3:42; Auto (at most 50 % fan speed, so at most 1/8 of the power)
-    // lands at 3:58-4:10 with 18 mWh left and the ESCs 8.2-8.5 °C under
-    // their limit; off for the first 30 s, then Auto: 7.4-7.6 °C under;
-    // saving the charge until the heat beep (77 °C) then Auto: 5.8-6.1 °C;
-    // a sloppy pilot on Auto lands 0:30-0:50 later, 6.7-7.3 °C under (every
-    // star); a sloppy pilot who leaves the fans off for a minute lands
-    // 5.0-5.6 °C under (the ESC star on 1 seed of 3). Human-like variants
-    // (scratchpad sfh.mjs): three 8 s hovers at the quiz gates on Auto land
-    // with every star. The motors stay 11 °C under their limit. (A pilot
-    // that never brakes overshoots the Marina corner and pins itself on the
-    // Marina billboard's leg; held there with the stick forward, it runs
-    // the battery or the ESCs out: that, not the motors, is the trap.)
-    // Retuned for the pickup (the playtest found the old 11:40 hand-over at
-    // 75.4 °C too unforgiving for a fast human): the hand-over is 100 s
-    // shorter, 1.4 °C cooler.
-    prewarm: { seconds: 600, strategy: "Passive", speed: 0.8, payload: 2.1 },
+    // 7919/15838/23757, corners 8; quick = react 0.15 s, yaw tolerance 5
+    // deg; sloppy = 0.35 s, 10 deg; sea breeze on): fans off cut out at
+    // 1:38-1:39 (sloppy 1:25-1:28) and the drone falls 10-16 m; Max empties
+    // the charge in 48 s and cuts out at 2:19 (sloppy 2:08-2:19), before the
+    // finish; Auto (at most 50 % fan speed, so at most 1/8 of the power)
+    // lands at 2:32-2:37 with 16 mWh left and the ESCs 5.1-5.3 °C under
+    // their limit (every star); a sloppy pilot on Auto lands at 2:48-3:05,
+    // 4.5-5.0 °C under (every star); off for the first 30 s, then Auto:
+    // 3.7-3.8 °C under (sloppy 3.1-3.6: no ESC star); off for a minute,
+    // then Auto: 1.8 °C under (sloppy 1.4-1.6); Max for 15 s, then Auto:
+    // lands with the ESC star but uses 15.4-15.7 mWh (no charge star). The
+    // motors stay 7 °C or more under their limit. A big heat sink (12 x 25
+    // mm fins) lands with the fans off at 65-68 °C; a light one (8 x 10 mm)
+    // is over the limit at the hand-over. The route is about 1.4 km, half
+    // the old Golden Gate relay, so the hand-over is longer to keep the
+    // same choice: 13:10 (at 10:00, 71.8 °C, a fans-off pilot landed).
+    prewarm: { seconds: 790, strategy: "Passive", speed: 0.8, payload: 2.1 },
     coolingCharge: 0.025,
     defaultStrategy: "Passive",
-    timeLimit: 480,
-    par: 245,
+    timeLimit: 300,
+    par: 155,
     brief: [
-      "Take over a hot drone in a San Francisco heatwave, pick up an insulin cooler at Steiner & Hayes and fly it across town to the hospital. Its fans run on a 25 mWh cooling charge.",
-      "The last pilot flew 10 minutes with the fans off, so the ESCs start hot. When they near 85 °C, turn the fans on.",
+      "Take over a hot drone in a San Francisco heatwave, pick up an insulin cooler at Steiner & Hayes and fly it across the city to the hospital. Its fans run on a 25 mWh cooling charge.",
+      "The last pilot flew 13 minutes with the fans off, so the ESCs start hot, only 7 °C from their 85 °C limit. Turn the fans on.",
       "Max drains the charge at least 8 times faster than Auto, for little extra cooling. An empty charge stops the fans.",
       "The sea breeze pushes you: into it you cover less ground for the same power, so more heat per block.",
     ],
     stars: [
       { label: "Deliver without a cut-out", test: (r) => r.delivered },
-      { label: "Keep the ESCs 5.5 °C below their limit", test: (r) => r.delivered && r.peakMargins.find((m) => m.label === "ESC").margin >= 5.5 },
+      { label: "Keep the ESCs 4 °C below their limit", test: (r) => r.delivered && r.peakMargins.find((m) => m.label === "ESC").margin >= 4 },
       { label: "Land with half the cooling charge left", test: (r) => r.delivered && r.charge.leftWh >= r.charge.wh / 2 },
     ],
   },

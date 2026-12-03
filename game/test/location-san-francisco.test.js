@@ -6,7 +6,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildWorld, solidTop, ringCrossed, RING_RADIUS, ALTITUDE_CEILING } from "../src/sim/world.js";
+import { buildWorld, solidTop, ringCrossed, RING_RADIUS, QUIZ_SPACING, ALTITUDE_CEILING } from "../src/sim/world.js";
 import { MAPS } from "../src/sim/maps.js";
 import { MISSIONS, missionById } from "../src/sim/missions.js";
 import { Session, DT } from "../src/sim/session.js";
@@ -33,8 +33,8 @@ test("Cool on a Budget flies San Francisco; the map is registered and compact", 
   assert.equal(m.coolingCharge, 0.025);
   const w = world(), G = w.grid;
   assert.ok(G.maxX - G.minX <= 1200 && G.maxZ - G.minZ <= 1000, `${G.maxX - G.minX} x ${G.maxZ - G.minZ} m`);
-  // gates close together: no leg longer than 300 m
-  const pts = [m.route.start, ...m.route.gates];
+  // gates close together: no leg longer than 300 m (the first leg runs via the pickup)
+  const pts = [m.route.start, m.route.stops[0], ...m.route.gates];
   for (let i = 0; i < pts.length - 1; i++) assert.ok(Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z) <= 300, `leg ${i}`);
 });
 
@@ -42,19 +42,26 @@ test("AI billboards hang across the route: you fly under them, through the hoop 
   const w = world();
   // every billboard text is invented: no brand, just the joke
   assert.ok(BILLBOARD_TEXT.length >= 14);
-  for (const S of SPANS) {
+  // the route stays in the city: the Marina board (west of Steiner) is
+  // scenery now; every other board is on the route
+  const onRoute = SPANS.filter((S) => S.id !== "marina");
+  assert.ok(onRoute.length >= 5 && onRoute.some((S) => S.kind === "hoop") && onRoute.some((S) => S.kind === "slot"));
+  for (const S of onRoute) {
     const solids = w.buildings.filter((b) => b.kind === "sf-billboard" && b.span === S.id);
     assert.ok(solids.length >= 1, S.id);
     assert.ok(solids.every((b) => b.y0 > 0), `${S.id}: every panel is raised`);
     assert.equal(w.buildings.filter((b) => b.kind === "sf-billboard-leg" && b.span === S.id).length, 2, `${S.id}: two legs`);
-    // the route line where it crosses the board, interpolated between the gates either side
-    const pts = [{ ...m.route.start, y: 0 }, ...m.route.gates];
+    // the route line where it crosses the board, interpolated between the
+    // gates either side (from the pickup, 8 m over its pad on the ground,
+    // as in test/maps.test.js), well inside the street the board spans
+    const pts = [{ ...m.route.stops[0], y: 8 }, ...m.route.gates];
     let y = null;
     for (let i = 0; i < pts.length - 1 && y === null; i++) {
       const a = pts[i], b = pts[i + 1], along = S.along === "z" ? "z" : "x", other = along === "z" ? "x" : "z";
-      if (Math.abs(a[other] - S[other]) > 0.5 || Math.abs(b[other] - S[other]) > 0.5) continue;
+      if (a[along] === b[along]) continue;
       const t = (S[along] - a[along]) / (b[along] - a[along]);
-      if (t >= 0 && t <= 1) y = a.y + t * (b.y - a.y);
+      if (t < 0 || t > 1 || Math.abs(a[other] + t * (b[other] - a[other]) - S[other]) > S.half - RING_RADIUS) continue;
+      y = a.y + t * (b.y - a.y);
     }
     assert.ok(y !== null, `${S.id} is on the route`);
     const above = Math.min(...solids.filter((b) => b.y0 >= y).map((b) => b.y0)), below = Math.max(0, ...solids.filter((b) => b.h <= y).map((b) => b.h));
@@ -77,19 +84,18 @@ test("AI billboards hang across the route: you fly under them, through the hoop 
   assert.ok(fly(25).bumps >= 1);
 });
 
-test("Golden Gate Bridge: towers above the ceiling, you fly under the deck and between the south tower's legs", () => {
+test("the route stays in the city; the Golden Gate Bridge stands in the background, towers above the ceiling", () => {
   const w = world(), T = BRIDGE.tower;
+  // every gate is on land, east of the Presidio and south of the shore: no bridge or bay leg
+  for (const g of w.gates) for (const r of g.rings) assert.ok(r.x >= STREETS.steiner - QUIZ_SPACING && r.z > SHORE_Z, `ring at (${r.x}, ${r.z})`);
+  // few gates, each one meaning something: the three quiz gates and a handful of fly-throughs and corners
+  assert.equal(m.route.gates.length, 8);
+  assert.equal(m.route.gates.filter((g) => g.quiz !== undefined).length, 3);
+  assert.ok(gate(STREETS.steiner, SPANS.find((S) => S.kind === "hoop").z), "a gate in the hoop");
+  assert.ok(gate(STREETS.montgomery, SPANS.find((S) => S.kind === "slot").z), "a gate in the slot");
   const legs = w.buildings.filter((b) => b.kind === "sf-gg-leg");
   assert.equal(legs.length, 4);
   assert.ok(Math.max(...legs.map((b) => b.h)) > ALTITUDE_CEILING, "fly round the towers, not over");
-  const g = gate(BRIDGE.x, T.z);
-  assert.ok(g, "a gate between the legs");
-  const inner = T.legX - T.legW / 2;
-  assert.ok(inner - RING_RADIUS >= 9, `ring clears the legs by ${inner - RING_RADIUS} m`);
-  for (const z of [-450, T.z, -660]) {
-    const gg = gate(BRIDGE.x, z);
-    assert.ok(gg && gg.y + RING_RADIUS < BRIDGE.deckY0 - 10, `gate under the deck at z ${z}`);
-  }
   // the deck is solid from above and clear from below; the cable is solid where it hangs
   assert.equal(w.groundHeight(BRIDGE.x, -800, BRIDGE.deckTop + 0.5), BRIDGE.deckTop);
   assert.equal(w.groundHeight(BRIDGE.x, -800, 20), 0);
@@ -100,17 +106,18 @@ test("Golden Gate Bridge: towers above the ceiling, you fly under the deck and b
   assert.ok(cableY(T.z - BRIDGE.mainSpan / 2) - BRIDGE.deckTop > 1);
 });
 
-test("the giant bread bowl: the three quiz rings pass over the chowder and under the lid", () => {
+test("the quiz rings at the foot of Russian Hill clear the slope; the giant bread bowl is scenery on the pier", () => {
   const w = world(), g = m.route.gates.find((x) => x.quiz === 1);
-  assert.ok(Math.hypot(g.x - BOWL.x, g.z - BOWL.z) < 1);
+  assert.ok(g.x === STREETS.hyde && Math.abs(g.z - STREETS.marina) <= 4, "the cable car turnaround at Hyde, in the street");
   const wg = w.gates[m.route.gates.indexOf(g)];
   for (const r of wg.rings) {
-    assert.ok(Math.hypot(r.x - BOWL.x, r.z - BOWL.z) < BOWL.r, `ring ${r.label} is over the bowl`);
-    assert.ok(r.y - RING_RADIUS >= BOWL.rim + 1.5 && r.y + RING_RADIUS <= BOWL.lidY0 - 1.5, `ring ${r.label} between the rim and the lid`);
+    const top = topUnder(w, r.x, r.z, r.y);
+    // the drone flies through the ring's centre: 6 m or more above the slope, the rim clear of it
+    assert.ok(r.y - top >= 6 && r.y - RING_RADIUS > top + 1, `ring ${r.label}: centre ${r.y.toFixed(1)} m over ground ${top.toFixed(1)} m`);
   }
   // the bowl is solid to its rim, the lid only from lidY0
   assert.equal(w.groundHeight(BOWL.x, BOWL.z, BOWL.rim + 0.5), BOWL.rim);
-  assert.equal(topUnder(w, BOWL.x, BOWL.z, g.y), BOWL.rim);
+  assert.equal(topUnder(w, BOWL.x, BOWL.z, BOWL.lidY0 - 2), BOWL.rim);
 });
 
 test("hills: streets and houses follow the slope; the drone never sinks into the hill it sees", () => {
@@ -243,7 +250,7 @@ test("the sea breeze: from the west-north-west, stronger aloft and through the G
   assert.ok(avg((t) => at(lee.x, 8, lee.z, t)) < avg((t) => at(lee.x, tall.h + 20, lee.z, t)) * 0.75, "sheltered behind the block");
 });
 
-test("the bowl's quiz is answered over the chowder: the keyboard pilot passes every gate in order on Auto", () => {
+test("the keyboard pilot passes every gate in order on Auto and answers the three quiz gates", () => {
   const r = kbRun(m, { seed: 7919, corners: 8, strategy: "Optimized" });
   assert.equal(r.status, "delivered");
   assert.equal(r.quizCorrect, 3);
@@ -261,4 +268,38 @@ test("wind (W2): the gust factor the HUD shows is exactly the field's speed over
     hi = Math.max(hi, k); lo = Math.min(lo, k);
   }
   assert.ok(hi > 1.12 && lo < 0.9 && hi <= 1.3 + 1e-9 && lo >= 0.7 - 1e-9, `gust factor ${lo.toFixed(2)}-${hi.toFixed(2)}`);
+});
+
+test("Palace of Fine Arts: the rotunda is open under its dome, the peristyle stands round the lagoon, both clear of the Marina leg", async () => {
+  const { PALACE, PERISTYLE, ROTUNDA_GROUPS, lagoonShore } = await import("../src/locations/san-francisco.js");
+  const w = world(), R = PALACE.rot, A = PALACE.arc;
+  // solid under the dome, clear between the column groups: land on the podium, bump the dome
+  assert.equal(topUnder(w, R.x, R.z, 10), R.podium);
+  assert.ok(w.groundHeight(R.x, R.z, 30) >= R.atticTop);
+  assert.equal(ROTUNDA_GROUPS.length, 8);
+  const fly = (y) => {
+    const d = new DroneSim({ start: { x: R.x, y: 0, z: R.z + 30, yaw: 0 } });
+    d.flight.pos.y = y; d.flight.airborne = true;
+    for (let t = 0; t < 6; t += DT) d.step({ forward: 1, climb: 0 }, DT, w);
+    return d;
+  };
+  const low = fly(8);
+  assert.equal(low.bumps, 0, "straight through the rotunda between its columns");
+  assert.ok(low.flight.pos.z < R.z - 15, "and out the other side");
+  assert.ok(fly(25).bumps >= 1, "into the entablature");
+  // the peristyle: two wings, columns in two rows round the lagoon, a flower box over each group
+  assert.equal(PERISTYLE.cols.length, 2 * 2 * A.n);
+  assert.equal(PERISTYLE.planters.length, 6);
+  const shore = lagoonShore();
+  for (const c of PERISTYLE.cols) {
+    assert.ok(Math.hypot(c.x - A.x, c.z - A.z) > PALACE.lagoon + 2, "on the bank, not in the water");
+    assert.ok(Math.hypot(c.x - R.x, c.z - R.z) > 16, "clear of the rotunda's podium");
+    assert.ok(w.groundHeight(c.x, c.z, A.colTop - 0.5) >= A.colTop - 0.5, "each column solid");
+  }
+  // the water stops at the rotunda's apron and inside the grounds
+  for (const [x, z] of shore) { assert.ok(Math.hypot(x - R.x, z - R.z) >= PALACE.apron - 0.01); assert.ok(x > PALACE.x0 && x < PALACE.x1 && z > PALACE.z0 && z < PALACE.z1); }
+  // everything of the palace stays inside its block (off the Marina, the leg flown at 14 m along z -450)
+  for (const b of w.buildings.filter((x) => /rotunda|peristyle/.test(x.kind))) {
+    assert.ok(b.x - b.w / 2 >= PALACE.x0 && b.x + b.w / 2 <= PALACE.x1 && b.z - b.d / 2 >= PALACE.z0 && b.z + b.d / 2 <= PALACE.z1, `${b.kind} at (${b.x.toFixed(1)}, ${b.z.toFixed(1)}) inside the block`);
+  }
 });
