@@ -45,7 +45,7 @@ test("every level is a short, dense flight: 1 to about 4 minutes for a quick pil
     // First Delivery (the first hop) and Street Race (one lap) take about
     // 2 minutes; the San Francisco relay (2.4 km and its pickup) and Dinner
     // Rush (four orders, 2.1 km) a little over 4 (measured 3:58-4:10, 4:22)
-    const cap = { "cool-budget": 255, "dinner-rush": 270 }[m.id] ?? 240;
+    const cap = { "cool-budget": 255, "dinner-rush": 290 }[m.id] ?? 240;
     assert.ok(r.time > (["first-delivery", "street-race"].includes(m.id) ? 60 : 90) && r.time < cap, `${m.id}: ${r.time} s`);
   }
 });

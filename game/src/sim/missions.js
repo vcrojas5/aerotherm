@@ -245,19 +245,20 @@ export const ROUTE_HARBOR_DELIVERY = {
 // A quiz gate on every leg (to each pad and back to the depot), halfway
 // along it (two thirds of the way on the first, to climb out of the depot):
 // the A/B/C rings at 30 m, over the 26 m rooftops by the legs.
-const LA_LEGS = [LA_STOPS.hub, LA_STOPS.r1, LA_STOPS.h1, LA_BURGER.pad, LA_USC.pad, LA_STOPS.r2, LA_STOPS.h2, LA_STOPS.r3, LA_STOPS.h3, LA_STOPS.hub];
+// Prof. Penkova's order comes first (the burger stand, then her class at USC),
+// then the pier, the donut drive-in and Hollywood as before.
+const LA_LEGS = [LA_STOPS.hub, LA_BURGER.pad, LA_USC.pad, LA_STOPS.r1, LA_STOPS.h1, LA_STOPS.r2, LA_STOPS.h2, LA_STOPS.r3, LA_STOPS.h3, LA_STOPS.hub];
 export const ROUTE_LA_DELIVERY = {
   start: { x: LA_STOPS.hub.x, z: LA_STOPS.hub.z },
   courier: true,
   quizPlaza: { before: 30, after: 6, half: 25 },
   gates: LA_LEGS.slice(1).map((b, i) => { const a = LA_LEGS[i], t = i ? 0.5 : 0.67; return { x: a.x + t * (b.x - a.x), y: 30, z: a.z + t * (b.z - a.z), quiz: i, leg: i }; }),
   stops: [
-    ...["r1", "h1"].map((id) => ({ ...LA_STOPS[id] })),
     // Out-N-Back Burger's roof and USC's engineering building: both pads are
     // read off the map by their solids' kinds
     { id: "burger", kind: "restaurant", name: "Out-N-Back Burger", landmark: "burger-pad" },
     { id: "usc", kind: "home", name: "USC · Prof. Penkova", landmark: "usc-pad" },
-    ...["r2", "h2", "r3", "h3"].map((id) => ({ ...LA_STOPS[id] })),
+    ...["r1", "h1", "r2", "h2", "r3", "h3"].map((id) => ({ ...LA_STOPS[id] })),
   ],
   finish: { x: LA_STOPS.hub.x, z: LA_STOPS.hub.z, roof: 0, kind: "hub" },
 };
@@ -289,8 +290,8 @@ export const DINNER_RUSH = {
   pod: DELIVERY_POD_KG,
   ...WINCH,
   orders: [
-    { id: "o1", from: "r1", to: "h1", item: "Fish tacos for the night shift", mass: 1.6, promise: 45 },
     { id: "o2", from: "burger", to: "usc", item: "Two double-doubles and fries for AME 310", mass: 0.8, promise: 45 },
+    { id: "o1", from: "r1", to: "h1", item: "Fish tacos for the night shift", mass: 1.6, promise: 45 },
     { id: "o3", from: "r2", to: "h2", item: "A dozen donuts and two coffees", mass: 1.1, promise: 45 },
     { id: "o4", from: "r3", to: "h3", item: "Two chili dogs", mass: 0.6, promise: 45 },
   ],
@@ -419,14 +420,16 @@ export const MISSIONS = [
     // 45 s over the depot lands with 24 % (no battery star) or, on 2 seeds
     // of 3, hits the reserve at 5:31-5:44; hovering 2 minutes there, the
     // power is cut. (The fourth order, Prof. Penkova's, made the shift 0:53
-    // longer: the hand-over is 45 s earlier, so the battery numbers hold.)
-    prewarm: { seconds: 720, strategy: "Optimized", speed: 0.8 },
+    // longer: the hand-over is 45 s earlier, so the battery numbers hold.
+    // Flying her order FIRST adds about 0.5 km (USC is across town from the
+    // depot), so the hand-over is 50 s earlier again.)
+    prewarm: { seconds: 670, strategy: "Optimized", speed: 0.8 },
     endurance: true,
     timeLimit: 600,
     par: 330,
     brief: [
       "Pick up each order at its restaurant and drop it on the customer's roof (one goes to Prof. Penkova's AME 310 class at USC), then fly back to the hub.",
-      "You take over mid-shift: 12 minutes flown, about half the battery left. At the 20 % reserve the battery cuts the power.",
+      "You take over mid-shift: 11 minutes flown, about half the battery left. At the 20 % reserve the battery cuts the power.",
       "To pick up or drop off, land on the pad (or hover low over it) for three seconds while the winch works. Landed, the motors stop and use nothing.",
       "Hovering and climbing drain the battery fastest, and every order adds real mass. A straight line from pad to pad at 26-32 m is clear all the way, and it threads the giant Ferris wheel. Lower down, dive under the clapperboard, leave the donut stand through the donut's hole, follow the giant yellow arrow to Out-N-Back Burger, and look up at the villa: the HOLLYWOOD letters are big enough to fly through.",
     ],

@@ -37,7 +37,7 @@ const S = LA_STOPS;
 test("Dinner Rush flies in Los Angeles; the route's pads are the map's", () => {
   assert.equal(m.map, "los-angeles");
   assert.equal(m.victoria.code, "FT-04");
-  assert.deepEqual(ROUTE_LA_DELIVERY.stops.map((s) => s.id), ["r1", "h1", "burger", "usc", "r2", "h2", "r3", "h3"]);
+  assert.deepEqual(ROUTE_LA_DELIVERY.stops.map((s) => s.id), ["burger", "usc", "r1", "h1", "r2", "h2", "r3", "h3"]);
   for (const s of ROUTE_LA_DELIVERY.stops) if (LA_STOPS[s.id]) assert.deepEqual(s, LA_STOPS[s.id]);
   // Prof. Penkova's order: picked up on Out-N-Back Burger's roof, dropped on
   // the pad on USC's engineering roof, both read off the map by kind
@@ -52,13 +52,14 @@ test("Dinner Rush flies in Los Angeles; the route's pads are the map's", () => {
   for (const o of m.delivery.orders) assert.equal(o.promise, 45);
 });
 
-test("compact: the district is under 0.85 x 1.3 km, the route about 2.1 km", () => {
+test("compact: the district is under 0.85 x 1.3 km, the route about 2.6 km", () => {
   const G = world.grid;
   // (Prof. Penkova's order reaches USC, south-east of the freeway stack)
   assert.ok(G.maxX - G.minX < 850 && G.maxZ - G.minZ < 1300, `${G.maxX - G.minX} x ${G.maxZ - G.minZ}`);
   const pts = world.pathPoints;
   let L = 0; for (let i = 0; i < pts.length - 1; i++) L += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z);
-  assert.ok(L > 1900 && L < 2200, `route ${L.toFixed(0)} m`);
+  // Prof. Penkova's order first: out to USC and back across town
+  assert.ok(L > 2400 && L < 2700, `route ${L.toFixed(0)} m`);
 });
 
 // The test pilot moves on along a leg only once it is 26 m up and cruises at
