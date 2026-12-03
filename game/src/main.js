@@ -12,7 +12,7 @@ import { Screens, progress } from "./ui/screens.js";
 import { skinById } from "./sim/badges.js";
 import { Input } from "./ui/input.js";
 import { Session, DT } from "./sim/session.js";
-import { TEST_RANGE, ROUTE_HARBOR_DELIVERY, ROUTE_MESA_TOUR } from "./sim/missions.js";
+import { TEST_RANGE, FLIGHTS } from "./sim/missions.js";
 import { AIPilot } from "./sim/ai.js";
 import { GameAudio } from "./ui/audio.js";
 import { Tutorial } from "./ui/tutorial.js";
@@ -102,11 +102,18 @@ function start() {
   // Menu background: the city with a parked drone, slowly orbited.
   // Menu backdrop ("attract mode"): each visit shows a different map, with
   // the drone hovering for real (props spin from the simulated rpm).
-  const MENU_SCENES = [
-    { map: "downtown", route: TEST_RANGE.route, ambient: 25 },
-    { map: "harbor", route: ROUTE_HARBOR_DELIVERY, ambient: 18 },
-    { map: "mesa", route: ROUTE_MESA_TOUR, ambient: 35 },
-  ];
+  // The five cities, each at its level's own start pad, air temperature
+  // and time of day.
+  // A postcard of each: the drone hovers above its start pad with the
+  // city's hero landmark (a solid of that kind) behind it.
+  const MENU_FOCUS = {
+    "new-york": { kind: "liberty", hover: 30 },
+    "san-francisco": { kind: "sf-gg-leg", hover: 26 },
+    "los-angeles": { kind: "la-wheel", hover: 24 },
+    paris: { kind: "eiffel", hover: 28 },
+    giza: { kind: "giza-khafre", hover: 20 },
+  };
+  const MENU_SCENES = FLIGHTS.map((m) => ({ map: m.map, route: m.route, ambient: m.ambient, theme: m.theme, focus: MENU_FOCUS[m.map] ?? null }));
   let menuScene = -1;
   function toMenu() {
     endIntro();
@@ -114,9 +121,14 @@ function start() {
     game.state = "menu";
     menuScene = (menuScene + 1) % MENU_SCENES.length;
     const ms = MENU_SCENES[menuScene];
-    game.session = new Session({ ...TEST_RANGE, map: ms.map, route: ms.route, ambient: ms.ambient }, { ambient: ms.ambient });
-    for (let i = 0; i < 60 * 2.2; i++) game.session.step({ climb: 1 });   // lift off to a hover
+    game.session = new Session({ ...TEST_RANGE, map: ms.map, route: ms.route, ambient: ms.ambient, theme: ms.theme }, { ambient: ms.ambient });
+    // lift off to a hover (higher for a postcard, to see over the street)
+    const hover = ms.focus?.hover ?? 8;
+    for (let i = 0; i < 60 * 15 && game.session.player.flight.pos.y < hover; i++) game.session.step({ climb: 1 });
     for (let i = 0; i < 60 * 1.5; i++) game.session.step({});
+    // the landmark's tallest solid (a statue is pedestal + figure, a tower many pieces)
+    const lm = ms.focus && game.session.world.buildings.filter((b) => b.kind === ms.focus.kind).sort((a, b) => b.h - a.h)[0];
+    game.menuFocus = lm ? { x: lm.x, z: lm.z, h: lm.h } : null;
     game.accumulator = 0;
     scene.load(game.session);
     hudRoot.hidden = true;
@@ -349,6 +361,25 @@ function start() {
         while (game.accumulator >= DT) { s.step({}); game.accumulator -= DT; }
         menuOrbit += dtReal * 0.1;
         const d = scene.player.group.position;
+        const F = game.menuFocus;
+        if (F) {
+          // Postcard: the camera just behind the drone, facing the landmark
+          // (a slow sway), tilted up only as far as the landmark's top needs;
+          // the drone sits right of centre and a little low, clear of the title.
+          const yaw = Math.atan2(F.x - d.x, F.z - d.z) + Math.sin(menuOrbit * 2.2) * 0.16;
+          const fx = Math.sin(yaw), fz = Math.cos(yaw), r = 2.4;
+          const dist = Math.hypot(F.x - d.x, F.z - d.z) + r;
+          const half = (scene.camera.fov / 2) * (Math.PI / 180);
+          const e = Math.min(0.5, Math.max(0.03, Math.atan2(F.h - d.y, dist) - half * 0.72));
+          const camY = d.y - r * Math.tan(e - 0.2);
+          // the camera steps a little to the left of the drone-landmark line,
+          // so the drone stands to the right of the landmark, not in front of it
+          const off = 0.75;
+          scene.camera.position.set(d.x - fx * r + fz * off, camY, d.z - fz * r - fx * off);
+          const L = 10, side = L * Math.tan(0.1);           // aim a touch left: landmark centre-right, drone right
+          const c = scene.camera.position;
+          scene.camera.lookAt(c.x + fx * Math.cos(e) * L + fz * side, c.y + Math.sin(e) * L, c.z + fz * Math.cos(e) * L - fx * side);
+        } else {
         const r = 1.6 + Math.sin(menuOrbit * 0.7) * 0.2;
         const cx = Math.sin(menuOrbit), cz = Math.cos(menuOrbit);
         scene.camera.position.set(d.x + cx * r, d.y + 0.38 + Math.sin(menuOrbit * 0.5) * 0.18, d.z + cz * r);
@@ -357,6 +388,7 @@ function start() {
         // every point of the orbit
         const k = 0.34 * r;
         scene.camera.lookAt(d.x - cz * k, d.y + 0.02, d.z + cx * k);
+        }
       }
       let inset = null;
       if (game.state === "play" || game.state === "paused" || game.state === "howto") {
