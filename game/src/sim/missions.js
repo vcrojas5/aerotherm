@@ -5,7 +5,8 @@
 // altered for gameplay.
 // ============================================================
 
-import { LA_STOPS } from "../locations/los-angeles.js";
+import { LA_STOPS, BURGER as LA_BURGER, USC as LA_USC } from "../locations/los-angeles.js";
+import { BRIDGES as PARIS_BRIDGES, SEINE } from "../locations/paris.js";
 
 // ---------------------------------------------------------------- routes
 // Every route runs along the streets of its district (see the map's grid
@@ -53,21 +54,33 @@ export const ROUTE_FIRST = {
 
 // New York (src/locations/new-york.js; avenues every 100 m on x, streets
 // every 70 m on z): First Delivery through a compact Midtown, about 1 km.
-// Up 5th Avenue from the Flatiron past the Statue of Liberty (Madison
-// Square) to the Empire State; west along 34th St through the giant
-// burger float in front of Macy's; north up 7th Avenue through Times
-// Square; east along 50th St between Radio City and 30 Rock; north up
-// 5th past St Patrick's to Grand Army Plaza; land on the hospital roof
-// facing Central Park. Every gate is a quiz gate at an intersection, and
-// each turn is one city block or two after the last.
+// Take off on 5th Avenue at 23rd St by the Flatiron and fly straight up
+// 5th, high over 34th St, toward the Statue of Liberty, who stands in the
+// middle of the avenue on Liberty Plaza (42nd to 45th) facing you; pick
+// up the medicine on the deck at her feet; then back down 5th, under her
+// gaze, to the first quiz gate at 34th by the Empire State; west along
+// 34th St through the giant burger float in front of Macy's; north up 7th
+// Avenue under the Broadway marquee, through the Big Apple and Times
+// Square; east along 50th St through the Brooklyn Bridge tower between
+// Radio City and 30 Rock; north up 5th past St Patrick's to Grand Army
+// Plaza; and drop it on the hospital roof facing Central Park. Every gate
+// is a quiz gate at an intersection, one city block or two apart (the
+// gates count once the medicine is aboard: on the way up to the statue you
+// pass over the first). The pickup pad is read off the map at build time
+// (the "liberty-deck" solid, sim/world.js landmarkPad), so it follows the
+// statue if she moves.
 export const ROUTE_NEW_YORK = {
   start: { x: 0, z: 0 },
+  stops: [
+    { id: "liberty", kind: "pickup", name: "Statue of Liberty", landmark: "liberty-deck" },
+    { id: "hospital", kind: "hospital", name: "Midtown Hospital", at: "finish" },
+  ],
   quizPlaza: { before: 25, after: 4, half: 25 },
   yard: 20,
   // Times Square: the open bowtie on 7th Avenue between 42nd and 47th
   plazas: [{ x: -200, z: -281, w: 72, d: 122 }],
   gates: [
-    { x: 0, y: 18, z: -140, quiz: 0 },        // 5th Ave & 34th: the Empire State on your left
+    { x: 0, y: 18, z: -140, quiz: 0 },        // 5th Ave & 34th, flying south: the Empire State on your right
     { x: -200, y: 18, z: -140, quiz: 1 },     // 7th Ave & 34th, past the burger (18 m: through its middle)
     { x: -200, y: 20, z: -350, quiz: 2 },     // Times Square, north end (TKTS steps)
     { x: 0, y: 20, z: -350, quiz: 3 },        // 5th Ave & 50th: St Patrick's ahead
@@ -98,6 +111,13 @@ export const ROUTE_STREET_CIRCUIT = {
 // 30 m boulevard: you leave the tower's turn a few metres off its line.
 export const ROUTE_PARIS_LAP = {
   start: { x: 0, z: 40 },
+  // every drone stops on the Pont Alexandre III for the parcel (a wide pad:
+  // five drones share it, each on its own spot, PIT below), and the race
+  // ends with the drop-off on the start pad
+  stops: [
+    { id: "bridge", kind: "pickup", name: "Pont Alexandre III", landmark: "bridge", tol: 0.3, near: { x: PARIS_BRIDGES[1].x, z: (SEINE.z0 + SEINE.z1) / 2 }, radius: 14 },
+    { id: "finish", kind: "finish", name: "Finish line", at: "finish", radius: 14 },
+  ],
   gates: [
     { x: 0, y: 18, z: -300 }, { x: -300, y: 15, z: -300 }, { x: -300, y: 18, z: 0 }, { x: -40, y: 14, z: 0 },
   ],
@@ -135,8 +155,13 @@ export const ROUTE_MESA_TOUR = {
 // next gate never lands on the hill by mistake.
 export const ROUTE_SAN_FRANCISCO = {
   start: { x: -55, z: 0 },                    // Alamo Square, facing the Painted Ladies
+  // the parcel waits on a pad in the corner plaza at Steiner & Hayes,
+  // across the street from the Painted Ladies; it goes to the hospital roof
+  stops: [
+    { id: "alamo", kind: "pickup", name: "Steiner & Hayes", x: -5, z: -60, ground: true },
+    { id: "hospital", kind: "hospital", name: "Financial District Hospital", at: "finish" },
+  ],
   gates: [
-    { x: 0, y: 12, z: -75 },                  // Steiner & Hayes, past the Ladies
     { x: 0, y: 13, z: -190 },                 // under the first AI billboard
     { x: 0, y: 14, z: -340 },                 // through the hoop billboard
     { x: 0, y: 14, z: -450, quiz: 0 },        // Marina Green
@@ -153,15 +178,14 @@ export const ROUTE_SAN_FRANCISCO = {
     { x: 330, y: 16, z: -375 },               // Leavenworth, the bottom of the crooked block
     { x: 440, y: 14, z: -300, quiz: 2 },      // Columbus Ave, Washington Square
     { x: 550, y: 14, z: -225 },               // Columbus ends at the Pyramid
-    { x: 550, y: 16, z: -60 },                // the billboard slot on Montgomery
-    { x: 550, y: 16, z: 0 },                  // past the hospital, under the tallest tower
+    { x: 550, y: 16, z: -60 },                // the billboard slot on Montgomery, the hospital on your left
   ],
   finish: { x: 600, z: -40, roof: 20, size: 40 },
 };
 
-// Giza (src/locations/giza.js): the relay leg for Fan Failure, seven
-// gates, each at a monument: past the face of the (twice life-size)
-// Sphinx, through the loop of a giant gold ankh standing between Khufu
+// Giza (src/locations/giza.js): the relay leg for Fan Failure: pick up
+// the antivenom on the head of the (twice life-size) Sphinx, then six
+// gates, each at a monument: through the loop of a giant gold ankh standing between Khufu
 // and Khafre, round Khafre and across into the gap between it and
 // Menkaure, where two Horus falcons guard the way, through
 // the gateway of Pylon I (the same straight line runs down the
@@ -172,8 +196,14 @@ export const ROUTE_SAN_FRANCISCO = {
 export const ROUTE_GIZA = {
   start: { x: 0, z: 0 },
   yard: 20,
+  // the antivenom waits on top of the Sphinx's head (the highest flat top
+  // of the "giza-sphinx" solids, read from the map); the hospital helipad
+  // on the Nile is the drop-off
+  stops: [
+    { id: "sphinx", kind: "pickup", name: "The Sphinx", landmark: "giza-sphinx" },
+    { id: "hospital", kind: "hospital", name: "Nile Hospital", at: "finish" },
+  ],
   gates: [
-    { x: -10, y: 32, z: -200 },    // past the Sphinx's face, at eye level, just off its shoulder
     { x: 85, y: 32, z: -480 },     // through the gold ankh between Khufu and Khafre
     { x: 85, y: 24, z: -700 },     // round Khafre, past the camel caravan
     { x: -175, y: 24, z: -630 },   // into the gap between Khafre and Menkaure, by the Horus falcons
@@ -202,17 +232,33 @@ export const ROUTE_HARBOR_DELIVERY = {
 };
 
 // Los Angeles at night (src/locations/los-angeles.js): Dinner Rush's
-// food relay, about 1.7 km. From the depot to the taco shack on Santa
+// food relay, about 2.1 km. From the depot to the taco shack on Santa
 // Monica Pier, through the Ferris wheel to the lifeguard HQ on the sand,
-// up Windward Ave under the VENICE sign to the donut drive-in, out through
-// the giant donut and over the freeway stack to the lofts, up to the hot
-// dog stand on Hollywood Boulevard, past the HOLLYWOOD letters to the
-// villa on the hill, and back down to the depot. The stops come from the
-// map file, so the pads and the scenery round them cannot drift apart.
+// across to Out-N-Back Burger for Prof. Penkova's order and over the
+// avenue to her AME 310 class on USC's engineering roof, to the donut
+// drive-in, out through the giant donut and over the freeway stack to the
+// lofts, up to the hot dog stand on Hollywood Boulevard, past the
+// HOLLYWOOD letters to the villa on the hill, and back down to the depot.
+// The stops come from the map file (the burger stand's and USC's pads by
+// their solids' kinds), so the pads and the scenery round them cannot
+// drift apart.
+// A quiz gate on every leg (to each pad and back to the depot), halfway
+// along it (two thirds of the way on the first, to climb out of the depot):
+// the A/B/C rings at 30 m, over the 26 m rooftops by the legs.
+const LA_LEGS = [LA_STOPS.hub, LA_STOPS.r1, LA_STOPS.h1, LA_BURGER.pad, LA_USC.pad, LA_STOPS.r2, LA_STOPS.h2, LA_STOPS.r3, LA_STOPS.h3, LA_STOPS.hub];
 export const ROUTE_LA_DELIVERY = {
   start: { x: LA_STOPS.hub.x, z: LA_STOPS.hub.z },
-  gates: [],
-  stops: ["r1", "h1", "r2", "h2", "r3", "h3"].map((id) => ({ ...LA_STOPS[id] })),
+  courier: true,
+  quizPlaza: { before: 30, after: 6, half: 25 },
+  gates: LA_LEGS.slice(1).map((b, i) => { const a = LA_LEGS[i], t = i ? 0.5 : 0.67; return { x: a.x + t * (b.x - a.x), y: 30, z: a.z + t * (b.z - a.z), quiz: i, leg: i }; }),
+  stops: [
+    ...["r1", "h1"].map((id) => ({ ...LA_STOPS[id] })),
+    // Out-N-Back Burger's roof and USC's engineering building: both pads are
+    // read off the map by their solids' kinds
+    { id: "burger", kind: "restaurant", name: "Out-N-Back Burger", landmark: "burger-pad" },
+    { id: "usc", kind: "home", name: "USC · Prof. Penkova", landmark: "usc-pad" },
+    ...["r2", "h2", "r3", "h3"].map((id) => ({ ...LA_STOPS[id] })),
+  ],
   finish: { x: LA_STOPS.hub.x, z: LA_STOPS.hub.z, roof: 0, kind: "hub" },
 };
 
@@ -227,20 +273,37 @@ export const ROUTE_LA_DELIVERY = {
 // extrapolates the motor data.
 export const DELIVERY_POD_KG = 1.6;
 
-export const DINNER_RUSH = {
-  pod: DELIVERY_POD_KG,
+// The winch, the same on every level: hold still in a pad's zone (inside
+// `radius` of its centre, at most `maxHeight` above the pad, slower than
+// `maxSpeed`), landed or hovering, for `hold` seconds.
+export const WINCH = {
   hold: 3.0,                                  // s inside the zone to winch an order up or down
   zone: { radius: 5, maxHeight: 14, maxSpeed: 1.5 }, // m, m above the roof, m/s
+};
+
+// One parcel for a gate course: picked up at the route's first stop,
+// carried through the gates, dropped at the finish (session.js).
+const parcel = (item, mass, from, to, extra = {}) => ({ pod: DELIVERY_POD_KG, ...WINCH, ...extra, orders: [{ id: "p1", from, to, item, mass, promise: null }] });
+
+export const DINNER_RUSH = {
+  pod: DELIVERY_POD_KG,
+  ...WINCH,
   orders: [
     { id: "o1", from: "r1", to: "h1", item: "Fish tacos for the night shift", mass: 1.6, promise: 45 },
-    { id: "o2", from: "r2", to: "h2", item: "A dozen donuts and two coffees", mass: 1.1, promise: 45 },
-    { id: "o3", from: "r3", to: "h3", item: "Two chili dogs", mass: 0.6, promise: 45 },
+    { id: "o2", from: "burger", to: "usc", item: "Two double-doubles and fries for AME 310", mass: 0.8, promise: 45 },
+    { id: "o3", from: "r2", to: "h2", item: "A dozen donuts and two coffees", mass: 1.1, promise: 45 },
+    { id: "o4", from: "r3", to: "h3", item: "Two chili dogs", mass: 0.6, promise: 45 },
   ],
 };
 
 // ---------------------------------------------------------------- missions
 
-const PAR_FIRST = 90;   // s: a quick keyboard pilot takes 88-91 s over New York's 1 km (test/location-new-york.test.js)
+// Street Race: each drone's spot on the shared pickup and finish pads
+// (x, z offsets from the pad's centre, in racer order: you, then the
+// rivals, who take off beside you at -8, 8, -16 and 16 m)
+const PIT = [{ x: 0, z: 0 }, { x: -6, z: 0 }, { x: 6, z: 0 }, { x: -12, z: 0 }, { x: 12, z: 0 }];
+
+const PAR_FIRST = 129;  // s: a quick keyboard pilot takes 127-130 s over New York's 1.1 km, the pickup on the statue included (test/location-new-york.test.js)
 
 export const MISSIONS = [
   {
@@ -251,20 +314,22 @@ export const MISSIONS = [
     title: "First Delivery",
     tagline: "Learn the controls and the heat paths on a mild day in Midtown Manhattan.",
     ambient: 25,
-    payload: 2.0,
+    // take off with the empty pod; the 0.4 kg medicine box makes 2.0 kg
+    payload: DELIVERY_POD_KG,
     route: ROUTE_NEW_YORK,
+    delivery: parcel("Medicine box", 0.4, "liberty", "hospital"),
     rivals: [],
     quiz: ["heat-source", "fan-law", "first-law", "bernoulli", "payload"],
     defaultStrategy: "Optimized",
     timeLimit: 300,
     par: PAR_FIRST,
     brief: [
-      "Five quiz gates through Midtown, from the Empire State to Central Park, then land on the hospital roof.",
+      "Pick up the medicine on the deck at the Statue of Liberty's feet, fly five quiz gates through Midtown from the Empire State to Central Park, and drop it on the hospital roof.",
       "Every gate asks a question: fly through the ring with the right answer, A, B or C.",
       "Watch the heat bar. Going over any limit ends the mission.",
     ],
     stars: [
-      { label: "Deliver the package", test: (r) => r.delivered },
+      { label: "Deliver the medicine", test: (r) => r.delivered },
       { label: "Answer at least 4 of the 5 quiz gates correctly", test: (r) => r.delivered && r.quizCorrect >= 4 },
       { label: "Keep every part 15 °C below its limit", test: (r) => r.delivered && r.minMargin >= 15 },
     ],
@@ -278,44 +343,53 @@ export const MISSIONS = [
     // 35 °C downtown: a hot September afternoon (Victoria's FT-02 air
     // temperature; San Francisco's record is 41 °C / 106 °F, 1 Sept 2017).
     ambient: 35,
-    payload: 2.1,
+    // the empty pod; the 0.5 kg insulin cooler makes 2.1 kg
+    payload: DELIVERY_POD_KG,
     route: ROUTE_SAN_FRANCISCO,
+    delivery: parcel("Insulin cooler", 0.5, "alamo", "hospital"),
     rivals: [],
     quiz: ["fans-cool", "sssf", "ambient"],
-    // Relay: the drone has just flown 11 min 40 s of cruise at 35 °C with
-    // its fans off (simulated in the model, in calm air), so its ESCs start
-    // at 75.4 °C. The fans now run on a 25 mWh cooling charge. The map's
-    // sea breeze (from 285 deg, 5 m/s at 10 m, gusts +-30 %, 1.35x through
-    // the Golden Gate; flight.js F8) acts on every drone: on the upwind
-    // Marina leg the keyboard pilot draws 18 % more electrical power than
-    // in calm air (844 W vs 717 W); the downwind bay leg is within 3 % of
-    // calm (at full speed a tailwind lowers the airspeed toward the
-    // drone's minimum-power speed, which saves almost nothing). Payload
-    // 2.1 kg (the desert tour carried 2.5 kg: in this wind and on these
-    // hills the same parcel leaves no fan strategy that earns the stars).
+    // Relay: the drone has just flown 10 minutes of cruise at 35 °C with
+    // its fans off, carrying a 2.1 kg parcel it dropped before the
+    // hand-over (simulated in the model, in calm air), so its ESCs start at
+    // 71.8 °C. You pick up a 0.5 kg insulin cooler on Steiner at Hayes (the
+    // empty pod is 1.6 kg: 2.1 kg again), then fly the gates. The fans run
+    // on a 25 mWh cooling charge. The map's sea breeze (from 285 deg, 5 m/s
+    // at 10 m, gusts +-30 %, 1.35x through the Golden Gate; flight.js F8)
+    // pushes every drone: into it a held stick covers less ground, so the
+    // leg takes longer and the same power makes more heat per block.
     // Measured with the keyboard pilot (test/playability.test.js, seeds
-    // 7919/15838/23757, corners 8): fans off cut out at 2:15-2:24 and the
-    // drone falls 12-27 m; Max empties the charge in 48 s and cuts out at
-    // 2:54-3:03; Auto (at most 50 % fan speed, so at most 1/8 of the power)
-    // lands at 3:30-3:41 with 15-16 mWh left and the ESCs 6.9-7.5 °C under
-    // their limit; saving the charge until the heat beep (77 °C, 13 s in)
-    // then Auto keeps 6.5-6.8 °C; a sloppy pilot on Auto lands 24-45 s
-    // later and 4.8-5.8 °C under (no ESC star). The motors stay 8 °C under
-    // their limit.
-    prewarm: { seconds: 700, strategy: "Passive", speed: 0.8 },
+    // 7919/15838/23757, corners 8): fans off cut out at 3:07-3:11 and the
+    // drone falls 13-14 m; Max empties the charge in 48 s and cuts out at
+    // 3:39-3:42; Auto (at most 50 % fan speed, so at most 1/8 of the power)
+    // lands at 3:58-4:10 with 18 mWh left and the ESCs 8.2-8.5 °C under
+    // their limit; off for the first 30 s, then Auto: 7.4-7.6 °C under;
+    // saving the charge until the heat beep (77 °C) then Auto: 5.8-6.1 °C;
+    // a sloppy pilot on Auto lands 0:30-0:50 later, 6.7-7.3 °C under (every
+    // star); a sloppy pilot who leaves the fans off for a minute lands
+    // 5.0-5.6 °C under (the ESC star on 1 seed of 3). Human-like variants
+    // (scratchpad sfh.mjs): three 8 s hovers at the quiz gates on Auto land
+    // with every star. The motors stay 11 °C under their limit. (A pilot
+    // that never brakes overshoots the Marina corner and pins itself on the
+    // Marina billboard's leg; held there with the stick forward, it runs
+    // the battery or the ESCs out: that, not the motors, is the trap.)
+    // Retuned for the pickup (the playtest found the old 11:40 hand-over at
+    // 75.4 °C too unforgiving for a fast human): the hand-over is 100 s
+    // shorter, 1.4 °C cooler.
+    prewarm: { seconds: 600, strategy: "Passive", speed: 0.8, payload: 2.1 },
     coolingCharge: 0.025,
     defaultStrategy: "Passive",
     timeLimit: 480,
-    par: 215,
+    par: 245,
     brief: [
-      "Take over a hot drone in a San Francisco heatwave and fly it across town to the hospital. Its fans run on a 25 mWh cooling charge.",
-      "The last pilot flew almost 12 minutes with the fans off, so the ESCs start hot. When they near 85 °C, turn the fans on.",
+      "Take over a hot drone in a San Francisco heatwave, pick up an insulin cooler at Steiner & Hayes and fly it across town to the hospital. Its fans run on a 25 mWh cooling charge.",
+      "The last pilot flew 10 minutes with the fans off, so the ESCs start hot. When they near 85 °C, turn the fans on.",
       "Max drains the charge at least 8 times faster than Auto, for little extra cooling. An empty charge stops the fans.",
-      "The sea breeze blows in through the Golden Gate: holding your speed into it takes more power, so more heat.",
+      "The sea breeze pushes you: into it you cover less ground for the same power, so more heat per block.",
     ],
     stars: [
       { label: "Deliver without a cut-out", test: (r) => r.delivered },
-      { label: "Keep the ESCs 6 °C below their limit", test: (r) => r.delivered && r.peakMargins.find((m) => m.label === "ESC").margin >= 6 },
+      { label: "Keep the ESCs 5.5 °C below their limit", test: (r) => r.delivered && r.peakMargins.find((m) => m.label === "ESC").margin >= 5.5 },
       { label: "Land with half the cooling charge left", test: (r) => r.delivered && r.charge.leftWh >= r.charge.wh / 2 },
     ],
   },
@@ -330,30 +404,34 @@ export const MISSIONS = [
     route: ROUTE_LA_DELIVERY,
     delivery: DINNER_RUSH,
     rivals: [],
-    quiz: [],
+    // one question hoop on every leg (nine): the battery and power ones first
+    quiz: ["payload", "climb-power", "translational-lift", "first-law", "heat-source", "bernoulli", "fan-law", "ambient", "sssf"],
     defaultStrategy: "Optimized",
     // Relay (Victoria's FT-04, "Endurance limit": 30 °C, where the battery
     // reserve, not the heat, ends a long flight). This drone has been on
-    // the evening shift for nearly 13 minutes (765 s, simulated in the
-    // model), so it starts with about half its charge, and the power is cut
-    // at the 20 % reserve. Measured with the keyboard pilot on the LA route
-    // (1.7 km, six pads; test/playability.test.js): a quick pilot takes
-    // 3:29 and lands with 33 % (uses about 18 %), flying through the Ferris
-    // wheel on the way; a sloppy one lands with 31-32 %; a sloppy pilot who
-    // hovers over the pads and then 45 s over the depot lands with 21-24 %
-    // (no battery star); hovering 2 minutes there, the power is cut.
-    prewarm: { seconds: 765, strategy: "Optimized", speed: 0.8 },
+    // the evening shift for 12 minutes (720 s, simulated in the model), so
+    // it starts with 53 % of its charge, and the power is cut at the 20 %
+    // reserve. Measured with the keyboard pilot on the LA route (2.1 km,
+    // eight pads, four orders; test/playability.test.js): a quick pilot
+    // takes 4:22 and lands with 31.5 % (uses about 22 %), flying through the
+    // Ferris wheel on the way; a sloppy one lands with 28-29 % in 4:40-4:53;
+    // a sloppy pilot who hovers over the pads instead of landing and waits
+    // 45 s over the depot lands with 24 % (no battery star) or, on 2 seeds
+    // of 3, hits the reserve at 5:31-5:44; hovering 2 minutes there, the
+    // power is cut. (The fourth order, Prof. Penkova's, made the shift 0:53
+    // longer: the hand-over is 45 s earlier, so the battery numbers hold.)
+    prewarm: { seconds: 720, strategy: "Optimized", speed: 0.8 },
     endurance: true,
     timeLimit: 600,
     par: 330,
     brief: [
-      "Pick up each order at its restaurant and drop it on the customer's roof, then fly back to the hub.",
-      "You take over mid-shift: nearly 13 minutes flown, about half the battery left. At the 20 % reserve the battery cuts the power.",
+      "Pick up each order at its restaurant and drop it on the customer's roof (one goes to Prof. Penkova's AME 310 class at USC), then fly back to the hub.",
+      "You take over mid-shift: 12 minutes flown, about half the battery left. At the 20 % reserve the battery cuts the power.",
       "To pick up or drop off, land on the pad (or hover low over it) for three seconds while the winch works. Landed, the motors stop and use nothing.",
-      "Hovering and climbing drain the battery fastest, and every order adds real mass. A straight line from pad to pad at 26-32 m is clear all the way, and it threads the giant Ferris wheel. Lower down, dive under the VENICE sign and the clapperboard, leave the donut stand through the donut's hole, and look up at the villa: the HOLLYWOOD letters are big enough to fly through.",
+      "Hovering and climbing drain the battery fastest, and every order adds real mass. A straight line from pad to pad at 26-32 m is clear all the way, and it threads the giant Ferris wheel. Lower down, dive under the clapperboard, leave the donut stand through the donut's hole, follow the giant yellow arrow to Out-N-Back Burger, and look up at the villa: the HOLLYWOOD letters are big enough to fly through.",
     ],
     stars: [
-      { label: "Deliver all three orders and return", test: (r) => r.delivered },
+      { label: "Deliver all four orders and return", test: (r) => r.delivered },
       { label: "Every order delivered within 45 s of pickup", test: (r) => r.delivered && r.orders.every((o) => o.onTime) },
       // the website's FT-04 run lands with 25.6 %
       { label: "Back at the hub with 25 % battery or more", test: (r) => r.delivered && r.soc >= 0.25 },
@@ -365,26 +443,37 @@ export const MISSIONS = [
     title: "Street Race",
     tagline: "One lap of Paris on a 38 °C heatwave night: through the Eiffel Tower, under a giant baguette, against four drones. Boost wins races and cooks motors.",
     ambient: 38,
-    payload: 3.0,
+    // the empty pod; the 1.35 kg crate of croissants makes 2.95 kg
+    payload: DELIVERY_POD_KG,
     route: ROUTE_PARIS_LAP,
-    // Every drone has flown a 4-minute warm-up lap (simulated in the
-    // model, each with its own fans), so the motors start warm (67 °C) and
-    // one lap is enough for boost to matter. Measured with the keyboard
-    // pilot (test/playability.test.js; corners 8 m/s, seeds 7919/15838/23757):
-    // boosting the whole way cuts the motors out at 65-76 s; boosting on
-    // the straights wins in 88-91 s with the motors at 78.9-79.3 °C of 80;
-    // no boost finishes in 101-104 s and beats Blaze (102 s) once in three;
-    // Drift is last (172 s). A sloppy pilot finishes too (podium, no bumps).
-    prewarm: { seconds: 240, strategy: "Optimized", speed: 0.8 },
+    delivery: parcel("Croissants", 1.35, "bridge", "finish", { slots: PIT }),
+    // Every drone has flown a 4-minute warm-up lap with a 3 kg load
+    // (simulated in the model, each with its own fans), so the motors start
+    // warm (67 °C) and one lap is enough for boost to matter. All five set
+    // down on the Pont Alexandre III (each on its own spot of a 14 m pad),
+    // winch up 1.35 kg of croissants and race the four gates to the drop-off
+    // on the start pad; the pickup's stop also lets the motors breathe, so
+    // the parcel is 1.35 kg, not the old lap's 1.4 kg: at 1.3 kg boosting
+    // everywhere survives, at 1.4 kg boosting on the straights runs at
+    // 79.2-79.7 °C and a sloppy pilot cuts out once in three.
+    // Measured with the keyboard pilot (test/playability.test.js; corners
+    // 8 m/s, seeds 7919/15838/23757; 12 more seeds in brackets): boosting
+    // the whole way cuts the motors out at 78-79 s (75-93 s, 12 of 12);
+    // boosting on the straights wins in 110-114 s (108-114 s, 12 of 12)
+    // with the motors at 78.9-79.1 °C of 80 (at most 79.4); no boost
+    // finishes second in 118-121 s behind Blaze (115 s; it never wins, 0 of
+    // 12); a sloppy pilot boosting on the straights finishes on the podium
+    // in 115-127 s (12 of 12 finish); Drift is last (188 s).
+    prewarm: { seconds: 240, strategy: "Optimized", speed: 0.8, payload: 3.0 },
     // a night race (look only): the Paris map is lit for it (src/locations/paris.js)
     boost: true,
     rivals: ["blaze", "frost", "volt", "drift"],
     quiz: [],
     defaultStrategy: "Optimized",
     timeLimit: 600,
-    par: 92,
+    par: 112,
     brief: [
-      "Through the Mona Lisa's frame, under the baguette, through the Arc and the Eiffel Tower, and home under the croissant. Hold B to boost from 16 to 24 m/s: without it, Blaze is just faster.",
+      "Every drone sets down on the Pont Alexandre III for a crate of croissants, then races: through the Mona Lisa's frame, under the baguette, through the Arc and the Eiffel Tower, and home under the croissant to the finish pad. Hold B to boost from 16 to 24 m/s: without it, Blaze is just faster.",
       "Every drone flew a warm-up lap, so the motors start warm. Air drag takes power that grows with the cube of speed: at 24 m/s the motors make about 70 % more heat.",
       "Boost on the long straights, ease off for the corners. Boost the whole way and the motors cut out before the finish.",
     ],
@@ -401,40 +490,42 @@ export const MISSIONS = [
     title: "Fan Failure",
     tagline: "A hot drone, seven gates through the monuments of Giza, a hospital on the Nile, and fans that won't last.",
     ambient: 43,
-    // a 2.0 kg medical parcel: with Giza's smooth, straight legs this is
-    // what makes the ESCs (not the motors) the limit, as on the old route
-    payload: 2.0,
+    // the empty pod, then a 0.4 kg box of antivenom: 2.0 kg, which with
+    // Giza's smooth, straight legs makes the ESCs (not the motors) the limit
+    payload: DELIVERY_POD_KG,
     route: ROUTE_GIZA,
+    delivery: parcel("Antivenom", 0.4, "sphinx", "hospital"),
     // (the late-afternoon light, the hottest hour, is the Giza map's own theme)
     rivals: [],
     quiz: [],
     defaultStrategy: "Optimized",
-    // Relay: this drone has just flown 15 minutes of cruise at 43 °C. The
-    // game simulates that leg for its starting state. Then, 10 s after
-    // you lift off, both cooling fans fail for good (Victoria's FT-03,
-    // "Loss of cooling", made permanent).
+    // Relay: this drone has just flown 12 minutes of cruise at 43 °C with
+    // a 2 kg parcel. The game simulates that leg for its starting state
+    // (ESCs at 70.9 °C). Then, 10 s after you lift off, both cooling fans
+    // fail for good (Victoria's FT-03, "Loss of cooling", made permanent):
+    // they die on the climb to the antivenom on the Sphinx's head (51 m).
     // Measured with the keyboard pilot (test/playability.test.js, corners 8;
-    // 20 seeds, the test's three among them): a quick pilot lands in
-    // 2:19-2:26 with every star, the ESCs peaking at 80.9-81.8 °C (81.2-81.7
-    // on the test's seeds) and the motors at most 75.5 °C; a sloppy pilot
-    // takes 2:28-2:52, peaks at 82.5-85 °C and loses a star in 18 of 20
-    // runs (overheats in 2; the old Mesa route: 1 in 10 kept every star);
-    // hovering after the fans die cooks the ESCs in about 3:27; a minute's
-    // wait on the pad (fans still working) cools them by 2-4 °C but
-    // costs the time star. (A longer prewarm does not heat the ESCs much
-    // more; it runs the battery down to the 20 % reserve.)
-    prewarm: { seconds: 900, strategy: "Optimized", speed: 0.8 },
+    // 20 seeds, the test's three among them): a quick pilot picks up at
+    // 35-37 s and delivers in 2:49-2:58 with every star (20 of 20), the ESCs
+    // peaking at 81.4-82.7 °C and the motors at most 76.1 °C; a sloppy
+    // pilot takes 3:00-3:19, peaks at 82.9-85 °C and loses a star in 19 of
+    // 20 runs (overheats in 2); hovering after the fans die (empty pod)
+    // cooks the ESCs in 4:42; a minute's wait on the pad (fans still
+    // working) cools them by 3-4 °C but costs the time star. (The climb to
+    // the pickup and its 3 s hold made the flight 30 s longer: the hand-over
+    // is 3 minutes earlier, and the time star 3:00 instead of 2:30.)
+    prewarm: { seconds: 720, strategy: "Optimized", speed: 0.8, payload: 2.0 },
     fanFailAfter: 10,
     timeLimit: 600,
     par: 180,
     brief: [
-      "You take over at a relay pad by the Sphinx. This drone has just flown 15 minutes across the desert at 43 °C, so its electronics start hot.",
-      "Fly past the Sphinx's face, through the gold ankh between the pyramids, through the temple, through Ra's sun disk and down the village lane to the hospital on the Nile.",
+      "You take over at a relay pad by the Sphinx. This drone has just flown 12 minutes across the desert at 43 °C, so its electronics start hot.",
+      "Pick up the antivenom on the Sphinx's head, then fly through the gold ankh between the pyramids, through the temple, through Ra's sun disk and down the village lane to the hospital on the Nile.",
       "Something is wrong with the cooling fans. When they fail, the ESCs can only shed heat by natural convection. Fast, level flight needs the least power; hovering and climbing heat the ESCs fastest.",
     ],
     stars: [
       { label: "Deliver without overheating", test: (r) => r.delivered },
-      { label: "Land within 2:30 (time on the pad counts)", test: (r) => r.delivered && r.time <= 150 },
+      { label: "Deliver within 3:00 (time on the pad counts)", test: (r) => r.delivered && r.time <= 180 },
       { label: "Keep the ESCs 2 °C below their limit", test: (r) => r.delivered && r.peakMargins.find((m) => m.label === "ESC").margin >= 2 },
     ],
   },
@@ -462,6 +553,19 @@ export const TEST_RANGE = {
   brief: ["No objectives. Change any condition in flight with the lab panel (L) and watch what happens."],
   stars: [],
 };
+
+// The most a level's drone carries: the pod and its heaviest order (a
+// delivery level takes off with the empty pod), or its fixed payload.
+export function loadedPayload(m) {
+  return m.delivery ? m.delivery.pod + Math.max(...m.delivery.orders.map((o) => o.mass)) : m.payload;
+}
+
+// The mass the drone flies most of a level with, for the cards that
+// describe the level's flight: a gate course carries its parcel through
+// every gate; Dinner Rush's legs alternate, so its cards use the pod.
+export function flightPayload(m) {
+  return m.delivery && m.delivery.orders.length === 1 ? loadedPayload(m) : m.payload;
+}
 
 export function missionById(id) {
   return id === TEST_RANGE.id ? TEST_RANGE : MISSIONS.find((m) => m.id === id);

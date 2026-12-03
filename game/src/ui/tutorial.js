@@ -18,10 +18,13 @@ const STEPS = [
       <div><kbd>W</kbd> <kbd>S</kbd></div><div>Fly forward, brake and back up</div>
       <div><kbd>Q</kbd> <kbd>E</kbd></div><div>Turn (or the arrow keys)</div>
       <div><kbd>A</kbd> <kbd>D</kbd></div><div>Slide sideways</div>
-    </div><div class="big-foot">Take off, then fly toward the rings.</div>`,
+    </div><div class="big-foot">Take off, then fly up Fifth Avenue to the Statue of Liberty.</div>`,
     focus: null,
     done: (c) => c.s.player.flight.airborne && c.s.player.flight.pos.y > 4 && Math.hypot(c.s.player.flight.vel.x, c.s.player.flight.vel.z) > 5 },
-  { id: "gate", title: "Quiz gates", body: "Every gate asks a question. Fly through the ring with the right answer: A, B or C. The cyan arrows point the way.", focus: ".quiz",
+  // every level starts with a pickup: the same winch everywhere
+  { id: "pickup", title: "Pick up the medicine", body: "The gold pad at her feet: hover low over it, or land on it, and hold still for 3 seconds while the winch works. The cyan arrows point the way.", focus: ".hud-objective",
+    done: (c) => c.s.taskIndex >= 1 },
+  { id: "gate", title: "Quiz gates", body: "Now back down Fifth Avenue to the rings. Every gate asks a question: fly through the ring with the right answer, A, B or C.", focus: ".quiz",
     done: (c) => c.s.playerRacer.nextGate >= 1 },
   { id: "gauge", title: "Watch the heat", body: "This drone shows every part's heat, live from the thermal model. If any part reaches its limit, it cuts out and you fall.", focus: ".drone-dia",
     done: (c) => c.elapsed > 7 },
@@ -29,7 +32,7 @@ const STEPS = [
     done: (c) => c.hud.side === "telemetry" },
   { id: "free", title: "You've got it", body: "Keep going through the gates. Keys <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> set the fans to off, auto or max. <kbd>I</kbd> shows every instrument.", focus: ".statusbar .sb-fans",
     done: (c) => c.s.playerRacer.nextGate >= c.s.world.gates.length },
-  { id: "land", title: "Land on the H pad", body: "Fly over the hospital roof. When the ring under you turns green, hold <kbd>Shift</kbd> to land.", focus: ".hud-objective",
+  { id: "land", title: "Drop it at the hospital", body: "Fly over the hospital roof and let down into the green zone (hold <kbd>Shift</kbd>): hover low or land on the H pad for 3 seconds.", focus: ".hud-objective",
     done: (c) => c.s.player.status === "delivered" },
 ];
 
@@ -70,11 +73,10 @@ export class Tutorial {
     let dy = f.yaw - this.lastYaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     this.turned += Math.abs(dy); this.lastYaw = f.yaw;
     if (st.focus) document.querySelector(`#hud ${st.focus}`)?.classList.add("coach-focus");
-    // while a quiz card shows, sit just below it (its height depends on
-    // the question, so measure it rather than assume)
-    const quizOn = !this.hud.quiz.hidden && !st.big;
-    this.card.classList.toggle("low", quizOn);
-    this.card.style.top = quizOn ? `${Math.round(this.hud.quiz.getBoundingClientRect().bottom + 10)}px` : "";
+    // One prompt at a time: while a quiz card shows (only as its gate draws
+    // near), the coach card steps out of the way (#hud.quiz-up, set by the
+    // HUD in the same frame) and comes back after the gate. Stacked under
+    // the quiz card it covered the street, the landmarks and the rings.
     const ctx = { s: this.s, hud: this.hud, turned: this.turned, elapsed: (now - this.stepStart) / 1000 };
     if (st.done(ctx)) {
       this.i += 1; this.stepStart = now; this.turned = 0;

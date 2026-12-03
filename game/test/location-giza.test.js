@@ -25,16 +25,17 @@ test("Fan Failure is flown at Giza, still Victoria's FT-03 relay with the fans f
   assert.equal(m.map, "giza");
   assert.equal(MAPS.giza, GIZA);
   assert.equal(m.victoria.code, "FT-03");
-  assert.equal(m.prewarm.seconds, 900);
+  assert.equal(m.prewarm.seconds, 720);
   assert.equal(m.fanFailAfter, 10);
   assert.equal(typeof GIZA.decorate, "function");
 });
 
 test("a handful of gates, each at a monument, on a compact plateau", () => {
   assert.ok(gates.length >= 5 && gates.length <= 7, `${gates.length} gates`);
+  const pickup = world.stops[0];
   const at = [
-    near(gates[0], SPHINX.x, SPHINX.rump + SPHINX.s * 66, 60),   // the Sphinx's face
-    near(gates[1], ANKH.x, ANKH.z, 1),                             // the ankh's loop
+    near(pickup, SPHINX.x, SPHINX.rump + SPHINX.s * 66, 60) && world.buildings.some((b) => b.kind === "giza-sphinx" && b.h === pickup.roof),   // the pickup, on the Sphinx's head
+    near(gates[0], ANKH.x, ANKH.z, 1),                             // the ankh's loop
     gates.some((g) => near(g, TEMPLE.x, TEMPLE.anchor, 1)),        // Pylon I's gateway
     gates.some((g) => near(g, RA.x, RA.z, 1)),                     // Ra's sun disk
   ];
@@ -43,7 +44,7 @@ test("a handful of gates, each at a monument, on a compact plateau", () => {
   const mon = LANDMARKS.filter((b) => !["giza-plateau", "giza-nile"].includes(b.kind)).map((b) => ({ ...b, d: b.d ?? b.w }));
   const xs = mon.flatMap((b) => [b.x - b.w / 2, b.x + b.w / 2]), zs = mon.flatMap((b) => [b.z - b.d / 2, b.z + b.d / 2]);
   assert.ok(Math.max(...xs) - Math.min(...xs) < 1000 && Math.max(...zs) - Math.min(...zs) < 1000, "monuments fit in 1 km");
-  const pts = [{ ...m.route.start, y: 0 }, ...gates];
+  const pts = [{ ...m.route.start, y: 0 }, pickup, ...gates];
   for (let i = 0; i < pts.length - 1; i++) assert.ok(Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z) < 420, `leg ${i}`);
 });
 

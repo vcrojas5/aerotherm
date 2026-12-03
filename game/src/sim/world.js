@@ -94,12 +94,96 @@ const STOP_CLEARANCE = 16;          // m  nothing this close to a stop stands ab
 const LANE = 7;                     // m  default half width of the cleared lane
 const QUIZ_PLAZA = { before: 80, after: 18, half: 25 }; // open square around a quiz gate (A/B/C rings)
 
-export function buildWorld(course, { map = null, corridor = course.corridor ?? (course.stops ? 0 : LANE) } = {}) {
+// Where a stop that stands on a landmark goes: on the flat top of one of
+// the landmark's solids (city.landmarks, by `kind`), read from the map at
+// build time, so a landmark that is moved or resized carries its pad with
+// it. Every point of a solid's top is tried on a 0.5 m grid; a point
+// qualifies when the top is flat (within `tol` metres: a bridge's humped
+// deck is built of slices) and open to the sky for `clear` metres round
+// it (nothing of any landmark stands higher there, a raised solid
+// overhead included) and the roof is at most `maxRoof` (the winch zone
+// must fit under the 120 m ceiling). Of those, the stop takes the one
+// nearest `near` if it names a point, else the highest roof, then the most
+// open point. Returns { x, z, roof, clear } or null.
+export function landmarkPad(landmarks, { kind, near = null, clear = 1.5, tol = 0.05, maxRoof = ALTITUDE_CEILING - 8 }) {
+  const own = landmarks.filter((b) => b.kind === kind && b.shape !== "pyramid" && b.h <= maxRoof);
+  let best = null;
+  for (const b of own) {
+    const R = 8;
+    const nearby = landmarks.filter((o) => o.shape !== "pyramid" && Math.abs(o.x - b.x) <= (o.w + b.w) / 2 + R && Math.abs(o.z - b.z) <= (o.d + b.d) / 2 + R);
+    // the highest solid surface over (x, z), counting raised solids as columns
+    const top = (x, z) => { let t = 0; for (const o of nearby) if (Math.abs(x - o.x) <= o.w / 2 && Math.abs(z - o.z) <= o.d / 2) t = Math.max(t, o.h); return t; };
+    const flat = (x, z) => Math.abs(top(x, z) - b.h) < tol;
+    // how far the flat, open top reaches round (x, z), up to R
+    const openTo = (x, z) => {
+      for (let r = 0.5; r <= R; r += 0.5) for (let a = 0; a < 16; a++) {
+        const px = x + r * Math.cos((a * Math.PI) / 8), pz = z + r * Math.sin((a * Math.PI) / 8);
+        if (!flat(px, pz)) return r - 0.5;
+      }
+      return R;
+    };
+    const ix = Math.min(clear, b.w / 2), iz = Math.min(clear, b.d / 2);
+    for (let x = b.x - b.w / 2 + ix; x <= b.x + b.w / 2 - ix + 1e-9; x += 0.5) {
+      for (let z = b.z - b.d / 2 + iz; z <= b.z + b.d / 2 - iz + 1e-9; z += 0.5) {
+        if (!flat(x, z)) continue;
+        const c = openTo(x, z);
+        if (c < clear) continue;
+        const cand = { x, z, roof: b.h, clear: c };
+        const key = near ? [-Math.hypot(x - near.x, z - near.z), c] : [b.h, c, -Math.hypot(x - b.x, z - b.z)];
+        if (!best || key[0] > best.key[0] + 1e-9 || (Math.abs(key[0] - best.key[0]) <= 1e-9 && (key[1] > best.key[1] + 1e-9 || (Math.abs(key[1] - best.key[1]) <= 1e-9 && (key[2] ?? 0) > (best.key[2] ?? 0))))) best = { cand, key };
+      }
+    }
+  }
+  return best ? best.cand : null;
+}
+
+// Resolve a course's stops to positions: a stop on a landmark
+// (`landmark: kind`), at the finish (`at: "finish"`: the hospital roof or
+// the hub pad), on open ground (`ground: true`, roof 0) or, as Dinner
+// Rush's restaurants and homes, on a building of its own (x, z, roof).
+export function resolveStops(course, landmarks) {
+  return (course.stops ?? []).map((s) => {
+    const st = { ...s };
+    if (s.landmark) {
+      const pad = landmarkPad(landmarks, { kind: s.landmark, near: s.near ?? null, clear: s.clear ?? 1.5, tol: s.tol ?? 0.05 });
+      if (!pad) throw new Error(`Stop ${s.id}: no flat, open top on a "${s.landmark}" landmark`);
+      Object.assign(st, { x: pad.x, z: pad.z, roof: pad.roof, padClear: pad.clear, own: false });
+    } else if (s.at === "finish") {
+      Object.assign(st, { x: course.finish.x, z: course.finish.z, roof: course.finish.roof, own: false });
+    } else if (s.ground) {
+      Object.assign(st, { roof: 0, own: false });
+    } else st.own = true;                         // a building of its own
+    return st;
+  });
+}
+
+// Which leg a gate stands on: gate.leg = how many pickup/drop-off tasks come
+// before it (a gate on the way to the pickup: 0; between the pickup and
+// the drop-off: 1). A gate course with no legs given carries one parcel:
+// every gate is on the leg from the pickup to the drop-off.
+export const gateLeg = (course, g) => g.leg ?? ((course.stops ?? []).length ? 1 : 0);
+
+export function buildWorld(course, { map = null, corridor = course.corridor ?? (course.stops && (course.courier || !course.gates?.length) ? 0 : LANE) } = {}) {
   const city = { ...DEFAULT_CITY, ...(map?.city ?? {}) };
   const rand = mulberry32(city.seed);
+  const landmarks = (city.landmarks ?? []).map((l) => ({ ...l, d: l.d ?? l.w }));
+  const stops = resolveStops(course, landmarks);
+  // The flight in order: each stop (in task order) after the gates on the
+  // leg to it (gateLeg), then the gates after the last stop.
+  const gated = (course.gates ?? []).length > 0;
+  // a courier route (Dinner Rush): flown over the rooftops between its pads
+  const courier = stops.length > 0 && (!gated || !!course.courier);
+  const seq = [];
+  stops.forEach((st, i) => { for (const g of course.gates ?? []) if (gateLeg(course, g) === i) seq.push({ gate: g }); seq.push({ stop: st }); });
+  for (const g of course.gates ?? []) if (gateLeg(course, g) >= stops.length) seq.push({ gate: g });
   const gates = [];
+  // each gate faces the way you arrive: from the stop or gate before it,
+  // or from the take-off pad for the first
   let prev = { x: course.start.x, y: 10, z: course.start.z };
-  for (const [i, g] of (course.gates ?? []).entries()) {
+  const flown = [];
+  for (const item of seq) {
+    if (item.stop) { prev = { x: item.stop.x, y: item.stop.roof, z: item.stop.z }; flown.push(prev); continue; }
+    const g = item.gate, i = course.gates.indexOf(g);
     const dx = g.x - prev.x, dz = g.z - prev.z;
     const L = Math.hypot(dx, dz);
     const normal = { x: dx / L, y: 0, z: dz / L };          // direction of travel
@@ -113,17 +197,16 @@ export function buildWorld(course, { map = null, corridor = course.corridor ?? (
         label,
         option: k,
       }));
-    gates.push({ index: i, center: { x: g.x, y: g.y, z: g.z }, normal, side, rings, quiz: g.quiz });
+    gates[i] = { index: i, center: { x: g.x, y: g.y, z: g.z }, normal, side, rings, quiz: g.quiz, leg: gateLeg(course, g) };
     prev = g;
   }
+  if (gates.some((g, i) => i && g.leg < gates[i - 1].leg)) throw new Error("gates must be listed in the order they are flown");
 
   const hub = course.finish.kind === "hub";
   const finish = { ...course.finish, y: course.finish.roof };
-  const stops = (course.stops ?? []).map((s) => ({ ...s }));
   const pathPoints = [
     { x: course.start.x, z: course.start.z },
-    ...(course.gates ?? []).map((g) => ({ x: g.x, z: g.z })),
-    ...stops.map((s) => ({ x: s.x, z: s.z })),
+    ...seq.map((it) => (it.stop ? { x: it.stop.x, z: it.stop.z } : { x: it.gate.x, z: it.gate.z })),
     { x: finish.x, z: finish.z },
   ];
   const segments = [];
@@ -133,11 +216,10 @@ export function buildWorld(course, { map = null, corridor = course.corridor ?? (
   const hs = finish.size ?? 46;
   const hospital = hub ? null : { x: finish.x, z: finish.z, w: hs, d: hs, h: finish.roof, kind: "hospital" };
   const buildings = hospital ? [hospital] : [];
-  for (const st of stops) buildings.push({ x: st.x, z: st.z, w: STOP_SIZE, d: STOP_SIZE, h: st.roof, kind: st.kind, stopId: st.id });
+  for (const st of stops) if (st.own) buildings.push({ x: st.x, z: st.z, w: STOP_SIZE, d: STOP_SIZE, h: st.roof, kind: st.kind, stopId: st.id });
 
   const water = city.water ?? null;
   const river = city.river ?? null; // { x0, x1 }: a band of water running north-south
-  const landmarks = (city.landmarks ?? []).map((l) => ({ ...l, d: l.d ?? l.w }));
   for (const l of landmarks) buildings.push({ ...l });
 
   // Open places: quiz squares (the three A/B/C rings need room to choose),
@@ -153,7 +235,8 @@ export function buildWorld(course, { map = null, corridor = course.corridor ?? (
   // the take-off yard runs a little way up the first leg: rivals start
   // side by side (up to 16 m apart) and need room to fall in line
   if (gates.length) {
-    const n = gates[0].normal, s0 = course.start;
+    const s0 = course.start, f0 = pathPoints[1], L0 = Math.hypot(f0.x - s0.x, f0.z - s0.z) || 1;
+    const n = { x: (f0.x - s0.x) / L0, z: (f0.z - s0.z) / L0 };     // toward the first objective
     const yard = course.yard ?? 60;   // a route with no rivals can keep a short yard
     capsules.push([{ x: s0.x, z: s0.z }, { x: s0.x + n.x * yard, z: s0.z + n.z * yard }, 20]);
   }
@@ -170,7 +253,7 @@ export function buildWorld(course, { map = null, corridor = course.corridor ?? (
     for (const lm of landmarks) if (overlap(x, z, w, d, lm, lm.clearance ?? 12)) return "open";   // clearance 0: lots may stand right up to it (a billboard across a street)
     if (rectPointDist(x, z, w, d, course.start.x, course.start.z) < startClear) return "open";
     if (hospital && overlap(x, z, w, d, hospital, city.hospitalClear ?? 7)) return "open";
-    for (const st of stops) if (overlap(x, z, w, d, { x: st.x, z: st.z, w: STOP_SIZE, d: STOP_SIZE }, 2)) return "open";
+    for (const st of stops) if ((st.own || st.ground) && overlap(x, z, w, d, { x: st.x, z: st.z, w: STOP_SIZE, d: STOP_SIZE }, 2)) return "open";
     if (corridor > 0) for (const [a, b] of segments) if (rectSegDist(x, z, w, d, a, b) < corridor) return "open";
     for (const [a, b, r] of capsules) if (rectSegDist(x, z, w, d, a, b) < r) return "open";
     for (const p of plazas) if (overlap(x, z, w, d, p)) return "open";
@@ -181,7 +264,7 @@ export function buildWorld(course, { map = null, corridor = course.corridor ?? (
   // stands above its roof (you let down onto it from above).
   const heightCap = (x, z, w, d) => {
     let cap = Infinity;
-    if (stops.length) {
+    if (courier) {
       for (const [a, b] of segments) if (rectSegDist(x, z, w, d, a, b) < 30) cap = Math.min(cap, city.legCap ?? 26);
       for (const st of stops) if (overlap(x, z, w, d, { x: st.x, z: st.z, w: STOP_SIZE, d: STOP_SIZE }, STOP_CLEARANCE)) cap = Math.min(cap, st.roof - 1.5);
     }

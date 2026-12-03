@@ -35,6 +35,9 @@ test("the cards state each level's real numbers and the part that ends it", () =
   assert.match(card("street-race").tip, /fans can't cool the motors/);
   assert.match(card("fan-failure").situation, /10 s after take-off/);
   assert.match(card("fan-failure").lose, /ESCs over 85/);
+  // every gate level starts with its pickup, named as on the map
+  for (const m of FLIGHTS.filter((x) => x.route.gates.length && !x.route.courier)) assert.ok(howTo(m).situation.toLowerCase().includes(m.route.stops[0].name.toLowerCase()), m.id);
+  assert.match(card("dinner-rush").situation, new RegExp(`${["One", "Two", "Three", "Four"][dr.delivery.orders.length - 1]} orders`));
 });
 
 test("seen flags persist per level, and a corrupt entry reads as unseen", () => {

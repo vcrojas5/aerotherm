@@ -110,7 +110,7 @@ describe("AeroTherm in Chrome", { skip: SKIP, timeout: 15 * 60 * 1000 }, () => {
     const done = await page.evaluate(() => ({ finished: window.__aerotherm.game.tutorial?.finished, saved: window.__aerotherm.progress.tutorialDone(), status: window.__aerotherm.game.session.player.status }));
     // steps only move forward; the X and T steps wait for their key, so
     // they are always seen (others can finish inside one sampling window)
-    const ORDER = ["controls", "gate", "gauge", "telemetry", "free", "land"];
+    const ORDER = ["controls", "pickup", "gate", "gauge", "telemetry", "free", "land"];
     assert.deepEqual(seen, ORDER.filter((x) => seen.includes(x)), `steps in order: ${seen}`);
     assert.ok(seen.includes("telemetry"), `seen ${seen}`);
     assert.equal(seen[0], "controls");
@@ -216,7 +216,9 @@ describe("AeroTherm in Chrome", { skip: SKIP, timeout: 15 * 60 * 1000 }, () => {
     const page = await h.page({ width: 1280, height: 720 });
     await addPilot(page);
     await startMission(page, "cool-budget");
-    assert.ok(await flyUntil(page, () => !document.querySelector("#hud .hud-act").hidden, 60), "the prompt shows");
+    // (the hand-over ESCs start at 71.8 °C: the wind prompt and "ESCs heating"
+    // come first, the heat beep's 77 °C and "ESCs hot" about 75 s in)
+    assert.ok(await flyUntil(page, () => { const a = document.querySelector("#hud .hud-act"); return !a.hidden && /ESCs hot/.test(a.textContent); }, 120), "the prompt shows");
     const act = await page.$eval("#hud .hud-act", (a) => a.textContent);
     assert.match(act, /ESCs hot.*Fans help.*2.*Auto.*Max drains the charge/);
     // the prompt doesn't cover the other panels (both views)

@@ -20,6 +20,7 @@ import { hoverThrottle, throttleForFlight, FLIGHT } from "../physics/flight.js";
 import { hoverPoint } from "./explain.js";
 import { prewarmState } from "./session.js";
 import { designParams, checkDesign, BASELINE_DESIGN } from "./design.js";
+import { flightPayload } from "./missions.js";
 
 const PASSIVE = makeControl({ mode: "passive", speed: 0 });
 const HALF = makeControl({ mode: "constant", speed: 0.5 });   // Auto's ceiling (Optimized caps the fans at 50 %)
@@ -36,7 +37,8 @@ export const fmt = {
 };
 
 // ---------------------------------------------------------------- model helpers
-const paramsFor = (m, payload = m.payload) =>
+// a gate course's cards describe the flight with its parcel aboard
+const paramsFor = (m, payload = flightPayload(m)) =>
   makeParams({ system: { payload_mass: payload, ambient_temp: m.ambient, initial_temp: m.ambient } });
 
 // Rates at an operating point, parts at air temperature (heat generation
@@ -236,7 +238,7 @@ const LEVELS = {
     // the biggest heat sink the website's design inputs allow (12 fins x 25 mm)
     const bigD = { ...BASELINE_DESIGN, n_fins: 12, fin_height_mm: 25 };
     const ok = checkDesign(bigD).valid;
-    const Pb = designParams(bigD, { payload_mass: m.payload, ambient_temp: Ta, initial_temp: Ta });
+    const Pb = designParams(bigD, { payload_mass: flightPayload(m), ambient_temp: Ta, initial_temp: Ta });
     const aS = sinkSurfaceArea(P.heatsink), aB = sinkSurfaceArea(Pb.heatsink);
     const stillB = heatsinkCooling(Ts, Ta, 0, Pb.system, Pb.fan, Pb.heatsink).q;
     const addG = P.system.n_heatsinks * (sinkMass(Pb.heatsink) - sinkMass(P.heatsink)) * 1000;

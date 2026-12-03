@@ -9,12 +9,13 @@
 import { rk4Step } from "../physics/thermal.js";
 import { COMPONENTS } from "./droneSim.js";
 
-export function timeToLimit(drone, { horizon = 900, dt = 0.5 } = {}) {
+// only: one component's label (e.g. "ESC") to forecast that part alone
+export function timeToLimit(drone, { horizon = 900, dt = 0.5, only = null } = {}) {
   const r = drone.lastRates;
   if (!r || drone.finished) return null;
   const throttle = r.throttle;
   const env = { ambient: drone.ambient, fanHealth: drone.fanHealthAt(drone.t) };
-  const limits = COMPONENTS.filter((c) => c.limit(drone.P) !== null).map((c) => ({ ...c, lim: c.limit(drone.P) }));
+  const limits = COMPONENTS.filter((c) => c.limit(drone.P) !== null && (only === null || c.label === only)).map((c) => ({ ...c, lim: c.limit(drone.P) }));
   let y = drone.y.slice();
   for (const c of limits) if (y[c.index] >= c.lim) return { component: c.label, seconds: 0, limit: c.lim };
   for (let t = dt; t <= horizon + 1e-9; t += dt) {

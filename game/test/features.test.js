@@ -7,9 +7,9 @@ import assert from "node:assert/strict";
 import { makeParams, aircraftMass, propellerDiskArea, THROTTLE_DATA, POWER_DATA } from "../src/physics/params.js";
 import { rates, makeControl, interp, CONTROLLERS } from "../src/physics/thermal.js";
 import { hoverThrottle, climbPowerRatio } from "../src/physics/flight.js";
-import { buildWorld, RING_RADIUS, STOP_SIZE } from "../src/sim/world.js";
+import { buildWorld, RING_RADIUS, STOP_SIZE, landmarkPad } from "../src/sim/world.js";
 import { MAPS, mapById } from "../src/sim/maps.js";
-import { MISSIONS, FLIGHTS, TEST_RANGE, ROUTE_CITY, DINNER_RUSH, DELIVERY_POD_KG, missionById } from "../src/sim/missions.js";
+import { MISSIONS, FLIGHTS, TEST_RANGE, ROUTE_CITY, DINNER_RUSH, DELIVERY_POD_KG, missionById, loadedPayload } from "../src/sim/missions.js";
 import { Session, DT } from "../src/sim/session.js";
 import { DroneSim, PAYLOAD_RANGE, STATUS } from "../src/sim/droneSim.js";
 import { AIPilot } from "../src/sim/ai.js";
@@ -22,12 +22,19 @@ import { ALL_QUIZ_IDS, buildQuestions } from "../src/sim/quiz.js";
 import { flightCsv, CSV_COLUMNS, csvFilename } from "../src/sim/export.js";
 import { storedThermal, stateOfCharge, throttleForThrust } from "../src/physics/thermal.js";
 import { checkDesign, BASELINE_DESIGN } from "../src/sim/design.js";
+import { autoFly } from "../src/sim/autopilot.js";
 
 // ---------------------------------------------------------------- helpers
 
 // Autopilot that flies any mission: gates (choosing a quiz answer),
 // delivery stops (cruising above the rooftops) and the final landing.
 function autopilot(mission, { pilot = { aggression: 0.85, climbStyle: "paced", heatCaution: 8 }, strategy = "Optimized", answer = (q) => q.answer, onStep = null } = {}) {
+  // a courier shift with a quiz hoop on every leg (Dinner Rush): the keyboard pilot
+  if (mission.route?.courier) {
+    const step = Session.prototype.step;
+    Session.prototype.step = function (i) { const r = step.call(this, i); onStep?.(this); return r; };
+    try { return autoFly(mission, { corners: 8, seed: 7919, strategy, answer }).session; } finally { Session.prototype.step = step; }
+  }
   const s = new Session(mission, { strategy });
   const ai = new AIPilot(pilot);
   const racer = s.playerRacer;
@@ -90,7 +97,23 @@ for (const m of FLIGHTS) {
       const p = { x: r.x + g.side.x * Math.cos(a) * RING_RADIUS, y: r.y + Math.sin(a) * RING_RADIUS, z: r.z + g.side.z * Math.cos(a) * RING_RADIUS };
       for (const b of w.buildings) assert.ok(!inside(p, b, 1.5), `${m.id} gate ${g.index} ring ${r.label ?? ""} touches a ${b.kind}`);
     }
-    if (w.stops.length) {
+    if (w.stops.length && w.gates.length && !w.course.courier) {
+      // A gate course: the take-off leg to the pickup is clear at the
+      // pilot's cruise (it climbs to the pad's height + 2-8 m before it
+      // leaves, see sim/autopilot.js), up to the pad's winch zone; the
+      // pickup and drop-off pads are landable and open to the sky.
+      const st = w.stops[0];
+      for (let k = 0; k <= 60; k++) {
+        const t = k / 60;
+        const p = { x: w.start.x + t * (st.x - w.start.x), y: st.roof + 2, z: w.start.z + t * (st.z - w.start.z) };
+        if (Math.hypot(p.x - st.x, p.z - st.z) < 6) continue;
+        for (const b of w.buildings) assert.ok(!inside(p, b, 1.5), `${m.id} pickup leg blocked at ${JSON.stringify(p)} by ${b.kind}`);
+      }
+      for (const s of w.stops) {
+        assert.ok(Math.abs(w.groundHeight(s.x, s.z, s.roof + 3) - s.roof) < 1e-9, `${s.id} pad is landable`);
+        for (let y = s.roof + 0.5; y <= s.roof + 14; y += 0.5) assert.ok(!w.solidAt(s.x, y, s.z, 0.45), `${s.id}: open above the pad at ${y} m`);
+      }
+    } else if (w.stops.length) {
       // Delivery: every leg at the 30 m cruise height is clear, and no
       // building crowds a stop's roof.
       const legs = [{ x: w.start.x, z: w.start.z }, ...w.stops, { x: w.finish.x, z: w.finish.z }];
@@ -238,15 +261,81 @@ test("delivery: setup rules", () => {
   const m = missionById("dinner-rush");
   assert.throws(() => new Session(m, { payload: 2.0 }), /pod/);
   const s = new Session(m);
-  assert.equal(s.tasks.length, 6);
-  assert.deepEqual(s.tasks.map((t) => t.kind), ["pickup", "dropoff", "pickup", "dropoff", "pickup", "dropoff"]);
+  assert.equal(s.tasks.length, 8);
+  assert.deepEqual(s.tasks.map((t) => t.kind), ["pickup", "dropoff", "pickup", "dropoff", "pickup", "dropoff", "pickup", "dropoff"]);
   for (const o of DINNER_RUSH.orders) assert.ok(DELIVERY_POD_KG + o.mass <= PAYLOAD_RANGE.max);
   assert.ok(DELIVERY_POD_KG >= PAYLOAD_RANGE.min);
   assert.throws(() => new Session({ ...m, delivery: { ...DINNER_RUSH, orders: [{ id: "x", from: "nowhere", to: "h1", mass: 1, promise: 60 }] } }), /unknown stop/);
 });
 
+// ---------------------------------------------------------------- the shared delivery mechanic
+
+test("every level is a delivery: pickup first, then the gates, then the drop-off (Dinner Rush: its orders)", () => {
+  for (const m of FLIGHTS) {
+    assert.ok(m.delivery, `${m.id} has a delivery job`);
+    assert.equal(m.payload, m.delivery.pod, `${m.id} takes off with the empty pod`);
+    assert.deepEqual({ hold: m.delivery.hold, zone: m.delivery.zone }, { hold: DINNER_RUSH.hold, zone: DINNER_RUSH.zone }, `${m.id}: the same winch everywhere`);
+    const s = new Session(m);
+    if (m.route.gates.length && !m.route.courier) {
+      assert.deepEqual(s.tasks.map((t) => [t.kind, t.afterGates]), [["pickup", false], ["dropoff", true]], m.id);
+      assert.equal(s.tasks[1].stop.at, "finish", `${m.id}: the drop-off is at the finish`);
+      assert.equal(s.objective().kind, "stop", `${m.id}: the pickup is the first objective`);
+    } else assert.equal(s.tasks.length, 2 * m.delivery.orders.length);
+  }
+});
+
+test("the gates only count once the parcel is aboard; the drop-off at the finish ends the flight", () => {
+  const m = missionById("first-delivery");
+  const s = new Session(m);
+  const g = s.world.gates[0], f = s.player.flight;
+  // through the first ring before the pickup: nothing
+  f.airborne = true; s.player.status = STATUS.FLYING;
+  f.pos = { x: g.center.x - g.normal.x * 3, y: g.center.y, z: g.center.z - g.normal.z * 3 };
+  for (let i = 0; i < 30; i++) { f.vel = { x: g.normal.x * 10, y: 0, z: g.normal.z * 10 }; s.step({}); }
+  assert.equal(s.playerRacer.nextGate, 0, "no gate before the pickup");
+  assert.equal(s.events.filter((e) => e.type === "gate-missed" || e.type === "quiz").length, 0);
+  // hover in the pickup's zone: after 3 s the parcel is aboard and the mass changes
+  const up = s.world.stops[0];
+  f.pos = { x: up.x, y: up.roof + 4, z: up.z }; f.vel = { x: 0, y: 0, z: 0 };
+  for (let i = 0; i < 3.2 / DT; i++) { f.pos = { x: up.x, y: up.roof + 4, z: up.z }; f.vel = { x: 0, y: 0, z: 0 }; s.step({}); }
+  assert.equal(s.taskIndex, 1);
+  assert.ok(Math.abs(s.player.payload - loadedPayload(m)) < 1e-9);
+  assert.equal(s.objective().kind, "gate");
+  // the same pass through the ring now counts
+  f.pos = { x: g.center.x - g.normal.x * 3, y: g.center.y, z: g.center.z - g.normal.z * 3 };
+  for (let i = 0; i < 30; i++) { f.vel = { x: g.normal.x * 10, y: 0, z: g.normal.z * 10 }; s.step({}); }
+  assert.equal(s.playerRacer.nextGate, 1);
+  // the drop-off is not open until every gate is flown
+  const drop = s.world.stops[1];
+  for (let i = 0; i < 4 / DT; i++) { f.pos = { x: drop.x, y: drop.roof + 3, z: drop.z }; f.vel = { x: 0, y: 0, z: 0 }; s.step({}); }
+  assert.equal(s.taskIndex, 1, "no drop before the gates");
+  s.playerRacer.nextGate = s.world.gates.length;
+  for (let i = 0; i < 3.2 / DT && !s.done; i++) { f.pos = { x: drop.x, y: drop.roof + 3, z: drop.z }; f.vel = { x: 0, y: 0, z: 0 }; s.step({}); }
+  assert.ok(s.done && s.result.delivered, "the drop-off delivers");
+  assert.equal(s.player.payload, m.delivery.pod);
+  assert.equal(s.events.filter((e) => e.type === "player-delivered").length, 1);
+});
+
+test("a pickup on a landmark is read off the map: it follows the landmark, on a flat top open to the sky", () => {
+  const L = MAPS["new-york"].city.landmarks.map((l) => ({ ...l, d: l.d ?? l.w }));
+  const deck = L.find((b) => b.kind === "liberty-deck");
+  const a = landmarkPad(L, { kind: "liberty-deck" });
+  assert.ok(a && a.roof === deck.h && Math.abs(a.x - deck.x) <= deck.w / 2 && Math.abs(a.z - deck.z) <= deck.d / 2);
+  // move every solid of the statue 100 m east: the pad moves with it
+  const moved = L.map((b) => (b.kind.startsWith("liberty") ? { ...b, x: b.x + 100 } : b));
+  const b = landmarkPad(moved, { kind: "liberty-deck" });
+  assert.ok(Math.abs(b.x - (a.x + 100)) < 1e-9 && b.z === a.z && b.roof === a.roof);
+  // a solid over the pad makes it go elsewhere; no flat top at all is no pad
+  const roofed = [...L, { kind: "x", x: a.x, z: a.z, w: 3, d: 3, h: a.roof + 20, y0: a.roof + 5 }];
+  const c = landmarkPad(roofed, { kind: "liberty-deck" });
+  assert.ok(!c || Math.hypot(c.x - a.x, c.z - a.z) > 1.5 + 1.5);
+  assert.equal(landmarkPad(L, { kind: "no-such-thing" }), null);
+  assert.throws(() => buildWorld({ ...missionById("first-delivery").route, stops: [{ id: "p", kind: "pickup", name: "x", landmark: "no-such-thing" }] }, { map: MAPS["new-york"] }), /no flat, open top/);
+});
+
 test("delivery: winch zone needs low, slow and over the pad", () => {
   const s = new Session(missionById("dinner-rush"));
+  s.playerRacer.nextGate = 1;   // the quiz hoop on the way to the first pad is flown
   const st = s.currentTask.stop;
   const f = s.player.flight;
   const set = (dx, above, v) => { f.pos = { x: st.x + dx, y: st.roof + above, z: st.z }; f.vel = { x: v, y: 0, z: 0 }; };
@@ -270,14 +359,14 @@ test("Dinner Rush: full autopilot run delivers all orders; mass steps follow the
   });
   const r = s.result;
   assert.equal(r.status, STATUS.DELIVERED);
-  assert.equal(r.orders.length, 3);
+  assert.equal(r.orders.length, 4);
   assert.ok(r.orders.every((o) => o.pickupT !== null && o.dropT > o.pickupT));
   const pod = DINNER_RUSH.pod;
-  assert.deepEqual(masses.map((x) => Math.round(x * 100) / 100), [pod, pod + 1.6, pod, pod + 1.1, pod, pod + 0.6, pod].map((x) => Math.round(x * 100) / 100));
+  assert.deepEqual(masses.map((x) => Math.round(x * 100) / 100), [pod, ...DINNER_RUSH.orders.flatMap((o) => [pod + o.mass, pod])].map((x) => Math.round(x * 100) / 100));
   assert.equal(s.player.payload, pod);
   assert.ok(worstResidual / s.player.y[4] < 1e-9, "First Law closes through every pickup");
   assert.ok(r.grade.score > 0 && r.completed && r.feasible);
-  assert.ok(r.parts.delivery === 3 * 300 + 100);
+  assert.ok(r.parts.delivery === 4 * 300 + 100);
   assert.equal(r.bumps, 0, "a clean autopilot flight touches no building");
   assert.equal(r.stars.length, 3);
 });
@@ -296,7 +385,9 @@ test("bumps: each drone counts its own; rivals never cost the player", () => {
 });
 
 test("missing a gate (passing its plane outside the rings) is reported once", () => {
-  const s = new Session(missionById("first-delivery"));
+  // the gate mechanics alone: First Delivery's gates without its pickup
+  const fd = missionById("first-delivery");
+  const s = new Session({ ...fd, delivery: undefined, payload: loadedPayload(fd), route: { ...fd.route, stops: undefined } });
   const g = s.world.gates[0];
   const f = s.player.flight;
   f.airborne = true; s.player.status = STATUS.FLYING;
@@ -338,6 +429,7 @@ test("Dinner Rush: the drone cannot finish at the hub before delivering", () => 
 
 test("pickup event carries before/after hover numbers that match the new mass", () => {
   const s = new Session(missionById("dinner-rush"));
+  s.playerRacer.nextGate = 1;   // the quiz hoop on the way to the first pad is flown
   const st = s.currentTask.stop;
   s.player.flight.airborne = true; s.player.status = STATUS.FLYING;
   s.player.flight.pos = { x: st.x, y: st.roof + 5, z: st.z };

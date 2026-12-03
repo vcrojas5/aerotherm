@@ -179,7 +179,7 @@ function stopPadTexture(kind) {
   return canvasTexture(512, 512, (g, w) => {
     const c = w / 2;
     g.fillStyle = "#33373d"; g.beginPath(); g.arc(c, c, c - 4, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = kind === "restaurant" ? "#f2c14e" : "#7fdc9a"; g.lineWidth = 22;
+    g.strokeStyle = kind === "restaurant" || kind === "pickup" ? "#f2c14e" : "#7fdc9a"; g.lineWidth = 22;
     g.beginPath(); g.arc(c, c, c - 30, 0, Math.PI * 2); g.stroke();
     g.fillStyle = "#e8e8e2"; g.strokeStyle = "#e8e8e2"; g.lineCap = "round";
     if (kind === "restaurant") {
@@ -189,6 +189,12 @@ function stopPadTexture(kind) {
       for (const dx of [-80, -50, -20]) { g.lineWidth = 10; g.beginPath(); g.moveTo(c + dx, c - 120); g.lineTo(c + dx, c - 40); g.stroke(); }
       g.beginPath(); g.moveTo(c + 60, c + 120); g.lineTo(c + 60, c - 120); g.quadraticCurveTo(c + 120, c - 60, c + 60, c); g.fill();
       g.lineWidth = 18; g.beginPath(); g.moveTo(c + 60, c - 120); g.lineTo(c + 60, c + 120); g.stroke();
+    } else if (kind === "pickup") {
+      // a parcel: a box seen from above, taped across, with an up arrow (the winch)
+      g.fillRect(c - 105, c - 70, 210, 170);
+      g.fillStyle = "#c9a35a"; g.fillRect(c - 105, c - 70, 210, 26);
+      g.fillStyle = "#33373d"; g.fillRect(c - 14, c - 70, 28, 170);
+      g.fillStyle = "#e8e8e2"; g.beginPath(); g.moveTo(c, c - 150); g.lineTo(c + 50, c - 95); g.lineTo(c - 50, c - 95); g.closePath(); g.fill();
     } else {
       // house
       g.beginPath(); g.moveTo(c, c - 120); g.lineTo(c + 120, c - 10); g.lineTo(c + 85, c - 10); g.lineTo(c + 85, c + 110);
@@ -333,6 +339,7 @@ export class GameScene {
     this.gateMeshes = [];
     this.session = session;
     this.lerpState = null;   // render interpolation restarts with the new world
+    this.trail = [];         // the player's path, for the city reveal (render/reveal.js)
 
     const theme = session.map.theme;
     this.theme = theme;
@@ -540,14 +547,21 @@ export class GameScene {
   // and the winch-zone beacon shown while it is the current stop.
   addStop(st, theme) {
     const zone = this.session.mission.delivery?.zone ?? { radius: 5, maxHeight: 14 };
+    const R = st.radius ?? zone.radius;
+    // pickups glow gold, drop-offs green, on every level
+    const pickup = st.kind === "restaurant" || st.kind === "pickup";
+    // only a stop with a building of its own (Dinner Rush's restaurants and
+    // homes) gets one: the others stand on a landmark, the ground or the finish
     const b = this.session.world.buildings.find((x) => x.stopId === st.id);
     const color = st.kind === "restaurant" ? 0xb4583c : 0xd8c9ad;
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, map: facadeTexture(theme.windowColor, 1), roughness: 0.85 });
     if (theme.litWindows) { mat.emissiveMap = litWindowTexture(1); mat.emissiveMap.repeat.set(0.5, 0.5); mat.emissive = new THREE.Color(0xffffff); mat.emissiveIntensity = 1.4; }
-    const mesh = new THREE.Mesh(tiledBox(b, 12, 7.2, color), mat);
-    mesh.castShadow = true; mesh.receiveShadow = true;
-    this.scene.add(mesh);
-    if (st.kind === "restaurant") {
+    if (b) {
+      const mesh = new THREE.Mesh(tiledBox(b, 12, 7.2, color), mat);
+      mesh.castShadow = true; mesh.receiveShadow = true;
+      this.scene.add(mesh);
+    }
+    if (b && st.kind === "restaurant") {
       // striped awning along the street side
       const awnTex = canvasTexture(128, 16, (g, w, h) => { for (let x = 0; x < w; x += 16) { g.fillStyle = (x / 16) % 2 ? "#f4efe4" : "#c8402e"; g.fillRect(x, 0, 16, h); } });
       awnTex.wrapS = THREE.RepeatWrapping; awnTex.repeat.set(3, 1);
@@ -556,16 +570,19 @@ export class GameScene {
       awn.rotation.x = 0.28;
       this.scene.add(awn);
     }
-    const pad = new THREE.Mesh(new THREE.CircleGeometry(zone.radius, 48), new THREE.MeshStandardMaterial({ map: stopPadTexture(st.kind), emissive: theme.night ? 0x2a2a2a : 0x111111 }));
-    pad.rotation.x = -Math.PI / 2; pad.position.set(st.x, st.roof + 0.03, st.z);
-    this.scene.add(pad);
-    const sign = labelSprite(st.name, { color: "#10151d", bg: st.kind === "restaurant" ? "#f2c14e" : "#7fdc9a", size: 60, scale: 0.03, screen: true });
+    // (a stop at the finish keeps the finish's own H or D pad under its zone)
+    if (st.at !== "finish") {
+      const pad = new THREE.Mesh(new THREE.CircleGeometry(R, 48), new THREE.MeshStandardMaterial({ map: stopPadTexture(st.kind), emissive: theme.night ? 0x2a2a2a : 0x111111 }));
+      pad.rotation.x = -Math.PI / 2; pad.position.set(st.x, st.roof + (st.roof > 0 ? 0.03 : 0.13), st.z);   // on the ground: above roads and plazas
+      this.scene.add(pad);
+    }
+    const sign = labelSprite(st.name, { color: "#10151d", bg: pickup ? "#f2c14e" : "#7fdc9a", size: 60, scale: 0.03, screen: true });
     sign.position.set(st.x, st.roof + zone.maxHeight + 3, st.z);
     this.scene.add(sign);
     const beacon = new THREE.Mesh(
-      new THREE.CylinderGeometry(zone.radius, zone.radius, zone.maxHeight, 40, 1, true),
+      new THREE.CylinderGeometry(R, R, zone.maxHeight, 40, 1, true),
       // Outer faces only: invisible from inside, so the camera can sit in it
-      new THREE.MeshBasicMaterial({ color: st.kind === "restaurant" ? 0xf2c14e : 0x7fdc9a, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.FrontSide }),
+      new THREE.MeshBasicMaterial({ color: pickup ? 0xf2c14e : 0x7fdc9a, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.FrontSide }),
     );
     beacon.position.set(st.x, st.roof + zone.maxHeight / 2, st.z);
     this.scene.add(beacon);
@@ -799,13 +816,15 @@ export class GameScene {
     }
     // Gate states: next gate bright, later gates dim, passed gates hidden
     const next = s.playerRacer.nextGate;
+    // on the way to the pickup no gate counts yet: every gate stays dim
+    const lit = s.tasks && s.objective(s.playerRacer).kind === "stop" ? -1 : next;
     this.gateMeshes.forEach((meshes, i) => {
       for (const m of meshes) {
         const passed = i < next;
         m.torus.visible = !passed; m.pole.visible = !passed;
-        if (m.label) m.label.visible = !passed && i === next;
-        m.mat.emissiveIntensity = i === next ? 0.9 + 0.3 * Math.sin(this.clockTime * 4) : 0.15;
-        m.mat.opacity = i === next ? 0.95 : 0.35;
+        if (m.label) m.label.visible = !passed && i === lit;
+        m.mat.emissiveIntensity = i === lit ? 0.9 + 0.3 * Math.sin(this.clockTime * 4) : 0.15;
+        m.mat.opacity = i === lit ? 0.95 : 0.35;
       }
     });
     this.finishBeacon.visible = next >= s.world.gates.length && s.deliveriesDone && !s.mission.free;
@@ -824,6 +843,13 @@ export class GameScene {
       }
     }
     this.updateParticles(dt);
+
+    // The path flown, every 3 m in the air (render only: the city reveal
+    // at the end of a level draws it). Capped at about 18 km.
+    {
+      const f = s.player.flight, tr = this.trail, last = tr[tr.length - 1];
+      if (!s.done && !s.mission.free && f.airborne && tr.length < 6000 && (!last || (f.pos.x - last.x) ** 2 + (f.pos.y - last.y) ** 2 + (f.pos.z - last.z) ** 2 >= 9)) tr.push({ x: f.pos.x, y: f.pos.y, z: f.pos.z });
+    }
 
     // Chase camera (on the interpolated drone, so it glides at any frame rate)
     const fp = this.drones.get(s.playerRacer).view;

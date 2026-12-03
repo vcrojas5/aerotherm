@@ -36,7 +36,8 @@ export function autoFly(mission, opts = {}) {
       const f = s.player.flight, p = f.pos, v = f.vel;
       const racer = s.playerRacer;
       let o;
-      if (s.tasks && !s.deliveriesDone) { const st = s.currentTask.stop; o = { kind: "pad", x: st.x, z: st.z, roof: st.roof, cruise: 32, land: opts.land ?? true, padR: 3 }; }
+      const ob = s.objective(racer);
+      if (ob.kind === "stop") { const st = ob.stop; o = { kind: "pad", x: st.x, z: st.z, roof: st.roof, cruise: s.world.gates.length && !s.world.course.courier ? st.roof + 8 : 32, land: opts.land ?? true, padR: 3 }; }
       else if (s.world.gates[racer.nextGate]) { const g = s.world.gates[racer.nextGate]; let ring = g.rings[0]; if (g.quiz !== undefined) ring = g.rings[opts.answer(s.questions[g.quiz], g)]; o = { kind: "ring", x: ring.x, y: ring.y, z: ring.z, n: g.normal, g };
         if (opts.pauses && g.quiz !== undefined && !paused.has(g.index) && paused.size < opts.pauses && Math.hypot(g.center.x - p.x, g.center.z - p.z) < 200) { paused.add(g.index); pauseUntil = s.time + 8; } }
       else { const fi = s.world.finish; o = { kind: "pad", x: fi.x, z: fi.z, roof: fi.roof, cruise: Math.max(fi.roof + 8, s.tasks ? 32 : fi.roof + 8), land: true, padR: 4.5 }; }
@@ -49,17 +50,38 @@ export function autoFly(mission, opts = {}) {
         // opts.corners: line up with the street first (aim at the gate's own line, just ahead)
         if (opts.corners && along < 0) { const sd = o.g.side, lat = (p.x - o.x) * sd.x + (p.z - o.z) * sd.z; if (Math.abs(lat) > 2.5) { const a2 = Math.abs(lat) > 6 ? along : Math.min(along + 12, 10); tx = o.x + o.n.x * a2; tz = o.z + o.n.z * a2; } } }
       const dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx, dz);
-      let e = Math.atan2(-dx, -dz) - f.yaw; e = Math.atan2(Math.sin(e), Math.cos(e)); const deg = (e * 180) / Math.PI;
+      // In wind (flight.js F8) a deflected stick flies the air, so the drone
+      // drifts downwind. Like a pilot who sees the drift (the windsocks, the
+      // HUD's wind arrow), it crabs: it points the nose upwind of the target
+      // by the wind-correction angle asin(crosswind / airspeed), so the
+      // ground track runs at the target. Calm maps (no s.wind): crab = 0, and
+      // every number below is what it always was.
+      let crab = 0;
+      const wn = s.wind ? s.player.windNow : null, windy = !!wn && (wn.x !== 0 || wn.z !== 0);
+      if (windy) { const b = Math.atan2(-dx, -dz), wc = wn.x * Math.cos(b) - wn.z * Math.sin(b); crab = Math.asin(Math.max(-0.9, Math.min(0.9, wc / 16))); }
+      let e = Math.atan2(-dx, -dz) + crab - f.yaw; e = Math.atan2(Math.sin(e), Math.cos(e)); const deg = (e * 180) / Math.PI;
       keys.yaw = deg > opts.yawTol ? 1 : deg < -opts.yawTol ? -1 : 0;
-      const sp = Math.hypot(v.x, v.z), sin = Math.sin(f.yaw), cos = Math.cos(f.yaw); const vFwd = -sin * v.x - cos * v.z; const right = cos * dx - sin * dz;
+      // (sideways error measured across the track, not across the crabbed nose)
+      const sp = Math.hypot(v.x, v.z), sin = Math.sin(f.yaw), cos = Math.cos(f.yaw); const vFwd = -sin * v.x - cos * v.z;
+      const right = crab ? Math.cos(f.yaw - crab) * dx - Math.sin(f.yaw - crab) * dz : cos * dx - sin * dz;
       let fwd = 0, side = 0, vert = 0;
       if (o.kind === "ring") { fwd = Math.abs(deg) < 40 ? 1 : 0; const dist = Math.hypot(o.x - p.x, o.z - p.z); if (dist < 90 && Math.abs(right) > 2.5) side = Math.sign(right); const dy = o.y - p.y; vert = dy > 1.2 ? 1 : dy < -1.2 ? -1 : 0;
         // opts.corners: brake before a sharp turn at the next gate, like a
         // player in a street canyon (tap back until slow, then carry on)
         if (opts.corners) { const ng = s.world.gates[racer.nextGate + 1]; const nx = ng ? ng.center.x : s.world.finish.x, nz = ng ? ng.center.z : s.world.finish.z;
-          const ax = o.x - p.x, az = o.z - p.z, bx = nx - o.x, bz = nz - o.z; const cosT = (ax * bx + az * bz) / ((Math.hypot(ax, az) * Math.hypot(bx, bz)) || 1);
+          const ax = o.x - p.x, az = o.z - p.z, bx = nx - o.x, bz = nz - o.z; let cosT = (ax * bx + az * bz) / ((Math.hypot(ax, az) * Math.hypot(bx, bz)) || 1);
+          // in wind the drone is off the street's line: judge the corner by the streets too (last gate -> this -> next)
+          if (windy) { const pg = s.world.gates[racer.nextGate - 1]?.center; if (pg) { const cx = o.g.center.x - pg.x, cz = o.g.center.z - pg.z; cosT = Math.min(cosT, (cx * bx + cz * bz) / ((Math.hypot(cx, cz) * Math.hypot(bx, bz)) || 1)); } }
           if (cosT < 0.6 && dist < 10 + sp * 1.6) fwd = sp > opts.corners ? -1 : sp < opts.corners - 2 ? fwd : 0; }
-        if (opts.pace && vert > 0 && dist > 60) { const need = dy / Math.max(1, (dist - 30) / Math.max(6, sp)); vert = v.y < need ? 1 : 0; } }
+        if (opts.pace && vert > 0 && dist > 60) { const need = dy / Math.max(1, (dist - 30) / Math.max(6, sp)); vert = v.y < need ? 1 : 0; }
+        // in wind, a tailwind carries it to the gate faster than it can sink
+        // (5 m/s): like a player who sees it will arrive too high, ease off
+        if (windy && dy < -3 && dist / Math.max(1, sp) < -dy / 4.5) fwd = Math.min(fwd, 0);
+        // landed with a gate next: lift off first (a landed drone can't fly
+        // down to a lower ring). This is how the pilot leaves a pickup pad
+        // that is higher than the first gate (New York's statue deck, the
+        // Sphinx's head), and it also frees a drone blown onto a roof.
+        if (!f.airborne && s.player.status !== "parked") vert = 1; }
       else { const stop = sp + (sp * sp) / 9; if (d > Math.max(2, stop + 1.5) && Math.abs(deg) < 30) fwd = 1; else if (vFwd > 0.6 && d < stop + 1) fwd = -1; if (d < 25 && Math.abs(right) > 1.5) side = Math.sign(right);
         const over = d < o.padR && sp < 1.6; let wantY = o.cruise; if (over) wantY = o.land ? o.roof - 5 : o.roof + 5; else if (d < 12) wantY = o.roof + 6;
         // opts.loiter: a pilot who hovers over each pad for that many seconds before letting down

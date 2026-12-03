@@ -9,7 +9,7 @@ import { rates, makeControl } from "../src/physics/thermal.js";
 import { hoverThrottle } from "../src/physics/flight.js";
 import { buildWorld, ringCrossed, RING_RADIUS, onPad } from "../src/sim/world.js";
 import { buildQuestions, modelFacts } from "../src/sim/quiz.js";
-import { MISSIONS, TEST_RANGE, ROUTE_CITY, ROUTE_MESA_TOUR, missionById } from "../src/sim/missions.js";
+import { MISSIONS, TEST_RANGE, ROUTE_CITY, ROUTE_MESA_TOUR, missionById, loadedPayload } from "../src/sim/missions.js";
 import { Session, DT, validateSetup } from "../src/sim/session.js";
 import { AIPilot } from "../src/sim/ai.js";
 import { DroneSim, STATUS } from "../src/sim/droneSim.js";
@@ -113,7 +113,8 @@ function flyWithAI(mission, pilotOpts, sessionOpts = {}) {
   const racer = s.playerRacer;
   let steps = 0;
   while (!s.done && steps++ < (mission.timeLimit + 5) / DT) {
-    s.step(pilot.input(s.player, s.targetFor(racer), racer.nextGate >= s.world.gates.length));
+    // the same input rule the rivals fly by: land on pads, fly through gates
+    s.step(pilot.input(s.player, s.targetFor(racer), s.objective(racer).kind !== "gate"));
   }
   return { s, r: s.result };
 }
@@ -126,6 +127,8 @@ test("First Delivery: a steady pilot delivers with all gates passed and comforta
   assert.equal(r.answers.length, 5, "passed all five quiz gates");
   assert.ok(r.minMargin > 15, `margin ${r.minMargin}`);
   assert.ok(r.time < m.timeLimit);
+  // picked up at the statue, dropped on the hospital roof's pad
+  assert.ok(r.orders[0].pickupT > 0 && r.orders[0].dropT === r.time);
   assert.ok(onPad(s.world, s.player.flight.pos));
   assert.ok(r.total > 1000 && r.stars[0].earned && r.stars[2].earned);
 });
@@ -154,7 +157,9 @@ test("rivals obey the same physics: identical setup -> identical result to a pla
 });
 
 test("AI recovers after missing a gate", () => {
-  const m = { ...missionById("first-delivery"), rivals: [] };
+  // the gate mechanics alone: First Delivery's gates without its pickup
+  const fd = missionById("first-delivery");
+  const m = { ...fd, rivals: [], delivery: undefined, payload: loadedPayload(fd), route: { ...fd.route, stops: undefined } };
   const s = new Session(m);
   const pilot = new AIPilot({ aggression: 0.85 });
   const racer = s.playerRacer;

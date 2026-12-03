@@ -680,12 +680,40 @@ function drawTemple(G, add, THREE, frame) {
   bigColumn(T.taharqa.x, T.taharqa.z);
   // the avenue of ram-headed sphinxes (criosphinxes) before Pylon I
   for (const zr of ramPositions()) for (const side of [-1, 1]) {
+    // a criosphinx as at Karnak: a lion lying on a moulded pedestal, a ram's
+    // head with horns curling down round the ears and a striped wig whose
+    // lappets fall on the chest, the king standing between the paws
+    // (all inside its 2.4 x 5.6 x 3.4 m solid)
     frame(X + side * T.rams.off, 0, zr, 0, 1, () => {
-      add("sand", G.box(-1.1, 1.1, 0, 0.9, -2.7, 2.7), C.sandDark, 6);
-      add("sand", G.ell(0, 1.9, -0.4, 1.0, 1.1, 2.1), C.sand, 6);
-      add("sand", G.ell(0, 2.55, 1.85, 0.62, 0.75, 0.9), C.sand, 6);
-      for (const s of [-1, 1]) add("sand", G.torus(0.42, 0.16, Math.PI * 1.6, 12, 6).rotateY(Math.PI / 2).translate(s * 0.62, 2.7, 1.6), 0xc6a979, 0);
-      add("sand", G.box(-0.75, 0.75, 0.9, 1.4, 1.2, 2.5), C.sand, 6);   // forepaws
+      const RAM = 0xe3caa0, SHADE = 0xcfb388;
+      add("sand", G.box(-1.15, 1.15, 0, 0.62, -2.75, 2.75), C.sandDark, 6);
+      add("sand", G.frustum(-1.15, 1.15, -2.75, 2.75, 0.62, 0.8, -0.04, -0.04, -0.04, -0.04), 0xd9c39a, 0);   // the cornice
+      // the lion: back and chest in profile, the haunches, the forelegs and paws
+      add("sphinx", G.side([[-2.5, 0.8], [-2.58, 1.5], [-2.25, 2.1], [-1.4, 2.28], [-0.2, 2.32], [0.75, 2.5], [1.25, 2.38], [1.42, 1.7], [1.36, 0.8]], 1.6, 0.4, 4), RAM, 2);
+      for (const sd of [-1, 1]) {
+        add("sphinx", G.ell(sd * 0.72, 1.42, -1.55, 0.36, 0.62, 0.95), RAM, 2);                       // haunch
+        add("sphinx", G.ell(sd * 0.6, 0.98, -0.5, 0.3, 0.2, 0.62), SHADE, 2);                         // the hind paw tucked under
+        add("sphinx", G.box(sd * 0.42 - 0.2, sd * 0.42 + 0.2, 0.8, 1.12, 1.0, 2.45), RAM, 2);          // foreleg
+        add("sphinx", G.ell(sd * 0.42, 0.98, 2.5, 0.24, 0.19, 0.27), SHADE, 2);                        // paw
+      }
+      add("stone", G.torus(0.42, 0.06, Math.PI * 1.1, 12, 5).rotateX(Math.PI / 2).translate(0.62, 0.86, -1.9), SHADE);   // the tail over the hip
+      // the wig and its lappets (striped), the ram's head
+      add("nemes", G.box(-0.62, 0.62, 1.7, 2.75, 0.85, 1.45), 0xffffff, 0.5);
+      for (const sd of [-1, 1]) add("nemes", G.box(sd * 0.42 - 0.17, sd * 0.42 + 0.17, 1.35, 2.35, 1.42, 1.62), 0xffffff, 0.5);
+      add("sphinx", G.ell(0, 2.86, 1.25, 0.44, 0.48, 0.66, -0.25), RAM, 2);                          // skull
+      add("sphinx", G.ell(0, 2.52, 1.88, 0.27, 0.3, 0.48, -0.45), RAM, 2);                           // the long muzzle
+      add("paint", G.ell(0, 2.3, 2.3, 0.12, 0.07, 0.06), 0x6b5237);                                     // nostrils
+      for (const sd of [-1, 1]) {
+        // horns: a ridged coil curling back and down round each ear
+        add("sphinx", G.torus(0.3, 0.11, Math.PI * 1.55, 16, 6).rotateY(Math.PI / 2).rotateX(-0.4).translate(sd * 0.47, 2.92, 1.05), 0xd8bd8e, 2);
+        add("sphinx", G.torus(0.16, 0.07, Math.PI * 1.4, 12, 5).rotateY(Math.PI / 2).rotateX(-0.4).translate(sd * 0.56, 2.9, 1.07), 0xbfa274, 2);
+        add("sphinx", G.cone(0.1, 0.4, 6).rotateZ(-sd * Math.PI / 2).translate(sd * 0.55, 2.62, 1.2), SHADE, 2);   // ear
+        add("paint", G.ell(sd * 0.3, 2.86, 1.62, 0.09, 0.07, 0.05), 0x3a2a1a);                         // eyes
+      }
+      // the king, small, standing between the paws, arms crossed
+      add("plaster", G.cyl(0.16, 0.2, 1.05, 10).translate(0, 0.8, 2.3), 0xe8dcc0);
+      add("plaster", G.ell(0, 2.0, 2.3, 0.15, 0.17, 0.15), 0xe8dcc0);
+      add("paint", G.cyl(0.13, 0.16, 0.22, 10).translate(0, 2.12, 2.3), C.lapis);
     });
   }
 }
@@ -757,29 +785,98 @@ function drawAnubis(G, add) {
 
 // ---------------------------------------------------------------- Horus, the falcon
 // After the granite falcon at Edfu, wearing the double crown of Upper
-// and Lower Egypt (white crown inside the red).
-function drawHorus(G, add) {
-  const y = 4;
-  add("sand", G.box(-4, 4, 0, y, -4, 4), 0x9a8f84, 6);
-  add("stone", G.ell(0, y + 8.2, 0.2, 3.4, 7.4, 3.9, 0.12), C.horus);      // body
-  add("stone", G.ell(0, y + 10.4, 1.4, 3.1, 3.8, 2.9), 0x77716c);          // breast
-  for (const s of [-1, 1]) {
-    add("stone", G.ell(s * 2.2, y + 8.8, -0.8, 1.35, 6.8, 3.5, -0.28), 0x5f5a56);  // folded wings, close to the body
-    add("stone", G.rod([s * 1.3, y, 2.4], [s * 1.3, y + 2.8, 2.0], 0.9, 0.8, 10), C.horus);  // legs
-    for (const t of [-0.5, 0, 0.5]) add("stone", G.rod([s * 1.3 + t, y + 0.3, 2.6], [s * 1.3 + t * 1.6, y + 0.15, 4.2], 0.28, 0.12, 6), 0x55504c);  // talons
-    add("paint", G.ell(s * 1.2, y + 17.0, 2.55, 0.42, 0.42, 0.3), 0x1d1b1a);    // eyes
-    add("paint", G.box(s * 1.2 - 0.18, s * 1.2 + 0.18, y + 15.2, y + 16.8, 2.3, 2.6), 0x2a2725);  // the falcon's "tear" marking
+// and Lower Egypt (the white crown rising out of the red). An upright
+// falcon: hooked beak with its cere, big eyes on the sides of the head
+// under a brow ridge, the Eye of Horus markings (the kohl line back from
+// the eye and the "tear" down the cheek), a scalloped breast, folded
+// wings of layered feathers crossing over the tail, feathered legs and
+// talons gripping the plinth's edge. The plinth has a cavetto cornice,
+// a torus moulding, columns of hieroglyphs and a cartouche.
+// (All inside HORUS_BOXES: plinth to 4, body to 18.4, head and crown to 31.6.)
+function drawHorus(G, add, THREE) {
+  const y = 4, DARK = 0x4f4a46, MID = 0x625c57, LIGHT = 0x7b746d, LINE = 0x191716;
+  // ---- the plinth
+  add("stone", G.box(-4, 4, 0, 0.5, -4, 4), 0x5a534e);
+  add("granite", G.box(-3.7, 3.7, 0.5, 3.3, -3.7, 3.7), 0xb9aca2, 2.8);
+  add("stone", G.frustum(-3.7, 3.7, -3.7, 3.7, 3.3, 4.0, -0.3, -0.3, -0.3, -0.3), 0x6a625c);   // cavetto cornice
+  for (const [a, b] of [[[-3.7, 3.3, 3.7], [3.7, 3.3, 3.7]], [[-3.7, 3.3, -3.7], [3.7, 3.3, -3.7]], [[3.7, 3.3, -3.7], [3.7, 3.3, 3.7]], [[-3.7, 3.3, -3.7], [-3.7, 3.3, 3.7]]]) add("stone", G.rod(a, b, 0.14, 0.14, 6), 0x6a625c);  // torus moulding
+  add("gold", G.torus(0.62, 0.08, Math.PI * 2, 24, 5).scale(1, 1.55, 1).translate(0, 1.95, 3.74), 0xffffff);   // the cartouche
+  add("paint", G.ell(0, 1.95, 3.71, 0.55, 0.88, 0.04), 0x2f3b5a);
+  // ---- the body: an egg on its feet, the breast scalloped in rows of feathers
+  const prof = [];
+  for (let h = 1.2; h <= 14.2 + 1e-9; h += 0.25) {
+    const r = h < 2 ? 0.8 + (h - 1.2) * 1.75 : h < 6.5 ? 2.2 + 1.1 * Math.sin(((h - 2) / 4.5) * Math.PI / 2) : 3.3 - 1.7 * ((h - 6.5) / 7.7) ** 1.6;
+    prof.push([r, h]);
   }
-  add("stone", G.box(-1.3, 1.3, y, y + 4.6, -4.6, -3.0), 0x5f5a56);        // tail
-  add("stone", G.ell(0, y + 16.6, 1.0, 2.45, 2.5, 2.6), C.horus);          // head
-  add("stone", G.cone(0.9, 2.3, 12).rotateX(Math.PI / 2).translate(0, y + 16.0, 3.2), 0x4d4946);   // beak
-  add("stone", G.cone(0.35, 0.9, 8).rotateX(Math.PI).translate(0, y + 15.9, 5.3), 0x4d4946);
-  // double crown: red crown (with its tall back and the curl), white crown
-  add("paint", G.cyl(2.5, 2.3, 2.2, 24).translate(0, y + 18.4, 0.6), C.red);
-  add("paint", G.box(-1.5, 1.5, y + 18.4, y + 23.0, -1.95, -1.3), C.red);    // the red crown's tall back
-  add("gold", G.rod([0, y + 19.8, 2.9], [0, y + 22.2, 3.7], 0.09, 0.09, 6), 0xffffff);
-  add("gold", G.torus(0.6, 0.1, Math.PI * 1.6, 16, 5).rotateY(Math.PI / 2).translate(0, y + 22.6, 3.4), 0xffffff);
-  add("paint", G.lathe([[1.75, 0], [1.95, 1.4], [1.75, 3.4], [1.2, 5.6], [0.95, 6.6], [0.95, 7.1], [0.6, 7.7], [0, 7.9]], 22).translate(0, y + 19.6, 0.3), C.white);
+  const body = G.lathe(prof, 40); body.scale(0.95, 1, 0.9); body.translate(0, y, 0.3); add("stone", body, MID);
+  const breast = new THREE.LatheGeometry(prof.filter(([, h]) => h > 3.2 && h < 13.2).map(([r, h]) => new THREE.Vector2(r + 0.06, h)), 24, -0.95, 1.9);
+  { const p = breast.attributes.position; for (let i = 0; i < p.count; i++) { const a = Math.atan2(p.getX(i), p.getZ(i)), h = p.getY(i); const f = 1 + 0.045 * Math.abs(Math.sin(h * 2.4 + Math.abs(Math.sin(a * 5)) * 1.2)); p.setX(i, p.getX(i) * f); p.setZ(i, p.getZ(i) * f); } }
+  breast.scale(0.95, 1, 0.9); breast.translate(0, y, 0.3); add("stone", breast, LIGHT);
+  // a leaf (feather) in the side plane: from p0 to p1 (z, y), half width w; extruded t across x
+  const feather = (p0, p1, w, t, x, color, bevel = 0.08) => {
+    const dz = p1[0] - p0[0], dy = p1[1] - p0[1], L = Math.hypot(dz, dy), uz = dz / L, uy = dy / L, nz = -uy, ny = uz;
+    const pts = [];
+    for (let i = 0; i <= 10; i++) { const s = i / 10, hw = w * Math.sin(Math.PI * Math.min(1, s * 1.15)) ** 0.5; pts.push([p0[0] + uz * L * s + nz * hw, p0[1] + uy * L * s + ny * hw]); }
+    for (let i = 10; i >= 0; i--) { const s = i / 10, hw = w * Math.sin(Math.PI * Math.min(1, s * 1.15)) ** 0.5; pts.push([p0[0] + uz * L * s - nz * hw, p0[1] + uy * L * s - ny * hw]); }
+    add("stone", G.side(pts, t, bevel, 2).translate(x, 0, 0), color);
+  };
+  for (const s of [-1, 1]) {
+    // ---- the folded wing: shoulder at the top front, the tip crossing over the tail
+    const wing = [[2.3, y + 13.6], [2.4, y + 11.5], [2.0, y + 8.5], [0.9, y + 5.4], [-1.2, y + 2.6], [-3.4, y + 1.0], [-3.9, y + 1.3], [-2.9, y + 5.0], [-2.3, y + 9.5], [-1.9, y + 12.8], [-0.9, y + 14.4], [0.6, y + 14.7], [1.7, y + 14.4]];
+    add("stone", G.side(wing, 1.1, 0.35, 4).rotateZ(s * 0.05).translate(s * 2.62, 0, 0), DARK);
+    // coverts: three rows of small scalloped feathers over the shoulder
+    for (let r = 0; r < 3; r++) for (let k = 0; k < 4 - r; k++) { const z0 = 1.75 - k * 1.0 - r * 0.3, y0 = y + 14.1 - r * 1.05; feather([z0, y0], [z0 - 0.7, y0 - 1.6], 0.32, 0.1, s * (3.06 + 0.03 * r), r % 2 ? MID : LIGHT, 0.03); }
+    // the flight feathers, layered: each lower one longer and further out
+    for (let k = 0; k < 5; k++) feather([1.7 - k * 0.55, y + 10.6 - k * 0.45], [-1.6 - k * 0.5, y + 2.0 + k * 0.05], 0.62 - k * 0.04, 0.22, s * (3.12 + 0.07 * k), k % 2 ? MID : DARK);
+    // ---- feathered legs ("trousers"), scaled feet and talons gripping the cornice
+    add("stone", G.ell(s * 1.25, y + 2.0, 1.55, 0.95, 1.5, 1.0), MID);
+    add("stone", G.rod([s * 1.25, y + 1.0, 2.0], [s * 1.3, y + 0.2, 2.35], 0.42, 0.38, 10), LIGHT);
+    for (const dx of [-0.5, 0, 0.5]) {
+      const a = [s * 1.3, y + 0.2, 2.4], b = [s * 1.3 + dx * 0.9, y + 0.12, 3.55], c = [s * 1.3 + dx * 1.05, y - 0.15, 4.0];
+      add("stone", G.rod(a, b, 0.2, 0.17, 6), LIGHT);
+      add("paint", G.rod(b, c, 0.15, 0.04, 6), LINE);                                   // the claw, hooked over the edge
+    }
+    add("paint", G.rod([s * 1.3, y + 0.2, 2.2], [s * 1.3, y + 0.05, 1.3], 0.14, 0.04, 6), LINE);    // the hind claw
+  }
+  // ---- the tail: a fan of five feathers down the back to the plinth
+  for (let k = -2; k <= 2; k++) feather([-2.5, y + 7.2], [-3.75 - Math.abs(k) * 0.05, y + 0.15], 0.34, 0.42, k * 0.42, k % 2 ? MID : DARK, 0.06);
+  // ---- the head: a broad skull, the neck feathers under it
+  const hc = [0, y + 16.6, 1.0], hr = [2.3, 2.3, 2.5];
+  add("stone", G.ell(0, y + 15.0, 0.6, 1.9, 1.4, 2.0), MID);
+  add("stone", G.ell(hc[0], hc[1], hc[2], hr[0], hr[1], hr[2]), MID);
+  // a point on the head's surface in the direction of (x, y, z), pushed out by `out`
+  const onHead = (x, yy, z, out = 0.04) => { const d = [(x - hc[0]) / hr[0], (yy - hc[1]) / hr[1], (z - hc[2]) / hr[2]], k = 1 / Math.hypot(...d); return [hc[0] + d[0] * k * hr[0] * (1 + out / 2.3), hc[1] + d[1] * k * hr[1] * (1 + out / 2.3), hc[2] + d[2] * k * hr[2] * (1 + out / 2.3)]; };
+  const normalAt = (p) => new THREE.Vector3((p[0] - hc[0]) / hr[0] ** 2, (p[1] - hc[1]) / hr[1] ** 2, (p[2] - hc[2]) / hr[2] ** 2).normalize();
+  // a flat disc on the head's surface (eye rings, iris, pupil)
+  const disc = (p, r, t, color, key = "paint") => { const g = G.ell(0, 0, 0, r, r, t, 0, 18); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), normalAt(p))); add(key, g.translate(...p), color); };
+  // a painted line on the head through the given points (just outside the surface)
+  const line = (pts, r, color = LINE) => { for (let i = 0; i < pts.length - 1; i++) add("paint", G.rod(onHead(...pts[i], 0.06), onHead(...pts[i + 1], 0.06), r, r * 0.9, 6), color); };
+  for (const s of [-1, 1]) {
+    const e = onHead(s * 1.6, y + 17.0, 2.45, 0.02);
+    disc(e, 0.68, 0.16, LINE);                                                         // the eye's dark rim
+    disc(onHead(s * 1.6, y + 17.0, 2.45, 0.1), 0.46, 0.1, 0xb07a20);                    // amber iris
+    disc(onHead(s * 1.6, y + 17.0, 2.45, 0.16), 0.22, 0.06, 0x0c0b0b);                  // pupil
+    add("stone", G.ell(...onHead(s * 1.45, y + 17.75, 2.6, 0.05), 0.75, 0.24, 0.62), LIGHT);   // the brow ridge over it
+    line([[s * 1.95, y + 16.95, 1.95], [s * 2.2, y + 16.85, 1.0], [s * 2.15, y + 16.7, 0.2]], 0.13);        // the kohl line back from the eye
+    line([[s * 1.75, y + 16.4, 2.2], [s * 1.95, y + 15.8, 1.9], [s * 2.05, y + 15.2, 1.6]], 0.16);         // the "tear" (malar stripe) down the cheek
+  }
+  // ---- the hooked beak, its cere and lower mandible
+  const beak = [[2.55, y + 17.2], [3.5, y + 17.15], [4.25, y + 16.75], [4.75, y + 16.0], [4.8, y + 15.2], [4.55, y + 14.85], [4.4, y + 15.35], [4.05, y + 15.6], [3.3, y + 15.75], [2.6, y + 15.85]];
+  add("stone", G.side(beak, 0.9, 0.3, 4), 0x3d3936);
+  add("stone", G.side([[2.75, y + 15.8], [3.75, y + 15.55], [4.1, y + 15.45], [3.85, y + 15.1], [2.85, y + 15.25]], 0.7, 0.18, 3), 0x3d3936);
+  add("paint", G.side([[2.45, y + 17.35], [3.05, y + 17.3], [3.05, y + 15.95], [2.45, y + 15.9]], 1.15, 0.25, 3), 0x8f8064);   // the cere
+  add("paint", G.ell(0, y + 16.75, 3.15, 0.12, 0.09, 0.05).translate(0.34, 0, 0), LINE);    // nostrils
+  add("paint", G.ell(0, y + 16.75, 3.15, 0.12, 0.09, 0.05).translate(-0.34, 0, 0), LINE);
+  // ---- the double crown (pschent): the red crown with its tall back and the
+  // gold curl, the white crown rising from inside it, a gold uraeus on the brow
+  const cy = y + 18.0;
+  add("paint", G.lathe([[2.45, 0], [2.42, 1.2], [2.32, 2.3], [1.9, 2.3], [0, 2.3]], 32).translate(0, cy, 0.4), C.red);
+  add("paint", G.side([[-2.25, cy], [-1.2, cy], [-1.2, cy + 2.3], [-1.45, cy + 4.6], [-1.6, cy + 5.6], [-2.2, cy + 5.75], [-2.38, cy + 5.4], [-2.38, cy]], 2.4, 0.3, 3).translate(0, 0, 0.4), C.red);
+  add("gold", G.rod([0, cy + 1.2, 2.75], [0, cy + 3.6, 3.35], 0.1, 0.09, 6), 0xffffff);
+  add("gold", G.torus(0.55, 0.1, Math.PI * 1.7, 18, 6).rotateY(Math.PI / 2).rotateX(0.6).translate(0, cy + 4.05, 3.3), 0xffffff);
+  add("paint", G.lathe([[1.75, 0], [1.88, 0.95], [1.82, 2.4], [1.5, 4.2], [1.15, 5.7], [0.98, 6.45], [1.04, 6.95], [0.82, 7.45], [0.38, 7.8], [0, 7.9]], 28).translate(0, cy + 1.7, 0.35), C.white);
+  add("gold", G.rod([0, cy + 0.4, 2.82], [0, cy + 1.5, 2.95], 0.2, 0.16, 8), 0xffffff);      // the uraeus: the cobra rearing on the brow
+  add("gold", G.ell(0, cy + 1.75, 2.95, 0.42, 0.5, 0.14), 0xffffff);
 }
 
 // ---------------------------------------------------------------- Ra's sun disk and Khepri
@@ -804,24 +901,35 @@ function drawRa(G, add, THREE) {
   add("gold", G.ell(x, b + 6.3, fz - 0.4, 0.55, 0.6, 0.75), 0xffffff);
   add("gold", G.torus(1.6, 0.42, Math.PI, 16, 6).rotateX(-Math.PI / 2).translate(x, b + 1.0, fz + 0.4), 0xffffff);
 }
-// Khepri, the scarab who rolls the sun across the sky
+// Khepri, the scarab who rolls the sun across the sky: a gold scarab
+// with the jeweller's details of the pectorals: two domed wing cases
+// (elytra) split by a seam and ribbed lengthways, edged in lapis; the
+// broad pronotum with a turquoise inlay; the head shield with its six
+// teeth; six legs in segments with toothed shins, the front pair raised
+// to the sun disk's rim. (Inside KHEPRI_BOXES: 14.8 x 22.2 x 7.4 local.)
 function drawKhepri(G, add) {
-  const y = 1.6;
-  add("gold", G.ell(0, y + 0.2, -2.2, 6.0, 4.6, 7.0), 0xffffff);                           // wing cases
-  add("paint", G.box(-0.3, 0.3, y + 3.9, y + 4.85, -8.6, 3.6), C.lapis, 0);                // the seam between them, inlaid
-  for (const s of [-1, 1]) add("paint", G.ell(s * 3.2, y + 3.3, -2.6, 1.1, 1.0, 4.6), C.lapis); // lapis inlays on the wing cases
-  add("gold", G.ell(0, y + 0.4, 5.4, 5.0, 3.2, 2.6), 0xffffff);                            // pronotum
-  add("paint", G.ell(0, y + 2.6, 5.6, 2.6, 0.9, 1.4), C.turquoise);
-  add("gold", G.ell(0, y - 0.2, 8.2, 3.6, 1.3, 1.6), 0xffffff);                            // head
-  for (let k = -2; k <= 2; k++) add("gold", G.cone(0.35, 1.1, 6).rotateX(Math.PI / 2).translate(k * 0.85, y - 0.1, 9.6), 0xffffff);   // the toothed head shield
+  const y = 1.4;
   for (const s of [-1, 1]) {
-    // three legs a side; the front pair reach up to the disk's rim
-    add("gold", G.rod([s * 4.2, y, -4.5], [s * 6.6, y - 0.6, -7.5], 0.32, 0.26, 8), 0xffffff);
-    add("gold", G.rod([s * 6.6, y - 0.6, -7.5], [s * 7.2, 0.1, -10.8], 0.26, 0.2, 8), 0xffffff);
-    add("gold", G.rod([s * 4.6, y, -0.5], [s * 7.1, y - 0.4, 0.8], 0.32, 0.26, 8), 0xffffff);
-    add("gold", G.rod([s * 7.1, y - 0.4, 0.8], [s * 7.2, 0.1, 3.6], 0.26, 0.2, 8), 0xffffff);
-    add("gold", G.rod([s * 2.8, y + 0.5, 6.4], [s * 4.0, y + 2.8, 8.2], 0.34, 0.28, 8), 0xffffff);
-    add("gold", G.rod([s * 4.0, y + 2.8, 8.2], [s * 3.0, y + 5.2, 9.5], 0.28, 0.22, 8), 0xffffff);
+    // an elytron: half a flattened egg, its inner edge on the seam
+    add("gold", G.ell(s * 2.95, y + 0.4, -3.0, 3.0, 4.2, 6.9).translate(0, 0, 0), 0xffffff);
+    for (let k = 1; k <= 3; k++) add("gold", G.ell(s * (0.75 * k + 0.2), y + 0.55, -3.0, 0.18, 4.25 - k * 0.35, 6.6 - k * 0.5), 0xd9a83a);   // ribs
+    add("paint", G.ell(s * 2.95, y + 0.2, -3.0, 3.2, 0.55, 7.1), C.lapis);                                            // its lapis rim
+  }
+  add("paint", G.ell(0, y + 0.42, -3.0, 0.28, 4.22, 6.92), C.lapis);                         // the seam between them
+  add("gold", G.ell(0, y + 0.5, 4.9, 5.3, 2.8, 2.7), 0xffffff);                            // pronotum
+  add("paint", G.ell(0, y + 2.6, 5.0, 2.7, 0.75, 1.35), C.turquoise);                      // its inlay
+  add("paint", G.ell(0, y + 2.45, 5.0, 3.1, 0.8, 1.6), 0xb5452e);                          // a carnelian setting round it
+  add("gold", G.ell(0, y - 0.1, 7.9, 3.4, 1.2, 1.7), 0xffffff);                            // head shield
+  for (let k = -2.5; k <= 2.5; k++) add("gold", G.cone(0.42, 1.0, 6).rotateX(Math.PI / 2).translate(k * 1.05, y - 0.1, 9.3), 0xffffff);   // its six teeth
+  for (const s of [-1, 1]) {
+    add("paint", G.ell(s * 2.3, y + 0.35, 8.3, 0.42, 0.32, 0.36), 0x1b2a5e);              // eyes
+    // legs: thigh, toothed shin, foot; the hind and middle pairs on the ground, the front pair raised
+    const legs = [[[s * 4.6, y, -5.0], [s * 6.7, y - 0.4, -7.4], [s * 7.2, 0.15, -10.9]], [[s * 4.9, y, -0.6], [s * 7.0, y - 0.3, 0.9], [s * 7.2, 0.15, 3.8]], [[s * 3.0, y + 0.4, 6.3], [s * 4.1, y + 2.8, 8.0], [s * 3.1, y + 5.4, 9.4]]];
+    for (const [a, b, c] of legs) {
+      add("gold", G.rod(a, b, 0.5, 0.42, 8), 0xffffff);
+      add("gold", G.rod(b, c, 0.4, 0.26, 8), 0xffffff);
+      for (let t = 0.3; t < 0.95; t += 0.22) { const p = [b[0] + (c[0] - b[0]) * t, b[1] + (c[1] - b[1]) * t, b[2] + (c[2] - b[2]) * t]; add("gold", G.cone(0.14, 0.55, 5).rotateZ(-s * Math.PI / 2).translate(p[0] + s * 0.25, p[1], p[2]), 0xd9a83a); }
+    }
   }
 }
 

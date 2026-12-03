@@ -13,35 +13,38 @@
 import { missionById } from "./missions.js";
 import { prewarmState } from "./session.js";
 
+// Every level is a delivery: the pickup's name comes from the route.
+const pickup = (m) => m.route.stops?.[0]?.name;
+
 // keys: [[keys shown, what they do here]]
 // lose: the cut-out or failure that ends the level; tip: the trade-off
 const HOWTO = {
   "first-delivery": (m) => ({
-    situation: `A mild ${m.ambient} °C day. Five quiz gates, one block apart, then the hospital roof.`,
+    situation: `A mild ${m.ambient} °C day. Pick up the medicine at the ${pickup(m)}, fly five quiz gates, drop it on the hospital roof.`,
     keys: [["W A S D", "Fly"], ["Space / Shift", "Up / down"], ["Q E", "Turn"]],
     lose: "Any part over its temperature limit cuts out, and the drone falls.",
-    tip: "Fly through the ring with the right answer: A, B or C.",
+    tip: "At a pad, hover low or land for 3 s. At a gate, fly through the ring with the right answer.",
   }),
   "cool-budget": (m) => ({
-    situation: `${m.ambient} °C, and you take over a drone whose ESCs are already hot. The fans are OFF, and run on a tiny ${Math.round(m.coolingCharge * 1000)} mWh charge.`,
+    situation: `${m.ambient} °C, hot ESCs, a parcel at ${pickup(m)}. The fans are OFF, and run on a tiny ${Math.round(m.coolingCharge * 1000)} mWh charge.`,
     keys: [["1", "Fans off"], ["2", "Auto: sips the charge"], ["3", "Max: drains it 8× faster"]],
     lose: "ESCs over 85 °C cut out, and the drone falls. An empty charge stops the fans for good.",
-    tip: "Fans on (2) as the ESCs near their limit; don't leave Max on. Flying into the sea breeze costs power, and power is heat.",
+    tip: "Fans on (2) as the ESCs near their limit; don't leave Max on. The sea breeze pushes you: steer into it. Into it you go slower, so more heat per block.",
   }),
   "dinner-rush": (m) => ({
-    situation: `You take over mid-shift with ${Math.round(prewarmState(m.prewarm, { payload: m.payload, ambient: m.ambient }).soc * 100)} % battery. Three orders to pick up and drop off.`,
+    situation: `You take over mid-shift with ${Math.round(prewarmState(m.prewarm, { payload: m.payload, ambient: m.ambient }).soc * 100)} % battery. ${["One", "Two", "Three", "Four", "Five"][m.delivery.orders.length - 1]} orders to pick up and drop off.`,
     keys: [["Shift", "Land on the pad"], ["Space", "Take off again"], ["W", "Fly to the next stop"]],
     lose: "At 20 % battery the power is cut, and the drone falls.",
     tip: "Land on the pads (the motors stop, no battery used). Hovering drains it fastest.",
   }),
   "street-race": (m) => ({
-    situation: `One lap, three gates, ${m.rivals.length + 1} drones. ${m.ambient} °C at night, and every motor is warm from the warm-up lap.`,
+    situation: `${m.rivals.length + 1} drones pick up at the ${pickup(m)}, then race ${m.route.gates.length} gates home. ${m.ambient} °C at night; every motor is warm.`,
     keys: [["B", "Boost: 16 → 24 m/s"], ["W A S D", "Fly"], ["Space / Shift", "Up / down"]],
     lose: "Motors over 80 °C cut out, and the drone falls.",
     tip: "Boost on the straights only. The fans can't cool the motors.",
   }),
   "fan-failure": (m) => ({
-    situation: `${m.ambient} °C, a hot drone, and the cooling fans will fail ${m.fanFailAfter} s after take-off.`,
+    situation: `${m.ambient} °C, a hot drone, antivenom on ${pickup(m).replace(/^The /, "the ")}'s head, and the cooling fans will fail ${m.fanFailAfter} s after take-off.`,
     keys: [["W", "Fly fast and level"], ["Space / Shift", "Up / down"], ["Q E", "Turn"]],
     lose: "ESCs over 85 °C cut out, and the drone falls.",
     tip: "Without fans only less power cools the ESCs: don't hover or climb more than you must.",

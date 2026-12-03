@@ -16,9 +16,11 @@ window.__kb = (() => {
   function objective(s, opts) {
     const p = s.player.flight.pos;
     const racer = s.playerRacer;
-    if (s.tasks && !s.deliveriesDone) {
-      const st = s.currentTask.stop;
-      return { kind: "pad", x: st.x, z: st.z, roof: st.roof, cruise: 32, land: opts.landOnPads, padR: 3 };
+    // a pickup or drop-off pad (a gate course: the pickup first, the drop-off after the gates)
+    const ob = s.objective ? s.objective(racer) : null;
+    if (ob?.kind === "stop") {
+      const st = ob.stop;
+      return { kind: "pad", x: st.x, z: st.z, roof: st.roof, cruise: s.world.gates.length && !s.world.course.courier ? st.roof + 8 : 32, land: opts.landOnPads ?? true, padR: 3 };
     }
     const g = s.world.gates[racer.nextGate];
     if (g) {
@@ -53,7 +55,12 @@ window.__kb = (() => {
       }
     }
     const dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx, dz);
-    const want = Math.atan2(-dx, -dz);
+    // In wind (flight.js F8) the drone drifts while the stick is deflected:
+    // crab into it by the wind-correction angle, as src/sim/autopilot.js does
+    let crab = 0;
+    const wn = s.wind ? s.player.windNow : null, windy = !!wn && (wn.x !== 0 || wn.z !== 0);
+    if (windy) { const b = Math.atan2(-dx, -dz), wc = wn.x * Math.cos(b) - wn.z * Math.sin(b); crab = Math.asin(Math.max(-0.9, Math.min(0.9, wc / 16))); }
+    const want = Math.atan2(-dx, -dz) + crab;
     let e = want - f.yaw; e = Math.atan2(Math.sin(e), Math.cos(e));
     const deg = (e * 180) / Math.PI;
     const tol = opts.yawTol;
@@ -62,7 +69,7 @@ window.__kb = (() => {
     // body-frame velocity
     const sin = Math.sin(f.yaw), cos = Math.cos(f.yaw);
     const vFwd = -sin * v.x - cos * v.z;
-    const right = cos * dx - sin * dz;
+    const right = crab ? Math.cos(f.yaw - crab) * dx - Math.sin(f.yaw - crab) * dz : cos * dx - sin * dz;
     let fwd = 0, side = 0, vert = 0;
     if (o.kind === "ring") {
       fwd = Math.abs(deg) < 40 ? 1 : 0;
@@ -76,13 +83,18 @@ window.__kb = (() => {
         const ng = s.world.gates[s.playerRacer.nextGate + 1];
         const nx = ng ? ng.center.x : s.world.finish.x, nz = ng ? ng.center.z : s.world.finish.z;
         const ax = o.x - p.x, az = o.z - p.z, bx = nx - o.x, bz = nz - o.z;
-        const cosT = (ax * bx + az * bz) / ((Math.hypot(ax, az) * Math.hypot(bx, bz)) || 1);
+        let cosT = (ax * bx + az * bz) / ((Math.hypot(ax, az) * Math.hypot(bx, bz)) || 1);
+        // in wind the drone is off the street's line: judge the corner by the streets too (last gate -> this -> next)
+        if (windy) { const pg = s.world.gates[s.playerRacer.nextGate - 1]?.center; if (pg) { const cx = o.g.center.x - pg.x, cz = o.g.center.z - pg.z; cosT = Math.min(cosT, (cx * bx + cz * bz) / ((Math.hypot(cx, cz) * Math.hypot(bx, bz)) || 1)); } }
         if (cosT < 0.6 && dist < 10 + sp * 1.6) fwd = sp > opts.corners ? -1 : sp < opts.corners - 2 ? fwd : 0;
       }
       if (opts.pace && vert > 0 && dist > 60) {
         const need = dy / Math.max(1, (dist - 30) / Math.max(6, sp));
         vert = v.y < need ? 1 : 0;
       }
+      // in wind: ease off when a tailwind would carry it in too high; lift off a roof it was blown onto
+      if (windy && dy < -3 && dist / Math.max(1, sp) < -dy / 4.5) fwd = Math.min(fwd, 0);
+      if (!f.airborne && s.player.status !== "parked") vert = 1;
     } else {
       const stop = sp * 1.0 + (sp * sp) / 9;
       if (d > Math.max(2, stop + 1.5) && Math.abs(deg) < 30) fwd = 1;

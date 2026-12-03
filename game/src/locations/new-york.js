@@ -8,8 +8,11 @@
 // order and sides of the street:
 //
 //   23rd & 5th   Flatiron Building (south of 23rd, east of 5th) and
-//                Madison Square Park, where the Statue of Liberty now
-//                stands (her torch arm really was shown there, 1876-82)
+//                Madison Square Park (Liberty's torch arm really was
+//                shown there, 1876-82)
+//   42nd-45th    the Statue of Liberty on Liberty Plaza, in the middle of
+//                Fifth Avenue in front of the Public Library, facing
+//                down the avenue to the take-off pad
 //   34th & 5th   Empire State Building (west side of 5th, south of 34th)
 //   34th St      New York Public Library and Bryant Park to the north,
 //                Macy's (north side, 6th-7th) with a parade float: a
@@ -42,20 +45,31 @@ const AK = 15, SK = 10;                      // kerb: half an avenue, half a str
 // Footprint from its edges (x0 < x1, z0 < z1; z0 is the north side).
 const R = (x0, x1, z0, z1) => ({ x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0 });
 
-// The Statue of Liberty in Madison Square Park: Fort Wood's star wall,
-// the granite foundation and pedestal, the copper figure. Larger than
-// life (the real one is 93 m in all, the figure 46 m from heel to torch):
-// the figure is drawn 1.9 times real size, 157 m to the flame, so she
-// towers over the take-off pad and shows over the rooftops all the way.
+// The Statue of Liberty on Liberty Plaza, an island in Fifth Avenue
+// between 42nd and 45th St, in front of the Public Library. She stands in
+// the avenue's axis and faces south, down Fifth to the take-off pad 250 m
+// away, so the whole figure is framed at the end of the avenue from the
+// pad and along the first leg. (Measured in the game: the chase camera
+// looks 9-11 degrees down, so it sees about 20 degrees above level; on
+// the pad that is 92 m at her distance, and from 18 m up 85 m at 170 m.)
+// Larger than life: the figure is 1.25 times the real one (58 m heel to
+// torch instead of 46), on a granite pedestal 31 m up: 85 m to the
+// flame. Fort Wood's star wall and a stepped foundation below. The
+// pedestal runs 24 m deep and the figure stands 6 m back on it, so its
+// top has a flat deck in front of her feet (the solid of kind
+// "liberty-deck", 20 m by 11.75 m, open sky above) for a pickup pad.
 export const LIBERTY = {
-  x: 40, z: -92, k: 1.9,           // k: the figure's scale over real size
-  // she looks south-west, at the take-off pad (unit vector in x/z)
-  face: { x: -40 / Math.hypot(40, 92), z: 92 / Math.hypot(40, 92) },
-  fortR: 27, fortH: 10,            // eleven-point star wall
-  baseW: 36, baseH: 26,            // foundation, a stepped truncated pyramid
-  pedW: 26, pedTop: 70,            // pedestal, to the balcony
-  figTop: 70 + 33.3 * 1.9, torchTop: 70 + 46 * 1.9,   // top of the head (133 m), tip of the flame (157 m)
+  x: 0, z: -250, k: 1.25,          // k: the figure's scale over real size
+  face: { x: 0, z: 1 },            // she looks south, down Fifth Avenue (unit vector in x/z)
+  back: 6,                         // the figure stands this far behind the pedestal's centre
+  fortR: 19.5, fortH: 4.5,         // eleven-point star wall
+  baseW: 28, baseH: 9,             // foundation, a stepped truncated pyramid
+  pedW: 20, pedD: 24, pedTop: 31,  // pedestal (across, front to back), to the balcony (the deck)
+  figTop: 31 + 33.3 * 1.25, torchTop: 31 + 43.3 * 1.25,   // top of the crown (72.6 m), tip of the flame (85.1 m)
+  plaza: { x0: -50, x1: 50, z0: -270, z1: -220 },     // the granite plaza, kerb to kerb between 42nd and 45th
 };
+// the deck in front of her feet (world coordinates, its top at y)
+LIBERTY.deck = { x: LIBERTY.x, z: LIBERTY.z + (LIBERTY.pedD / 2 + 5 * LIBERTY.k - LIBERTY.back) / 2, y: LIBERTY.pedTop, w: LIBERTY.pedW, d: LIBERTY.pedD / 2 - (5 * LIBERTY.k - LIBERTY.back) };
 
 // The giant burger float on 34th St at Herald Square, in front of
 // Macy's. The drone flies through the gap between the lettuce and the
@@ -102,10 +116,13 @@ export function nyLandmarks() {
   const box = (kind, x0, x1, z0, z1, h, extra = {}) => L.push({ kind, ...R(x0, x1, z0, z1), h, clearance: 0, ...extra });
   const L0 = LIBERTY;
 
-  // --- Madison Square Park, 23rd to 26th between 5th and Madison (a lawn:
+  // --- Madison Square Park, 23rd to 34th between 5th and Madison (a lawn:
   // keeps the street grid, its traffic and the lots out)
   box("ny-park", AVE.fifth + AK, AVE.madison - AK, ST.s34 + SK, ST.s23 - SK, 0.05);
-  // --- Statue of Liberty
+  // --- Liberty Plaza: granite paving across Fifth Avenue between 42nd
+  // and 45th (keeps the lots and the avenue's traffic out)
+  box("ny-plaza", L0.plaza.x0, L0.plaza.x1, L0.plaza.z0, L0.plaza.z1, 0.05);
+  // --- Statue of Liberty (she faces +z; local z runs along her facing)
   {
     // the star's points: a cross and a square together reach every point
     const r = L0.fortR, c = r * 0.58, q = r * 0.72;
@@ -114,13 +131,18 @@ export function nyLandmarks() {
     box("liberty", L0.x - q, L0.x + q, L0.z - q, L0.z + q, L0.fortH);
   }
   box("liberty", L0.x - L0.baseW / 2, L0.x + L0.baseW / 2, L0.z - L0.baseW / 2, L0.z + L0.baseW / 2, L0.baseH);
-  box("liberty", L0.x - L0.pedW / 2, L0.x + L0.pedW / 2, L0.z - L0.pedW / 2, L0.z + L0.pedW / 2, L0.pedTop);
-  box("liberty", L0.x - 5 * L0.k, L0.x + 5 * L0.k, L0.z - 5 * L0.k, L0.z + 5 * L0.k, L0.figTop);
   {
-    // the raised right arm and torch, out to her right (north-west here)
-    const rx = -L0.face.z, rz = L0.face.x, k = L0.k;
-    const ax = L0.x + rx * 4.2 * k, az = L0.z + rz * 4.2 * k;
-    box("liberty", ax - 2.6 * k, ax + 2.6 * k, az - 2.6 * k, az + 2.6 * k, L0.torchTop, { y0: L0.figTop - 14 * k });
+    const P = L0.pedW / 2, Pz = L0.pedD / 2, k = L0.k, fz = L0.z - L0.back, D = L0.deck;
+    // the pedestal behind the deck, and the deck in front of her feet
+    box("liberty", L0.x - P, L0.x + P, L0.z - Pz, D.z - D.d / 2, L0.pedTop, { y0: L0.baseH });
+    box("liberty-deck", D.x - D.w / 2, D.x + D.w / 2, D.z - D.d / 2, D.z + D.d / 2, D.y, { y0: L0.baseH });
+    // the figure: the robe to the shoulders, then the head and crown
+    box("liberty", L0.x - 5 * k, L0.x + 5 * k, fz - 5 * k, fz + 5 * k, L0.pedTop + 25.2 * k, { y0: L0.pedTop });
+    box("liberty", L0.x - 2.6 * k, L0.x + 2.6 * k, fz - 2.4 * k, fz + 2.6 * k, L0.figTop, { y0: L0.pedTop + 25.2 * k });
+    // the raised right arm and torch, out to her right (-x here)
+    const rx = -L0.face.z, rz = L0.face.x;
+    const ax = L0.x + rx * 3.9 * k, az = fz + rz * 3.9 * k;
+    box("liberty", ax - 1.9 * k, ax + 1.9 * k, az - 1.9 * k, az + 2.4 * k, L0.torchTop, { y0: L0.pedTop + 22 * k });
   }
 
   // --- Flatiron Building: the wedge south of 23rd between 5th Ave and
@@ -302,7 +324,7 @@ function farCity(L) {
 export const newYork = {
   id: "new-york",
   name: "New York",
-  blurb: "Midtown Manhattan, packed close: the Empire State, Times Square, Rockefeller Center and Central Park, with Lady Liberty in Madison Square.",
+  blurb: "Midtown Manhattan, packed close: the Empire State, Times Square, Rockefeller Center and Central Park, with Lady Liberty at the head of Fifth Avenue.",
   city: {
     seed: 1625,
     margin: 240,

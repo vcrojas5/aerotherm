@@ -12,6 +12,9 @@ import { propellerDiskArea, escContactResistance, aircraftMass, batteryEnergyJ }
 import { storedThermal } from "../physics/thermal.js";
 import { timeToLimit } from "../sim/forecast.js";
 import { bearing, turnCue } from "../render/guide.js";
+import { RING_RADIUS } from "../sim/world.js";
+import { quizLead, quizCardOn } from "./quizCue.js";
+import { coach, windAt, windWord } from "./coach.js";
 
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
 // What tripped at a limit: "ESC thermal cut-out", "Battery cut-off", ...
@@ -55,7 +58,8 @@ export class Hud {
     this.session = session;
     const r = this.root;
     r.innerHTML = "";
-    r.classList.remove("cut", "lights-out");
+    r.classList.remove("cut", "lights-out", "quiz-up");
+    this.quizGate = null; this.quizShown = false; this.quizBlocked = false;
     const m = session.mission;
     this.alertEl = null;
     this.actKey = null; this.actMsg = null; this.actUntil = 0; this.fc = null; this.lastWhat = null;
@@ -255,6 +259,17 @@ export class Hud {
     this.radarCv = document.createElement("canvas");
     this.radarCv.width = this.radarCv.height = 300;
     this.radar.append(this.radarCv, el("div", "radar-cap", "Radar · 320 m"));
+    // Wind (windy levels only): an arrow showing where the air is going,
+    // in the radar's heading-up frame (up = toward the nose: a tailwind),
+    // its speed at the drone, and "gust" while it blows above its average.
+    this.windEl = null; this.windKey = null;
+    if (session.wind) {
+      this.windEl = el("div", "radar-wind", `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 L19 12 H14.5 V21.5 H9.5 V12 H5 Z"/></svg><b></b><small>m/s</small><span class="rw-k"></span>`);
+      this.windEl.setAttribute("role", "img");
+      this.windArrow = this.windEl.firstChild; this.windSpeed = this.windEl.querySelector("b"); this.windWordEl = this.windEl.querySelector(".rw-k");
+      this.radar.append(this.windEl);
+    }
+    this.tips = {}; this.flownAt = null; this.escSoon = Infinity;
     r.append(this.radar);
     this.lastRadar = -Infinity;
 
@@ -423,6 +438,31 @@ export class Hud {
     return true;
   }
 
+  // Screen box around a quiz gate's three rings and their letters (the
+  // letters keep a constant ~32 px size on screen), clipped to the screen,
+  // or null when none of it is in front of the camera. Each ring is sampled at 16
+  // points round its circle, so an arc crossing the top of the view counts
+  // even when the ring's highest point is off screen.
+  quizRingBox(g, project) {
+    const W = window.innerWidth, H = window.innerHeight;
+    const R = RING_RADIUS + 0.35;
+    let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+    const add = (x, y, z, pad) => {
+      const pr = project({ x, y, z });
+      if (pr.behind) return;
+      const px = Math.min(W, Math.max(0, pr.rx ?? pr.x)), py = Math.min(H, Math.max(0, pr.ry ?? pr.y));
+      left = Math.min(left, px - pad); right = Math.max(right, px + pad); top = Math.min(top, py - pad); bottom = Math.max(bottom, py + pad);
+    };
+    for (const ring of g.rings) {
+      for (let k = 0; k < 16; k++) {
+        const a = (k / 16) * Math.PI * 2, c = Math.cos(a) * R;
+        add(ring.x + g.side.x * c, ring.y + Math.sin(a) * R, ring.z + g.side.z * c, 2);
+      }
+      add(ring.x, ring.y - RING_RADIUS - 1.6, ring.z, 20);
+    }
+    return left === Infinity ? null : { left, right, top, bottom };
+  }
+
   popup(text, kind = "") {
     const p = el("div", `pop ${kind}`, text);
     this.popups.append(p);
@@ -475,7 +515,7 @@ export class Hud {
   updateForecast(p) {
     const el = this.forecastEl;
     const cls = (c) => { el.className = `forecast ${c}`; };
-    this.fc = null;
+    this.fc = null; this.escSoon = Infinity;
     if (p.finished) { el.textContent = ""; cls(""); return; }
     if (p.status === "parked") {
       if (p.prewarm) {
@@ -493,6 +533,10 @@ export class Hud {
     this.lastPad = null; this.padRate = null;
     const f = timeToLimit(p);
     this.fc = f;   // read by the action prompt
+    // the ESCs' own forecast, for the fan coaching (coach.js), only when it can matter:
+    // ESCs within 12 °C of their limit and the fans idle (another part may be sooner)
+    const escM = p.margins().find((x) => x.label === "ESC");
+    this.escSoon = escM && escM.margin < 12 && (p.lastRates?.fan_speed ?? 0) < 0.05 ? (f?.component === "ESC" ? f.seconds : timeToLimit(p, { only: "ESC" })?.seconds ?? Infinity) : Infinity;
     if (!f || f.seconds > 600) { el.textContent = ""; cls(""); return; }
     el.innerHTML = f.seconds === 0 ? `<b>${f.component}</b> at its limit` : `At this power, the <b>${f.component}</b> reaches ${f.limit} °C in <b>${fmtClock(f.seconds)}</b>`;
     cls(f.seconds < 60 ? "danger" : f.seconds < 180 ? "warn" : "info");
@@ -563,8 +607,10 @@ export class Hud {
       return { head: "ESCs hot", act: "Fly fast and level", why: "Fans are on · hovering and climbing heat the ESCs most" };
     }
     if (part === "Motor") {
-      const v = p.flight.vel, hs = Math.hypot(v.x, v.z);
-      const act = hs > 16.4 ? "Ease off the boost" : v.y > 0.5 ? "Stop climbing" : hs < 4 ? "Keep moving: don't hover" : this.session.mission.boost ? "Ease off: no boost, no climbs" : "Keep it fast and level";
+      // speeds through the AIR (flight.js F8): a tailwind's ground speed is no boost
+      const v = p.flight.vel, w = windAt(p), hs = w ? w.air : Math.hypot(v.x, v.z), gs = Math.hypot(v.x, v.z);
+      const into = w && w.along < -2 && gs > 3;
+      const act = hs > 16.4 ? (into ? "Ease off the boost: don't fight the wind" : "Ease off the boost") : v.y > 0.5 ? "Stop climbing" : gs < 4 ? "Keep moving: don't hover" : this.session.mission.boost ? "Ease off: no boost, no climbs" : "Keep it fast and level";
       return { head: "Motors hot", act, why: "Fans can't cool motors · only less power does" };
     }
     return { head: "Battery hot", act: "Ease off the power", why: "Fans can't cool the battery · less current, less I²R heat" };
@@ -590,9 +636,30 @@ export class Hud {
       if (margin < 4 || m.always || soon) msg = m;
       if (margin < 4) level = "danger";
     }
+    // Fans and wind coaching (coach.js), below the heat warnings above.
+    // A "warn" line shows while it holds; a "tip" shows for 4.5 s when it
+    // starts, and the same tip again only after it has been off for 8 s
+    // and 30 s have passed (so a gusty leg doesn't flash it on and off).
+    let hold = 2000;
+    if (live && p.flight.airborne && this.flownAt === null) this.flownAt = p.t;
+    if (live && !msg) {
+      const esc = p.margins().find((x) => x.label === "ESC");
+      const c = coach({
+        wind: windAt(p), escMargin: esc ? esc.margin : Infinity,
+        escSoon: this.escSoon ?? Infinity,
+        fan, fansWork: p.fanHealth() > 0, strategy: p.strategy,
+        charge: p.coolingCharge !== null && !p.chargeEmpty,
+        // the wind intro: once, in the first 30 s aloft (a heat warning can come first)
+        firstFlight: this.flownAt !== null && p.t - this.flownAt < 30,
+      });
+      const tip = c && c.level === "tip" ? (this.tips[c.id] ??= { on: false, shown: -Infinity, off: -Infinity }) : null;
+      if (c && !tip) { msg = c; level = c.level; tmp = esc && c.id === "esc-heating" ? `${Math.round(esc.value)}° of ${esc.limitValue}°` : c.tmp; }
+      else if (tip && !tip.on && p.t - tip.off >= 8 && p.t - tip.shown >= 30) { msg = c; level = "tip"; tmp = c.tmp; tip.shown = p.t; hold = 4500; }
+      for (const [id, t] of Object.entries(this.tips)) { const on = c?.id === id; if (t.on && !on) t.off = p.t; t.on = on; }
+    }
     if (p.chargeEmpty && this.actMsg?.head === "Charge low") this.actMsg = null;
     // once shown, it stays at least 2 s, so it doesn't flicker on and off
-    if (msg) { this.actMsg = msg; this.actLevel = level; this.actTmp = tmp; this.actUntil = this.now + 2000; }
+    if (msg) { this.actMsg = msg; this.actLevel = level; this.actTmp = tmp; this.actUntil = this.now + hold; }
     const show = live && this.actMsg && this.now < (this.actUntil ?? 0);
     this.act.hidden = !show;
     if (!show) { this.actKey = null; return; }
@@ -659,10 +726,16 @@ export class Hud {
         break;
       case "pickup":
       case "dropoff": {
+        // the drop-off that ends a gate course is the delivery itself: the
+        // "Package delivered" toast and the results say it
+        if (e.type === "dropoff" && e.last) break;
         const b = e.before, a = e.after;
-        const title = e.type === "pickup" ? `Picked up: ${e.order.item} (+${e.order.mass} kg)` : `Delivered to ${e.stop.name}${e.log.onTime ? ", on time" : ""}`;
+        // in a race only the popup says it: the toast row would run into the
+        // race-position box, and nobody reads a toast mid-race
+        const race = s.racers.length > 1;
+        const title = e.type === "pickup" ? `Picked up: ${e.order.item} (+${e.order.mass} kg)` : `Delivered to ${e.stop.name}${e.log.onTime && e.order.promise != null ? ", on time" : ""}`;
         const detail = `Mass ${b.mass.toFixed(1)} → ${a.mass.toFixed(1)} kg. Hover throttle ${Math.round(b.throttle * 100)} → ${Math.round(a.throttle * 100)} %, heat per motor ${b.motorHeat.toFixed(0)} → ${a.motorHeat.toFixed(0)} W.`;
-        this.toast(title, detail, e.type === "dropoff" ? "good" : "", 8);
+        if (!race) this.toast(title, detail, e.type === "dropoff" ? "good" : "", 8);
         if (e.type === "dropoff") this.popup(e.log.onTime ? "+300  +150 on time" : "+300", "ok");
         else this.popup(`+${e.order.mass} kg aboard`, "gold");
         break;
@@ -670,7 +743,7 @@ export class Hud {
       case "lab": this.showLabEffect(e); break;
       case "rival-failed": this.toast(`${e.name}: ${e.failure.kind === "battery" ? "battery cut-off" : `${e.failure.component.toLowerCase()} thermal cut-out`}`, e.failure.kind === "battery" ? "Its battery reached the reserve and the power was cut." : `Its ${e.failure.component.toLowerCase()} reached ${e.failure.limit} °C and the protection stopped the motors.`, "warn", 5); break;
       case "rival-delivered": this.toast(`${e.name} delivered in ${fmtClock(e.time)}`, "", "", 4); break;
-      case "player-delivered": this.toast(s.tasks ? "Back at the hub" : "Package delivered", "", "good", 4); break;
+      case "player-delivered": this.toast(s.tasks && !s.endsAtDrop ? "Back at the hub" : "Package delivered", "", "good", 4); break;
       case "player-failed": this.cutout(e.failure); break;
       case "player-crashed": if (this.cutEl && e.crash.height > 0.5) this.cutEl.querySelector(".d2").textContent = `It fell ${Math.round(e.crash.height)} m.`; break;
       default: break;
@@ -693,6 +766,7 @@ export class Hud {
       if (d.status === "delivered") { state = `delivered ${fmtClock(r.finishTime)}`; cls = "good"; }
       else if (d.status === "overheated") { state = `${d.failure.component.toLowerCase()} cut-out`; cls = "bad"; }
       else if (d.status === "battery-reserve") { state = "battery cut-off"; cls = "bad"; }
+      else if (s.tasks && s.objective(r).kind === "stop") state = r.taskIndex === 0 ? "pickup" : "drop-off";
       else if (r.nextGate >= s.world.gates.length) state = "landing";
       return `<div class="row"><span class="dot" style="background:${hex(r.color)}"></span><span>${d.name}</span><span class="state ${cls}">${state}</span></div>`;
     });
@@ -709,23 +783,37 @@ export class Hud {
     const g = s.nextGate;
     const pos = p.flight.pos;
     let target = null;
+    // A quiz gate's question card shows only as the gate draws near
+    // (ui/quizCue.js); until then the objective says one is coming.
+    // (only while the gate is the objective: not on the way to a pickup)
+    const q = s.mission.free || (s.objective && s.objective().kind !== "gate") ? null : s.currentQuestion;
+    let quizOn = false;
+    if (q) {
+      const dx = g.center.x - pos.x, dz = g.center.z - pos.z, d = Math.hypot(dx, dz) || 1e-6;
+      // closing speed, or most of the ground speed while still turning onto
+      // the gate's street (it will be closing at that speed a moment later)
+      const closing = Math.max((p.flight.vel.x * dx + p.flight.vel.z * dz) / d, 0.75 * Math.hypot(p.flight.vel.x, p.flight.vel.z));
+      if (this.quizGate !== g.index) { this.quizGate = g.index; this.quizShown = false; this.quizLead = quizLead(q); }
+      quizOn = this.quizShown = quizCardOn({ dist: d, closing, lead: this.quizLead, shown: this.quizShown });
+    } else { this.quizGate = null; this.quizShown = false; }
     if (s.mission.free) {
       this.objBody.innerHTML =`<div class="big">Free flight</div><div class="small">${fx(p.ambient, 0)} °C air, ${p.payload.toFixed(1)} kg payload, ${p.strategy === "Manual" ? `fans ${Math.round(p.control.speed * 100)} %` : `fans ${fanName(p.strategy)}`}</div>`;
-    } else if (s.tasks) {
+    } else if (s.currentTask || (s.tasks && !g && !s.endsAtDrop)) {
+      // the pickup and drop-off panel, the same on every level
       const task = s.currentTask;
-      const done = s.orderLog.map((o) => `<span class="${o.dropT !== null ? "ok" : o.pickupT !== null ? "busy" : ""}">${o.item}</span>`).join("");
+      const done = s.orderLog.length < 2 ? "" : s.orderLog.map((o) => `<span class="${o.dropT !== null ? "ok" : o.pickupT !== null ? "busy" : ""}">${o.item}</span>`).join("");
       if (task) {
         const st = task.stop;
         const d = Math.hypot(st.x - pos.x, st.z - pos.z);
         const hold = Math.min(1, s.hold / s.mission.delivery.hold);
         const verb = task.kind === "pickup" ? "Pick up at" : "Deliver to";
-        const left = task.kind === "dropoff" && s.orderLog.find((o) => o.id === task.order.id).pickupT !== null
+        const left = task.kind === "dropoff" && task.order.promise != null && s.orderLog.find((o) => o.id === task.order.id).pickupT !== null
           ? Math.max(0, task.order.promise - (s.time - s.orderLog.find((o) => o.id === task.order.id).pickupT)) : null;
         this.objBody.innerHTML =`<div class="big">${verb} ${st.name}</div>
-          <div class="small">${task.order.item}, ${task.order.mass} kg · ${Math.round(d)} m · roof ${st.roof} m${left !== null ? ` · <b class="${left < 10 ? "late" : ""}">${Math.ceil(left)} s</b> to deliver on time` : ""}</div>
+          <div class="small">${task.order.item}, ${task.order.mass} kg · ${Math.round(d)} m · ${st.roof > 0.5 ? `roof ${Math.round(st.roof)} m` : "on the ground"}${left !== null ? ` · <b class="${left < 10 ? "late" : ""}">${Math.ceil(left)} s</b> to deliver on time` : ""}</div>
           <div class="hold"><i style="width:${hold * 100}%"></i></div>
-          <div class="small">${hold > 0 ? "Winch working: hold steady…" : `Hover low over the pad (under ${s.mission.delivery.zone.maxHeight} m above the roof) or land on it.`}</div>
-          <div class="orders">${done}</div>`;
+          <div class="small">${hold > 0 ? "Winch working: hold steady…" : `Hover low over the pad (under ${s.mission.delivery.zone.maxHeight} m above it) or land on it.`}</div>
+          ${done ? `<div class="orders">${done}</div>` : ""}`;
         target = { x: st.x, y: st.roof + 3, z: st.z };
       } else {
         const f = s.world.finish;
@@ -740,7 +828,10 @@ export class Hud {
       const gateText = s.mission.laps ? `Lap ${Math.floor(g.index / lapGates) + 1} of ${s.mission.laps} · gate ${(g.index % lapGates) + 1} of ${lapGates}` : `${g.quiz !== undefined ? "Quiz gate" : "Gate"} ${g.index + 1} of ${s.world.gates.length}`;
       // "ahead" only when it is (beside or behind, the turn cue says where)
       const ahead = Math.abs(bearing(p.flight.yaw, pos, g.center)) < 0.6 ? " ahead" : "";
-      this.objBody.innerHTML =`<div class="big">${gateText}</div><div class="small">${Math.round(d)} m${ahead}, ${vert}</div>${g.quiz !== undefined ? `<div class="small quiz-tip">Fly through the ring with your answer</div>` : ""}`;
+      // on a delivery level, what you carry and where it goes after the gates
+      const cargo = s.carrying, to = s.tasks?.[s.taskIndex]?.stop;
+      const carry = cargo && to ? `<div class="small carry">Carrying ${cargo.mass} kg to ${to.name}</div>` : "";
+      this.objBody.innerHTML =`<div class="big">${gateText}</div><div class="small">${Math.round(d)} m${ahead}, ${vert}</div>${carry}${q ? (quizOn ? `<div class="small quiz-tip">Fly through the ring with your answer</div>` : `<div class="small quiz-tip soon"><span class="qmark">?</span>Question coming up</div>`) : ""}`;
       target = g.center;
     } else {
       const f = s.world.finish;
@@ -752,7 +843,7 @@ export class Hud {
     this.lastTarget = target;
     // quiz gate in view: the three equal ring markers replace the single one
     let quizMarked = false;
-    if (g && g.quiz !== undefined && !s.mission.free && !s.tasks && project(g.center).onScreen) {
+    if (g && g.quiz !== undefined && !s.mission.free && !s.currentTask && project(g.center).onScreen) {
       quizMarked = true;
       g.rings.forEach((ring, i) => { const pr = project(ring); const m = this.quizMarks[i]; m.hidden = !pr.onScreen; m.style.left = `${pr.x}px`; m.style.top = `${pr.y}px`; });
     }
@@ -894,18 +985,25 @@ export class Hud {
     this.vAlt.title = `${Math.round(pos.y - ground)} m above the surface below`;
     this.vSpeed.innerHTML = `${Math.hypot(p.flight.vel.x, p.flight.vel.z).toFixed(1)}<small>m/s</small>`;
 
-    // Quiz card
-    const q = s.currentQuestion;
-    // The question shows for the whole leg, so nobody has to hover to read it.
-    if (q) {
+    // Quiz card (the decision of when it shows is made above, with the objective)
+    if (quizOn) {
       if (this.lastQuizId !== q.id) {
+        // the answers side by side, A left to C right, as the rings stand
         this.quiz.innerHTML = `<div class="concept">${q.concept}</div><div class="q">${q.prompt}</div>
-          <ol>${q.options.map((o, i) => `<li><span class="chip ${"abc"[i]}">${"ABC"[i]}</span><span>${o}</span></li>`).join("")}</ol>
-          <div class="how">To answer, fly <b>through</b> the ring with that letter: <span class="chip a">A</span> <span class="chip b">B</span> <span class="chip c">C</span></div>`;
+          <ol>${q.options.map((o, i) => `<li><span class="chip ${"abc"[i]}">${"ABC"[i]}</span><span>${o}</span></li>`).join("")}</ol>`;
         this.lastQuizId = q.id;
       }
+      // The rings must never sit under the card: when they reach it (in
+      // the last second or so before the gate, once the choice is made)
+      // it steps aside, and comes back only 40 px clear of them.
+      const wasHidden = this.quiz.hidden;
       this.quiz.hidden = false;
-    } else this.quiz.hidden = true;
+      const r = this.quiz.getBoundingClientRect(), box = this.quizRingBox(g, project), m = this.quizBlocked ? 40 : -1;
+      this.quizBlocked = !!box && box.left < r.right + m && box.right > r.left - m && box.top < r.bottom + m && box.bottom > r.top - m;
+      if (this.quizBlocked) this.quiz.hidden = true;
+      else if (wasHidden) { this.quiz.classList.remove("in"); void this.quiz.offsetWidth; this.quiz.classList.add("in"); }
+    } else { this.quiz.hidden = true; this.quizBlocked = false; }
+    this.root.classList.toggle("quiz-up", !this.quiz.hidden);
 
     this.prompt.hidden = p.status !== "parked" || !this.countdownEl.hidden;
 
@@ -920,11 +1018,35 @@ export class Hud {
       if (this.side === "lab") this.syncLab();
     }
     this.drawChart();
-    if (now - this.lastRadar > 66) { this.lastRadar = now; this.drawRadar(); }
+    if (now - this.lastRadar > 66) { this.lastRadar = now; this.drawRadar(); this.updateWind(); }
   }
 
   // ------------------------------------------------------------ radar
   // Heading-up: the drone is the centre triangle, forward is up.
+  // The radar's wind indicator (windy levels): the air's direction of
+  // travel relative to the nose, its speed at the drone, and "gust" while
+  // the gusts (sim/wind.js W2) blow it 12 % or more above its mean there,
+  // from the same wind field the drones fly in.
+  updateWind() {
+    if (!this.windEl) return;
+    const p = this.session.player, w = windAt(p);
+    if (!w) { this.windEl.hidden = true; return; }
+    // a gust: the field's own gust factor (wind.js W2) 12 % or more above the mean
+    const pos = p.flight.pos, gf = this.session.wind.gustFactor?.(pos.x, pos.z, p.t) ?? 1;
+    const gust = gf >= 1.12 && w.speed > 2;
+    const word = gust ? "gust" : windWord(w.rel);
+    this.windEl.hidden = false;
+    this.windArrow.style.transform = `rotate(${Math.round((w.rel * 180) / Math.PI)}deg)`;
+    const key = `${Math.round(w.speed)}|${word}`;
+    if (key !== this.windKey) {
+      this.windKey = key;
+      this.windSpeed.textContent = String(Math.round(w.speed));
+      this.windWordEl.textContent = word;
+      this.windEl.classList.toggle("gust", gust);
+      this.windEl.setAttribute("aria-label", `Wind ${Math.round(w.speed)} metres per second, ${word}`);
+    }
+  }
+
   drawRadar() {
     const s = this.session, p = s.player, f = p.flight;
     const cv = this.radarCv, g = cv.getContext("2d"), S = cv.width, c = S / 2;
@@ -955,12 +1077,13 @@ export class Hud {
     }
     // course: upcoming gates, finish, stops
     const next = s.playerRacer.nextGate;
+    const lit = s.tasks && s.objective(s.playerRacer).kind === "stop" ? -1 : next;   // no gate counts before the pickup
     s.world.gates.forEach((gt, i) => {
       if (i < next || s.mission.free) return;
       for (const ring of gt.rings) {
         const [x, y] = toScr(ring.x, ring.z);
-        g.fillStyle = i === next ? (ring.label ? ["#5fd3f3", "#f2c14e", "#b59cff"][ring.option] : "#ffffff") : "rgba(255,255,255,0.35)";
-        g.beginPath(); g.arc(x, y, i === next ? 7 : 4, 0, Math.PI * 2); g.fill();
+        g.fillStyle = i === lit ? (ring.label ? ["#5fd3f3", "#f2c14e", "#b59cff"][ring.option] : "#ffffff") : "rgba(255,255,255,0.35)";
+        g.beginPath(); g.arc(x, y, i === lit ? 7 : 4, 0, Math.PI * 2); g.fill();
       }
     });
     const task = s.currentTask;

@@ -55,7 +55,8 @@ describe("level setup: trade-offs and the test flight", { skip: SKIP, timeout: 8
     assert.equal(await page.$eval('#screen [data-act="go"]', (b) => b.disabled), false, "Start never waits for a test flight");
     await fansReady(page);
     const fans = await fanText(page);
-    assert.ok(fans.Passive.cut && /ESC cut 2:1\d/.test(fans.Passive.esc), JSON.stringify(fans.Passive));
+    // (the test pilot: fans off cut out at 3:07, Auto delivers in 4:02; test/playability.test.js)
+    assert.ok(fans.Passive.cut && /ESC cut 3:\d\d/.test(fans.Passive.esc), JSON.stringify(fans.Passive));
     assert.ok(!fans.Optimized.cut && /ESC \d\d°/.test(fans.Optimized.esc) && /mWh/.test(fans.Optimized.wh), JSON.stringify(fans.Optimized));
     assert.ok(fans.Continuous.cut && /^25 mWh$/.test(fans.Continuous.wh), `Max drains the whole charge: ${JSON.stringify(fans.Continuous)}`);
 
@@ -63,7 +64,7 @@ describe("level setup: trade-offs and the test flight", { skip: SKIP, timeout: 8
     const ms = await flyTest(page);
     let v = await verdict(page);
     assert.match(v.cls, /fail/);
-    assert.match(v.text, /ESC cut out at 2:1\d/);
+    assert.match(v.text, /ESC cut out at 3:\d\d/);
     assert.match(v.ready, /Failed the test/);
     assert.equal(v.stats, 4);
     assert.ok(v.trial.ms < 1000 && ms < 4000, `headless run ${v.trial.ms.toFixed(0)} ms, click to verdict ${ms} ms`);
@@ -76,7 +77,7 @@ describe("level setup: trade-offs and the test flight", { skip: SKIP, timeout: 8
     await flyTest(page);
     v = await verdict(page);
     assert.match(v.cls, /pass/);
-    assert.match(v.text, /Delivered in 3:\d\d/);
+    assert.match(v.text, /Delivered in 4:\d\d/);
     assert.match(v.ready, /Ready/);
     assert.equal(await page.$eval('#screen [data-act="trial"]', (b) => b.textContent.trim()), "Fly again");
     // Start flies exactly what was tested

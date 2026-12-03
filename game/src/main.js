@@ -17,6 +17,7 @@ import { AIPilot } from "./sim/ai.js";
 import { GameAudio } from "./ui/audio.js";
 import { Tutorial } from "./ui/tutorial.js";
 import { Intro } from "./render/intro.js";
+import { Reveal } from "./render/reveal.js";
 import { showHowto } from "./ui/howtoCard.js";
 import { hasHowto } from "./sim/howto.js";
 
@@ -56,7 +57,7 @@ function start() {
   let manual = false; // set by the play-test hook: frames are driven by advance()
   let autopilot = null; // play-test hook: a computer pilot flies the player's drone
   const game = {
-    state: "menu",       // menu | intro | play | paused | results
+    state: "menu",       // menu | intro | howto | play | paused | reveal | results
     session: null,
     setup: null,         // { mission, opts } for restart
     accumulator: 0,
@@ -140,8 +141,43 @@ function start() {
   // or click skips it. Test Lab flights have neither.
   let introsOn = true;
   const reducedMotion = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  function endIntro() { game.intro?.stop(); game.intro = null; }
+  function endIntro() { game.intro?.stop(); game.intro = null; endReveal(); }
   function skipIntro() { if (game.state === "intro") game.intro?.skip(); }
+
+  // City reveal (render/reveal.js): after a won flight, the camera pulls
+  // up off the drone and sweeps over the city before the results. Not
+  // after a cut-out or crash (their red screen stays as it was), not in
+  // the Test Lab. Any key or click skips to the results. While it plays
+  // the game is in the "reveal" state; the finished session is not touched.
+  let revealsOn = true;
+  const REVEAL_DELAY = 1000;   // ms after the finish: the touch-down and its toast first
+  function endReveal() { game.reveal?.stop(); game.reveal = null; }
+  function showResults() {
+    game.state = "results";
+    hudRoot.hidden = true;
+    screens.results(game.session);
+  }
+  function startReveal() {
+    const s = game.session;
+    game.revealed = true;
+    game.state = "reveal";
+    hudRoot.hidden = true;
+    try {
+      game.reveal = new Reveal({ scene, session: s, reduced: reducedMotion(), parent: document.body, before: screenRoot, onDone: () => { if (game.session === s && game.state === "reveal") showResults(); } });
+    } catch (err) {
+      // never strand a finished flight behind a broken reveal
+      console.warn("City reveal failed; showing the results.", err);
+      endReveal();
+      scene.cameraOverride = null;
+      document.querySelectorAll(".intro.reveal").forEach((e) => e.remove());
+      showResults();
+    }
+  }
+  function skipReveal() { if (game.state === "reveal") game.reveal?.skip(); }
+  // The key or click that skips the reveal must not go on to press the
+  // results screen's focused button (Space and Enter activate a button on
+  // keyup / repeat; a click lands on whatever is under the pointer).
+  let swallowKey = null, swallowClickUntil = 0;
   // Start lights: three lights a beat apart, then GO. Races take a full
   // second a light; other flights a quicker 0.6 s. Every drone is held
   // (the physics clock does not run) until GO.
@@ -192,6 +228,7 @@ function start() {
     input.reset();
     game.accumulator = 0;
     game.finishedAt = null;
+    game.revealed = false;
     game.countdown = null;
     hud.setCountdown(null);
     game.resumeTo = null;
@@ -214,8 +251,8 @@ function start() {
   }
 
   function pause() {
-    if (game.state !== "play" && game.state !== "intro") return;
-    game.resumeTo = game.state;   // a paused intro carries on where it was
+    if (game.state !== "play" && game.state !== "intro" && game.state !== "reveal") return;
+    game.resumeTo = game.state;   // a paused intro or reveal carries on where it was
     game.state = "paused";
     screens.pause(game.session);
   }
@@ -223,6 +260,12 @@ function start() {
     if (game.state !== "paused") return;
     screens.clear();
     input.reset();
+    if (game.resumeTo === "reveal" && game.reveal) {
+      game.resumeTo = null;
+      if (game.reveal.done) showResults(); else game.state = "reveal";
+      canvas.focus();
+      return;
+    }
     game.state = game.resumeTo === "intro" && game.intro ? "intro" : "play";
     game.resumeTo = null;
     canvas.focus();
@@ -258,11 +301,20 @@ function start() {
   // flight (X would turn on x-ray, Esc would pause).
   const KEEP = new Set(["KeyM", "KeyF", "ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight", "AltLeft", "AltRight", "MetaLeft", "MetaRight", "Tab"]);
   window.addEventListener("keydown", (e) => {
-    if (game.state !== "intro" || KEEP.has(e.code) || e.target instanceof HTMLInputElement) return;
+    // the key that skipped the city reveal: its repeats are used up too
+    if (swallowKey !== null && e.code === swallowKey) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+    if ((game.state !== "intro" && game.state !== "reveal") || KEEP.has(e.code) || e.target instanceof HTMLInputElement) return;
     e.preventDefault(); e.stopImmediatePropagation();
-    if (!e.repeat) skipIntro();
+    if (e.repeat) return;
+    if (game.state === "reveal") { swallowKey = e.code; skipReveal(); } else skipIntro();
   }, { capture: true });
-  window.addEventListener("pointerdown", (e) => { if (game.state === "intro" && e.button === 0) { e.preventDefault(); skipIntro(); } }, { capture: true });
+  window.addEventListener("keyup", (e) => { if (swallowKey !== null && e.code === swallowKey) { e.preventDefault(); e.stopImmediatePropagation(); swallowKey = null; } }, { capture: true });
+  window.addEventListener("pointerdown", (e) => {
+    if ((game.state !== "intro" && game.state !== "reveal") || e.button !== 0) return;
+    e.preventDefault();
+    if (game.state === "reveal") { swallowClickUntil = performance.now() + 1000; skipReveal(); } else skipIntro();
+  }, { capture: true });
+  window.addEventListener("click", (e) => { if (performance.now() < swallowClickUntil) { e.preventDefault(); e.stopImmediatePropagation(); swallowClickUntil = 0; } }, { capture: true });
   document.addEventListener("visibilitychange", () => { if (document.hidden && !manual) pause(); });
   // Esc in full screen only leaves full screen (the browser keeps that key),
   // so leaving full screen pauses; so does the game losing focus (a click
@@ -280,13 +332,14 @@ function start() {
     if (behind) { x = w - x; y = h - y; }
     const margin = 40;
     const onScreen = !behind && x > margin && x < w - margin && y > margin && y < h - margin;
-    if (onScreen) return { onScreen, x, y };
+    if (onScreen) return { onScreen, x, y, behind };
     const cx = w / 2, cy = h / 2;
     let dx = x - cx, dy = y - cy;
     if (behind && Math.abs(dx) < 1 && Math.abs(dy) < 1) dy = 1;
     const sx = (w / 2 - margin) / Math.abs(dx || 1e-6), sy = (h / 2 - margin) / Math.abs(dy || 1e-6);
     const k = Math.min(sx, sy);
-    return { onScreen: false, x: cx + dx * k, y: cy + dy * k, angle: Math.atan2(dy, dx) + Math.PI / 2 };
+    // rx, ry: the raw projection (in front of the camera), unclamped
+    return { onScreen: false, behind, rx: x, ry: y, x: cx + dx * k, y: cy + dy * k, angle: Math.atan2(dy, dx) + Math.PI / 2 };
   }
 
   function resize() {
@@ -310,6 +363,8 @@ function start() {
     const s = game.session;
 
     if (game.state === "intro" && s) game.intro?.update(dtReal);
+    // the reveal runs its move, then drifts slowly behind the results
+    if ((game.state === "reveal" || game.state === "results") && s) game.reveal?.update(dtReal);
 
     if (game.state === "play" && s) {
       let stick = input.update(dtReal);
@@ -343,16 +398,16 @@ function start() {
         music?.setIntensity(Math.min(1, Math.max(0, (8 - (hud.heatMargin ?? Infinity)) / 8)));
       }
       if (s.done && game.finishedAt === null) game.finishedAt = now;
-      // a cut-out holds its red screen a little longer before the results
-      if (game.finishedAt !== null && now - game.finishedAt > (s.result?.failure ? 3000 : 2200)) {
-        game.state = "results";
-        hudRoot.hidden = true;
-        screens.results(s);
-      }
+      // a won flight gets the city reveal a beat after the touch-down; a
+      // cut-out holds its red screen a little longer before the results
+      // (won: landed and delivered; not a cut-out, a crash or the clock running out)
+      const won = s.player.status === "delivered" && !s.result?.failure;
+      if (game.finishedAt !== null && won && revealsOn && !s.mission.free && !game.revealed && now - game.finishedAt > REVEAL_DELAY) startReveal();
+      else if (game.finishedAt !== null && now - game.finishedAt > (s.result?.failure ? 3000 : 2200)) showResults();
     }
 
     if (game.state !== "play") audio.silence();
-    music?.play(game.state === "play" || game.state === "paused" || game.state === "intro" || game.state === "howto" ? "flight" : "menu");
+    music?.play(game.state === "play" || game.state === "paused" || game.state === "intro" || game.state === "howto" || game.state === "reveal" ? "flight" : "menu");
     if (s) {
       scene.update(dtReal);
       if (game.state === "menu") {
@@ -412,6 +467,6 @@ function start() {
     const n = Math.round(seconds * 60);
     for (let i = 0; i < n; i++) { virtualNow += 1000 / 60; tick(1 / 60, virtualNow); }
   }
-  window.__aerotherm = { setIntros: (on) => { introsOn = !!on; }, setHowtos: (on) => { howtosOn = !!on; }, setCutscenes: (on) => { screens.cutscenesOn = !!on; }, skipIntro, music: () => music, audio, game, scene, hud, input, screens, progress, beginFlight, toMenu, endTest, advance, realtime: () => { manual = false; },
+  window.__aerotherm = { setIntros: (on) => { introsOn = !!on; }, setHowtos: (on) => { howtosOn = !!on; }, setCutscenes: (on) => { screens.cutscenesOn = !!on; }, skipIntro, setReveals: (on) => { revealsOn = !!on; }, skipReveal, music: () => music, audio, game, scene, hud, input, screens, progress, beginFlight, toMenu, endTest, advance, realtime: () => { manual = false; },
     autopilot: (on, opts = { aggression: 0.85, climbStyle: "paced", heatCaution: 8 }) => { autopilot = on ? new AIPilot(opts) : null; } };
 }

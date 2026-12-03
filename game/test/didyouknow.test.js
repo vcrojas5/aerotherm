@@ -80,7 +80,8 @@ test("cards are computed once per level and reused", () => {
 
 test("First Delivery: the energy split closes (First Law) and matches the published motor data", () => {
   const m = missionById("first-delivery");
-  const P = makeParams({ system: { payload_mass: m.payload, ambient_temp: m.ambient } });
+  // the cards describe the flight with the medicine box aboard (pod + box)
+  const P = makeParams({ system: { payload_mass: m.delivery.pod + m.delivery.orders[0].mass, ambient_temp: m.ambient } });
   const e = card("first-delivery", "energy").nums;
   const branch = interp(hoverThrottle(P), THROTTLE_DATA, POWER_DATA);
   near(e.branch, branch, 1e-9, "branch power at hover");

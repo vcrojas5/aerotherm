@@ -171,32 +171,55 @@ test("wind (F8): none on calm maps; zero wind is bit-identical to calm air", () 
   };
   assert.deepEqual(fly(() => ({ x: 0, y: 0, z: 0 })), fly(null));
   // and a whole level flown by the keyboard pilot in a zero-speed wind field matches calm air
-  MAPS["sf-test-still"] = { ...MAPS.downtown, wind: { speed: 0, gust: 0, shelter: 0 } };
+  MAPS["sf-test-still"] = { ...MAPS[missionById("first-delivery").map], wind: { speed: 0, gust: 0, shelter: 0 } };
   const fd = missionById("first-delivery");
   const a = kbRun(fd, { seed: 7919, corners: 8 }), b = kbRun({ ...fd, map: "sf-test-still" }, { seed: 7919, corners: 8 });
-  delete MAPS["sf-test-still"];
   assert.deepEqual([a.status, a.time, a.peakMargins, a.soc], [b.status, b.time, b.peakMargins, b.soc]);
+  // and a race: the rivals' pilots (ai.js) too
+  MAPS["sf-test-still-race"] = { ...MAPS[missionById("street-race").map], wind: { speed: 0, gust: 0, shelter: 0 } };
+  const sr = missionById("street-race");
+  const ra = kbRun(sr, { seed: 7919, corners: 8, boost: "straights" }), rb = kbRun({ ...sr, map: "sf-test-still-race" }, { seed: 7919, corners: 8, boost: "straights" });
+  delete MAPS["sf-test-still"]; delete MAPS["sf-test-still-race"];
+  assert.deepEqual([ra.time, ra.place, ra.racers.map((x) => [x.name, x.time])], [rb.time, rb.place, rb.racers.map((x) => [x.name, x.time])]);
 });
 
-test("wind (F8): a headwind costs power, hovering in a breeze saves it, drag acts on the airspeed", () => {
+test("wind (F8): the stick flies the air: a headwind makes a leg longer and hotter per metre, a tailwind shorter; hovering in a breeze saves power", () => {
   const P = makeParams({ system: { payload_mass: 2.1 } });
-  const level = (ground, wz) => {
+  const level = (stick, wz, boost = false) => {
     const s = makeFlightState({ y: 20 }); s.airborne = true;
     let thr = 0, n = 0;
-    for (let i = 0; i < 60 * 20; i++) { const t = stepFlight(s, { forward: ground / 16, climb: 0 }, DT, P, () => 0, wz === null ? null : { x: 0, y: 0, z: wz }); if (i > 60 * 12) { thr += t; n++; } }
+    for (let i = 0; i < 60 * 20; i++) { const t = stepFlight(s, { forward: stick, climb: 0, boost }, DT, P, () => 0, wz === null ? null : { x: 0, y: 0, z: wz }); if (i > 60 * 12) { thr += t; n++; } }
     return { thr: thr / n, pr: s.powerRatio, gs: -s.vel.z };
   };
-  // flying north (-z) at 16 m/s: a 6 m/s wind from the north (+z velocity... blowing south) is a headwind
-  const calm = level(16, null), head = level(16, 6), tail = level(16, -6);
-  assert.ok(Math.abs(head.gs - 16) < 0.05 && Math.abs(tail.gs - 16) < 0.05, "the autopilot holds the ground speed");
-  assert.ok(head.thr > calm.thr * 1.15, `headwind throttle ${head.thr.toFixed(3)} vs calm ${calm.thr.toFixed(3)}`);
-  assert.ok(head.thr > tail.thr, "into the wind costs more than with it");
+  // flying north (-z) at full stick: a 6 m/s wind blowing south (+z) is a headwind
+  const calm = level(1, null), head = level(1, 6), tail = level(1, -6);
+  assert.ok(Math.abs(head.gs - 10) < 0.05 && Math.abs(tail.gs - 22) < 0.05 && Math.abs(calm.gs - 16) < 0.05, `ground speeds ${head.gs} ${calm.gs} ${tail.gs}`);
+  // the same 16 m/s through the air takes the same throttle (power, heat per second)...
+  assert.ok(Math.abs(head.thr - calm.thr) < 1e-3 && Math.abs(tail.thr - calm.thr) < 1e-3);
+  // ...so heat per metre goes with seconds per metre: 1.6x calm into the wind, 0.73x with it
+  const perMetre = (r) => r.thr / r.gs;
+  assert.ok(perMetre(head) > perMetre(calm) * 1.55 && perMetre(tail) < perMetre(calm) * 0.75);
+  // easing off into a headwind makes it worse per metre (coach.js: "keep full speed")
+  assert.ok(perMetre(level(0.85, 6)) > perMetre(head));
+  // fighting the wind with boost (24 m/s through the air) takes more throttle: more power, more heat per second
+  assert.ok(level(1, 6, true).thr > head.thr + 0.02);
   const hoverCalm = level(0, null), hoverBreeze = level(0, 6);
   assert.ok(hoverBreeze.pr < hoverCalm.pr && hoverBreeze.thr < hoverCalm.thr, "translational lift in a breeze");
   // a drone holding position in the wind leans into it: the thrust has an upwind component
   const s = makeFlightState({ y: 20 }); s.airborne = true;
   for (let i = 0; i < 600; i++) stepFlight(s, { forward: 0 }, DT, P, () => 0, { x: 6, y: 0, z: 0 });
   assert.ok(s.thrust.x < -0.5 && Math.abs(s.vel.x) < 0.05);
+});
+
+test("wind (F8): rivals hold the stick into the wind and finish the San Francisco route without a bump", () => {
+  const field = { ...m, rivals: ["blaze", "frost", "volt", "drift"], prewarm: undefined, ambient: 25, stars: [] };
+  const s = new Session(field, { strategy: "Optimized" });
+  assert.ok(s.wind);
+  for (let t = 0; t < 420 && s.racers.slice(1).some((r) => r.finishTime === null && !r.drone.finished); t += DT) s.step({ forward: 0, right: 0, yaw: 0, climb: 0 });
+  for (const r of s.racers.slice(1)) {
+    assert.ok(r.finishTime !== null, `${r.drone.name} ${r.drone.status} at gate ${r.nextGate}`);
+    assert.equal(r.drone.bumps, 0, r.drone.name);
+  }
 });
 
 test("the sea breeze: from the west-north-west, stronger aloft and through the Gate, calmer behind buildings, gusts repeat", () => {
@@ -226,4 +249,16 @@ test("the bowl's quiz is answered over the chowder: the keyboard pilot passes ev
   assert.equal(r.quizCorrect, 3);
   assert.equal(r.bumps, 0);
   void ringCrossed;
+});
+
+test("wind (W2): the gust factor the HUD shows is exactly the field's speed over its gust-free mean", () => {
+  const w = world(), spec = windSpec(m, MAPS["san-francisco"]);
+  const gusty = makeWind(spec, w), still = makeWind({ ...spec, gust: 0 }, w);
+  let hi = 0, lo = Infinity;
+  for (const [x, y, z] of [[0, 14, -450], [-330, 26, -580], [220, 39, -375], [550, 16, -60]]) for (let t = 0; t < 60; t += 0.7) {
+    const a = gusty(x, y, z, t), b = still(x, y, z, t), k = gusty.gustFactor(x, z, t);
+    assert.ok(Math.abs(Math.hypot(a.x, a.z) - k * Math.hypot(b.x, b.z)) < 1e-9);
+    hi = Math.max(hi, k); lo = Math.min(lo, k);
+  }
+  assert.ok(hi > 1.12 && lo < 0.9 && hi <= 1.3 + 1e-9 && lo >= 0.7 - 1e-9, `gust factor ${lo.toFixed(2)}-${hi.toFixed(2)}`);
 });

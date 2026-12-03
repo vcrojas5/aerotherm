@@ -176,7 +176,7 @@ function libertyFigure() {
   const p = lathe.attributes.position;
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(z, x);
-    const fold = 1 + (y < 22 ? 0.07 * Math.sin(a * 11 + y * 0.18) * Math.min(1, (22 - y) / 6) : 0);
+    const fold = 1 + (y < 22 ? (0.08 * Math.sin(a * 11 + y * 0.18) + 0.035 * Math.sin(a * 23 - y * 0.4)) * Math.min(1, (22 - y) / 6) : 0);
     // a little deeper front to back than side to side, and leaning onto her left leg
     p.setXYZ(i, x * fold * 1.02 + (y < 12 ? 0.4 : 0), y, z * fold * 0.86);
   }
@@ -189,6 +189,15 @@ function libertyFigure() {
   const hair = new T.SphereGeometry(1.62, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.55); hair.translate(0, 28.5, -0.15); robe.push(hair);
   const nose = new T.ConeGeometry(0.32, 0.8, 6); nose.rotateX(Math.PI / 2); nose.translate(0, 28.1, 1.85); robe.push(nose);
   const diadem = new T.CylinderGeometry(1.75, 1.75, 0.7, 24, 1, true); diadem.translate(0, 29.4, 0); robe.push(diadem);
+  // the face: brow ridges, lids, lips, chin; the right foot stepping out from under the hem
+  const face = [];
+  for (const sx of [-1, 1]) {
+    const brow = new T.SphereGeometry(0.42, 10, 6); brow.scale(1.1, 0.35, 0.5); brow.translate(sx * 0.6, 28.85, 1.78); robe.push(brow);
+    const eye = new T.SphereGeometry(0.26, 10, 6); eye.scale(1.2, 0.6, 0.45); eye.translate(sx * 0.6, 28.5, 1.83); face.push(eye);
+  }
+  const lips = new T.SphereGeometry(0.3, 10, 6); lips.scale(1.3, 0.45, 0.5); lips.translate(0, 27.45, 1.8); face.push(lips);
+  const chin = new T.SphereGeometry(0.45, 10, 8); chin.scale(1, 0.8, 0.8); chin.translate(0, 27.0, 1.55); robe.push(chin);
+  const foot = new T.SphereGeometry(0.9, 12, 8); foot.scale(0.7, 0.45, 1.3); foot.translate(-1.2, 0.35, 4.4); robe.push(foot);
   for (let k = 0; k < 7; k++) {
     const a = (-0.95 + (k / 6) * 1.9);                      // a fan across the front
     const ray = new T.ConeGeometry(0.34, 3.1, 5); ray.translate(0, 1.55, 0);
@@ -219,11 +228,23 @@ function libertyFigure() {
   // the tablet (JULY IV MDCCLXXVI), the flame in gold leaf
   const tablet = new T.BoxGeometry(4.2, 7.2, 0.75); tablet.rotateZ(0.34); tablet.rotateY(-0.18); tablet.translate(3.6, 17.4, 1.7);
   const flame = new T.ConeGeometry(0.95, 3.0, 10); flame.translate(hd.x - 0.15, hd.y + 5.1, hd.z + 0.1);
-  return { copper, tablet: up(tablet), flame: up(flame) };
+  return { copper, tablet: up(tablet), flame: up(flame), face: up(merge(face)) };
 }
 
 function drawLiberty(root, updaters) {
   const S = LIBERTY;
+  // Liberty Plaza: pale granite paving in squares across Fifth Avenue,
+  // a row of street trees down each side outside the star wall
+  {
+    const Z = S.plaza, w = Z.x1 - Z.x0, d = Z.z1 - Z.z0;
+    const pave = canvasTex(64, 64, (c, W, H) => { c.fillStyle = "#cfc8ba"; c.fillRect(0, 0, W, H); c.strokeStyle = "rgba(90,80,70,0.35)"; c.lineWidth = 2; c.strokeRect(1, 1, W - 2, H - 2); c.fillStyle = "rgba(255,255,255,0.08)"; c.fillRect(4, 4, W / 2 - 4, H / 2 - 4); });
+    pave.repeat.set(w / 4, d / 4);
+    const pg = new T.PlaneGeometry(w, d); pg.rotateX(-Math.PI / 2); pg.translate((Z.x0 + Z.x1) / 2, 0.08, (Z.z0 + Z.z1) / 2);
+    mesh(root, pg, std({ map: pave, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -2 }), { cast: false });
+    const spots = [];
+    for (const sx of [-1, 1]) for (let z = Z.z0 + 6; z <= Z.z1 - 6; z += 9.5) for (const x of [S.x + sx * 31, S.x + sx * 43]) spots.push([x, 0, z, (x * 7 + z) % 6.28, 0.95]);
+    trees(root, spots);
+  }
   const g = new T.Group();
   g.position.set(S.x, 0, S.z);
   g.rotation.y = Math.atan2(S.face.x, S.face.z);
@@ -254,16 +275,18 @@ function drawLiberty(root, updaters) {
   mesh(g, merge(steps), std({ color: 0xb3a596, roughness: 0.9 }));
   // the pedestal: base course, the shaft with its recessed loggias, the
   // cornice and the balcony parapet
-  const P = S.pedW / 2, ped = [], dark = [];
+  // (P across, Pz front to back: the pedestal runs deeper than it is wide,
+  // so the deck in front of her feet has room for a pad)
+  const P = S.pedW / 2, Pz = S.pedD / 2, ped = [], dark = [];
   const c = S.pedW / 16;                       // the pedestal's details scale with it
-  ped.push(box(-P - 0.8 * c, P + 0.8 * c, S.baseH, S.baseH + 3 * c, -P - 0.8 * c, P + 0.8 * c));
-  ped.push(box(-P, P, S.baseH + 3 * c, S.pedTop - 5 * c, -P, P));
-  ped.push(box(-P - 1.1 * c, P + 1.1 * c, S.pedTop - 5 * c, S.pedTop - 3.6 * c, -P - 1.1 * c, P + 1.1 * c));      // cornice
-  ped.push(box(-P + 0.6 * c, P - 0.6 * c, S.pedTop - 3.6 * c, S.pedTop, -P + 0.6 * c, P - 0.6 * c));
+  ped.push(box(-P - 0.8 * c, P + 0.8 * c, S.baseH, S.baseH + 3 * c, -Pz - 0.8 * c, Pz + 0.8 * c));
+  ped.push(box(-P, P, S.baseH + 3 * c, S.pedTop - 5 * c, -Pz, Pz));
+  ped.push(box(-P - 1.1 * c, P + 1.1 * c, S.pedTop - 5 * c, S.pedTop - 3.6 * c, -Pz - 1.1 * c, Pz + 1.1 * c));      // cornice
+  ped.push(box(-P, P, S.pedTop - 3.6 * c, S.pedTop, -Pz, Pz));            // the balcony, flush with the deck solid
   for (const [ax, az] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
     // the loggia: a dark recess with four columns, high on each face
-    const cx = ax * (P + 0.05), cz = az * (P + 0.05), along = ax ? [0, 1] : [1, 0];
-    const rw = S.pedW * 0.56, y0 = S.pedTop - S.pedW * 0.85, y1 = S.pedTop - S.pedW * 0.42;
+    const cx = ax * (P + 0.05), cz = az * (Pz + 0.05), along = ax ? [0, 1] : [1, 0];
+    const rw = (ax ? S.pedD : S.pedW) * 0.56, y0 = S.pedTop - S.pedW * 0.9, y1 = S.pedTop - S.pedW * 0.5;
     if (ax) dark.push(box(cx - 0.1, cx + 0.1, y0, y1, -rw / 2, rw / 2)); else dark.push(box(-rw / 2, rw / 2, y0, y1, cz - 0.1, cz + 0.1));
     for (let k = 0; k < 4; k++) {
       const o = -rw / 2 + 1 + (k * (rw - 2)) / 3;
@@ -272,22 +295,24 @@ function drawLiberty(root, updaters) {
       ped.push(col);
     }
     // a round shield (the coat of arms) above each loggia
-    const disc = new T.CylinderGeometry(S.pedW * 0.09, S.pedW * 0.09, 0.5, 16); disc.rotateX(Math.PI / 2); if (ax) disc.rotateY(Math.PI / 2);
-    disc.translate(cx + ax * 0.25, S.pedTop - S.pedW * 0.3, cz + az * 0.25);
+    const disc = new T.CylinderGeometry(S.pedW * 0.05, S.pedW * 0.05, 0.5, 16); disc.rotateX(Math.PI / 2); if (ax) disc.rotateY(Math.PI / 2);
+    disc.translate(cx + ax * 0.25, (y1 + S.pedTop - 5 * c) / 2, cz + az * 0.25);   // between the loggia and the cornice
     ped.push(disc);
   }
   // Stony Creek granite, pink-grey, in coursed blocks
   const ashlar = canvasTex(64, 64, (c2, w, h) => { c2.fillStyle = "#b9a99a"; c2.fillRect(0, 0, w, h); c2.strokeStyle = "rgba(70,55,45,0.35)"; c2.lineWidth = 1.5; for (let y = 0; y < h; y += 16) { c2.beginPath(); c2.moveTo(0, y); c2.lineTo(w, y); c2.stroke(); for (let x = (y / 16) % 2 ? 0 : 16; x < w; x += 32) { c2.beginPath(); c2.moveTo(x, y); c2.lineTo(x, y + 16); c2.stroke(); } } c2.fillStyle = "#b9a99a"; c2.fillRect(0, 0, 3, 3); });
-  for (const gg of ped) { const pp = gg.attributes.position, uu = gg.attributes.uv, nn = gg.attributes.normal; if (!uu) continue; for (let i = 0; i < uu.count; i++) uu.setXY(i, (Math.abs(nn.getX(i)) > 0.5 ? pp.getZ(i) : pp.getX(i)) / 4, pp.getY(i) / 4); }
+  for (const gg of ped) { const pp = gg.attributes.position, uu = gg.attributes.uv, nn = gg.attributes.normal; if (!uu) continue; for (let i = 0; i < uu.count; i++) { const up = Math.abs(nn.getY(i)) > 0.5; uu.setXY(i, (Math.abs(nn.getX(i)) > 0.5 ? pp.getZ(i) : pp.getX(i)) / 4, (up ? pp.getZ(i) : pp.getY(i)) / 4); } }
   mesh(g, merge(ped), std({ map: ashlar, roughness: 0.85 }));
   mesh(g, merge(dark), std({ color: 0x3b3a38, roughness: 0.9 }), { cast: false });
   // the figure: copper gone green
   const fig = libertyFigure();
+  const fg = new T.Group(); fg.position.z = -S.back; g.add(fg);          // she stands back, the deck in front of her
   const patina = std({ color: 0x79b39c, roughness: 0.62, metalness: 0.18 });
-  mesh(g, fig.copper, patina);
-  mesh(g, fig.tablet, patina);
+  mesh(fg, fig.copper, patina);
+  mesh(fg, fig.tablet, patina);
+  mesh(fg, fig.face, std({ color: 0x3f6f5c, roughness: 0.7, metalness: 0.15 }), { cast: false });   // the deeper green in the eyes and the lips
   const gold = new T.MeshStandardMaterial({ color: 0xf3c34f, emissive: 0x7a4a08, emissiveIntensity: 0.6, roughness: 0.28, metalness: 0.9 });
-  const flame = mesh(g, fig.flame, gold, { receive: false });
+  const flame = mesh(fg, fig.flame, gold, { receive: false });
   updaters.push((dt, t) => { gold.emissiveIntensity = 0.55 + 0.15 * Math.sin(t * 3.1) * Math.sin(t * 1.7); flame.scale.set(1, 1 + 0.03 * Math.sin(t * 5), 1); });
 }
 
@@ -933,7 +958,6 @@ function drawSmallParks(root, world, rs) {
     const spots = [];
     for (let k = 0; k < (b.w * b.d) / 70; k++) {
       const x = e.x0 + 3 + rs() * (b.w - 6), z = e.z0 + 3 + rs() * (b.d - 6);
-      if (Math.hypot(x - LIBERTY.x, z - LIBERTY.z) < LIBERTY.fortR + 5) continue;
       if (Math.abs(x - (e.x0 + e.x1) / 2) < 2.5) continue;              // the central path
       spots.push([x, 0, z, rs() * 6.28, 0.85 + rs() * 0.35]);
     }
@@ -1376,7 +1400,7 @@ function patchRoads(root, world, blocked) {
     for (let k = 0; k <= n; k++) for (const o of [-half, 0, half]) if (blocked(x0 + ux * (L * k / n) - uz * o, z0 + uz * (L * k / n) + ux * o, 0.3)) return false;
     return true;
   };
-  const skip = (x, z) => byKind(world, "central-park").concat(byKind(world, "ny-park")).some((b) => Math.abs(x - b.x) < b.w / 2 + 2 && Math.abs(z - b.z) < b.d / 2 + 2) || (x > TS.x0 - 2 && x < TS.x1 + 2 && z > TS.z0 - 12 && z < TS.z1 + 8);
+  const skip = (x, z) => byKind(world, "central-park").concat(byKind(world, "ny-park"), byKind(world, "ny-plaza")).some((b) => Math.abs(x - b.x) < b.w / 2 + 2 && Math.abs(z - b.z) < b.d / 2 + 2) || (x > TS.x0 - 2 && x < TS.x1 + 2 && z > TS.z0 - 12 && z < TS.z1 + 8);
   const tex = canvasTex(64, 256, (g, w, h) => {
     g.fillStyle = "#36383c"; g.fillRect(0, 0, w, h);
     for (let i = 0; i < 400; i++) { const k = Math.random() < 0.5 ? 0 : 255; g.fillStyle = `rgba(${k},${k},${k},0.04)`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }

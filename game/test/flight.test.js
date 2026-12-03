@@ -206,3 +206,72 @@ test("F7: power cap — a heavy drone climbs slower and never exceeds 100 % thro
   const cap = maxThrustPerMotorAtClimb(vAx, H);
   assert.ok(Math.abs(powerForThrustAndClimb(cap, vAx, H) - 415.14) < 1e-6);
 });
+
+// ------------------------------------------------------------ F8 wind (PosHold)
+// A deflected stick flies relative to the AIR (the steady state of a
+// lean-angle stick, as ArduPilot's PosHold mode); centred, the autopilot
+// holds the ground position. Calm air must be untouched, bit for bit.
+const windFly = (wind, script, P = makeParams({ system: { payload_mass: 2.1 } })) => {
+  const s = makeFlightState({ y: 20 }); s.airborne = true;
+  const thr = [];
+  for (let i = 0; i < script.length; i++) thr.push(stepFlight(s, script[i], DT, P, () => 0, wind));
+  return { s, thr };
+};
+// every stick size, including those inside the PosHold blend (< FLIGHT.airStick)
+const SCRIPT = Array.from({ length: 1800 }, (_, i) => ({ forward: [0, 0.03, 0.1, 0.15, 0.6, 1, -0.4, 0][Math.floor(i / 225)], right: i > 900 ? 0.07 : 0, climb: i < 120 ? 0.5 : 0, yaw: i > 400 && i < 500 ? 1 : 0, boost: i > 1200 && i < 1300 }));
+
+test("F8: no wind (null) and a zero wind give bit-identical flights at every stick size", () => {
+  const a = windFly(null, SCRIPT), b = windFly({ x: 0, y: 0, z: 0 }, SCRIPT);
+  // deepStrictEqual tells -0 from +0: identical to the last bit
+  assert.deepStrictEqual(b.s, a.s);
+  assert.deepStrictEqual(b.thr, a.thr);
+});
+
+test("F8: sticks centred hold position in the wind, leaning into it", () => {
+  const { s } = windFly({ x: 6, y: 0, z: 0 }, Array(1200).fill({ forward: 0 }));
+  assert.ok(Math.hypot(s.vel.x, s.vel.z) < 0.01 && Math.abs(s.pos.x) < 0.5, `drifted ${s.pos.x.toFixed(2)} m`);
+  // the thrust's upwind component balances the drag of the 6 m/s airflow (F4)
+  const P = makeParams(); const drag = 0.5 * P.system.air_density * FLIGHT.cdA * 36;
+  assert.ok(Math.abs(-s.thrust.x - drag) < 0.01, `${-s.thrust.x} vs ${drag}`);
+});
+
+test("F8: a deflected stick flies the air: headwind slows, tailwind speeds, crosswind drifts", () => {
+  const go = (wind) => windFly(wind, Array(1200).fill({ forward: 1 })).s;   // north = -z
+  const calm = go(null), head = go({ x: 0, y: 0, z: 6 }), tail = go({ x: 0, y: 0, z: -6 }), cross = go({ x: 5, y: 0, z: 0 });
+  assert.ok(Math.abs(-calm.vel.z - 16) < 0.01);
+  assert.ok(Math.abs(-head.vel.z - 10) < 0.01, `headwind ground speed ${-head.vel.z}`);
+  assert.ok(Math.abs(-tail.vel.z - 22) < 0.01, `tailwind ground speed ${-tail.vel.z}`);
+  // a westerly crosswind carries it east at the wind speed while it keeps 16 m/s north
+  assert.ok(Math.abs(cross.vel.x - 5) < 0.01 && Math.abs(-cross.vel.z - 16) < 0.01);
+  // airspeed is what the stick sets: 16 m/s in every case, so the drag and power are calm-air's
+  for (const [st, w] of [[head, 6], [tail, -6]]) assert.ok(Math.abs(Math.hypot(st.vel.x, st.vel.z - w) - 16) < 0.01);
+});
+
+test("F8: the PosHold blend is continuous: no wind under a centred stick, all of it from airStick up", () => {
+  const drift = (f) => windFly({ x: 4, y: 0, z: 0 }, Array(1200).fill({ forward: f })).s.vel.x;
+  assert.ok(Math.abs(drift(0)) < 1e-9);
+  assert.ok(Math.abs(drift(FLIGHT.airStick / 2) - 2) < 0.01, `half the blend: ${drift(FLIGHT.airStick / 2)}`);
+  assert.ok(Math.abs(drift(FLIGHT.airStick) - 4) < 0.01 && Math.abs(drift(1) - 4) < 0.01);
+  // a tiny stick barely moves the target: no jump at the edge of the deadband
+  assert.ok(Math.abs(drift(0.001) - 4 * (0.001 / FLIGHT.airStick)) < 0.01);
+});
+
+test("F8: letting go in a tailwind brakes to a stop and holds; landing in the wind still touches down", () => {
+  const P = makeParams({ system: { payload_mass: 2.1 } });
+  const s = makeFlightState({ y: 20 }); s.airborne = true;
+  const w = { x: 0, y: 0, z: -7 };   // blowing north, behind a drone flying north
+  for (let i = 0; i < 600; i++) stepFlight(s, { forward: 1 }, DT, P, () => 0, w);
+  assert.ok(-s.vel.z > 22.9);
+  const z0 = s.pos.z;
+  for (let i = 0; i < 600; i++) stepFlight(s, { forward: 0 }, DT, P, () => 0, w);
+  assert.ok(Math.hypot(s.vel.x, s.vel.z) < 0.01, "stopped");
+  const brake = z0 - s.pos.z;
+  assert.ok(brake > 20 && brake < 80, `braking distance ${brake.toFixed(1)} m`);
+  // descend with the sticks centred: it lands where it stopped (a few cm:
+  // the first instant of a full-rate descent drops the thrust to idle, F3b)
+  const x1 = s.pos.x, z1 = s.pos.z;
+  for (let i = 0; i < 60 * 15 && s.airborne; i++) stepFlight(s, { climb: -1 }, DT, P, () => 0, w);
+  assert.equal(s.airborne, false);
+  const off = Math.hypot(s.pos.x - x1, s.pos.z - z1);
+  assert.ok(off < 0.1, `landed ${off.toFixed(3)} m from where it stopped`);
+});

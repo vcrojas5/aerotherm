@@ -6,13 +6,13 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildWorld, solidTop, DRONE_RADIUS, ALTITUDE_CEILING } from "../src/sim/world.js";
+import { buildWorld, solidTop, landmarkPad, DRONE_RADIUS, ALTITUDE_CEILING } from "../src/sim/world.js";
 import { MAPS } from "../src/sim/maps.js";
 import { missionById, ROUTE_LA_DELIVERY } from "../src/sim/missions.js";
 import { DroneSim } from "../src/sim/droneSim.js";
 import {
   LA_STOPS, WHEEL, DONUT, VENICE_SIGN, CLAPPER, ARCH, PIER, SURFBOARDS, SIGN, HILLS, TACO, HOTDOG, FREEWAY,
-  letterLayout, hillHeight, spokeAngles, palmSpots, PALM_CROWN,
+  letterLayout, hillHeight, spokeAngles, palmSpots, PALM_CROWN, freewayRamps, rampColumns, rampTop, RAMP_SLICES, USC, LA_LANDMARKS,
 } from "../src/locations/los-angeles.js";
 
 const m = missionById("dinner-rush");
@@ -37,19 +37,28 @@ const S = LA_STOPS;
 test("Dinner Rush flies in Los Angeles; the route's pads are the map's", () => {
   assert.equal(m.map, "los-angeles");
   assert.equal(m.victoria.code, "FT-04");
-  assert.deepEqual(ROUTE_LA_DELIVERY.stops.map((s) => s.id), ["r1", "h1", "r2", "h2", "r3", "h3"]);
-  for (const s of ROUTE_LA_DELIVERY.stops) assert.deepEqual(s, LA_STOPS[s.id]);
+  assert.deepEqual(ROUTE_LA_DELIVERY.stops.map((s) => s.id), ["r1", "h1", "burger", "usc", "r2", "h2", "r3", "h3"]);
+  for (const s of ROUTE_LA_DELIVERY.stops) if (LA_STOPS[s.id]) assert.deepEqual(s, LA_STOPS[s.id]);
+  // Prof. Penkova's order: picked up on Out-N-Back Burger's roof, dropped on
+  // the pad on USC's engineering roof, both read off the map by kind
+  for (const [id, kind] of [["burger", "burger-pad"], ["usc", "usc-pad"]]) {
+    const st = world.stops.find((s) => s.id === id), pad = world.buildings.find((b) => b.kind === kind);
+    assert.ok(pad && Math.abs(st.x - pad.x) <= pad.w / 2 && Math.abs(st.z - pad.z) <= pad.d / 2 && st.roof === pad.h, id);
+  }
+  const prof = m.delivery.orders.find((o) => o.to === "usc");
+  assert.equal(prof.from, "burger"); assert.match(world.stops.find((s) => s.id === "usc").name, /Penkova/); assert.match(prof.item, /AME 310/);
   assert.equal(m.route.finish.kind, "hub");
   assert.equal(m.delivery.pod, 1.6);
   for (const o of m.delivery.orders) assert.equal(o.promise, 45);
 });
 
-test("compact: the district is under 0.8 x 1.2 km, the route about 1.7 km", () => {
+test("compact: the district is under 0.85 x 1.3 km, the route about 2.1 km", () => {
   const G = world.grid;
-  assert.ok(G.maxX - G.minX < 800 && G.maxZ - G.minZ < 1200, `${G.maxX - G.minX} x ${G.maxZ - G.minZ}`);
+  // (Prof. Penkova's order reaches USC, south-east of the freeway stack)
+  assert.ok(G.maxX - G.minX < 850 && G.maxZ - G.minZ < 1300, `${G.maxX - G.minX} x ${G.maxZ - G.minZ}`);
   const pts = world.pathPoints;
   let L = 0; for (let i = 0; i < pts.length - 1; i++) L += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z);
-  assert.ok(L > 1500 && L < 1900, `route ${L.toFixed(0)} m`);
+  assert.ok(L > 1900 && L < 2200, `route ${L.toFixed(0)} m`);
 });
 
 // The test pilot moves on along a leg only once it is 26 m up and cruises at
@@ -62,7 +71,7 @@ test("every straight leg between pads is clear for the 25-34 m cruise (raised so
     if (Math.abs(x - b.x) > b.w / 2 + DRONE_RADIUS || Math.abs(z - b.z) > b.d / 2 + DRONE_RADIUS) return false;
     return (b.y0 ?? 0) - 0.3 <= 34 && b.h - 1 > 25;
   };
-  const pts = [{ ...m.route.start, roof: 0 }, ...m.route.stops, { ...m.route.finish }];
+  const pts = [{ ...m.route.start, roof: 0 }, ...world.stops, { ...m.route.finish }];
   for (let i = 0; i < pts.length - 1; i++) {
     const a = pts[i], b = pts[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z);
     for (let d = 0; d <= L; d += 1) {
@@ -77,7 +86,7 @@ test("every straight leg between pads is clear for the 25-34 m cruise (raised so
 });
 
 test("nothing stands over a pad, and the cut-out zone round each pad is clear", () => {
-  for (const s of m.route.stops) {
+  for (const s of world.stops) {
     for (let r = 0; r <= 6; r += 1) for (let a = 0; a < 6.28; a += 0.4) {
       const x = s.x + Math.cos(a) * r, z = s.z + Math.sin(a) * r;
       const above = world.buildings.filter((b) => b.stopId !== s.id && solidTop(b, x, z) > s.roof);
@@ -167,7 +176,7 @@ test("HOLLYWOOD: letters 1.8 times real size on the slope above the villa; fly a
     assert.ok(l.base > S.h3.roof, `${l.ch} stands above the villa`);
   }
   // off every delivery leg: nobody has to thread it, everybody sees it
-  const pts = [m.route.start, ...m.route.stops, m.route.finish];
+  const pts = [m.route.start, ...world.stops, m.route.finish];
   for (let i = 0; i < pts.length - 1; i++) assert.ok(crossZ(pts[i], pts[i + 1], SIGN.z).t < 0 || crossZ(pts[i], pts[i + 1], SIGN.z).t > 1);
   // fly north through the gap between Y and W, and through the first O's hole
   const gapX = (L[4].x0 + L[4].W + L[5].x0) / 2;
@@ -226,6 +235,38 @@ test("the freeways: the east-west deck at 8 m, the north-south one at 17 m; the 
   assert.equal(under.bumps, 0); assert.ok(under.flight.pos.z < -10, `${under.flight.pos.z.toFixed(1)}`);
 });
 
+// The user saw the old ramps as deck slabs "floating, stepping oddly in
+// mid-air": each ramp is now one even slope from the deck's end to the
+// street, drawn as a sloped slab, its solids thin slices under it.
+test("the freeway ramps slope evenly from each deck to the street: no floating steps, slices under 1 m apart", () => {
+  for (const [T, ew] of [[FREEWAY.ewY + FREEWAY.thick, true], [FREEWAY.nsY + FREEWAY.thick, false]]) {
+    const slices = freewayRamps().filter((r) => (ew ? r.z === FREEWAY.ewZ && r.x < FREEWAY.ewX0 : r.x === FREEWAY.nsX && r.z < FREEWAY.nsZ0))
+      .sort((a, b) => (ew ? b.x - a.x : b.z - a.z));          // from the deck's end outward
+    assert.equal(slices.length, RAMP_SLICES);
+    let prevTop = T + 1.0;
+    slices.forEach((r, i) => {
+      const s0 = ew ? FREEWAY.ewX0 - (r.x + r.w / 2) : FREEWAY.nsZ0 - (r.z + r.d / 2), s1 = s0 + (ew ? r.w : r.d);
+      // the drawn surface over this slice lies inside the slice (between its top and its bottom)
+      for (const s of [s0, (s0 + s1) / 2, s1]) { const y = rampTop(T, s); assert.ok(y <= r.h - 0.99 && y >= (r.y0 ?? 0), `${ew ? "EW" : "NS"} slice ${i}: surface ${y.toFixed(2)} in ${r.y0}..${r.h}`); }
+      // contiguous: each slice starts where the last ended, and steps down under 1 m (the drone is lifted over it)
+      if (i > 0) assert.ok(Math.abs(s0 - (i * FREEWAY.rampLen) / RAMP_SLICES) < 1e-9);
+      assert.ok(prevTop - r.h >= 0 && prevTop - r.h < 1, `step ${(prevTop - r.h).toFixed(2)} m`);
+      prevTop = r.h;
+    });
+    // it starts level with the deck and ends on the street
+    assert.ok(Math.abs(slices[0].h - (T + 1.0)) < 1e-9);
+    assert.ok(rampTop(T, FREEWAY.rampLen) === 0 && slices.at(-1).y0 === 0);
+  }
+  // every pier under a ramp reaches the slab's underside
+  for (const c of rampColumns()) {
+    const s = c.ew ? FREEWAY.ewX0 - c.x : FREEWAY.nsZ0 - c.z, T = c.ew ? FREEWAY.ewY + FREEWAY.thick : FREEWAY.nsY + FREEWAY.thick;
+    assert.ok(Math.abs(c.h - (rampTop(T, s) - FREEWAY.thick)) < 1e-9 && c.h > 2.5);
+  }
+  // the solids are in the world
+  const fw = world.buildings.filter((b) => b.kind === "la-freeway");
+  assert.ok(fw.length >= 2 * RAMP_SLICES + rampColumns().length);
+});
+
 test("tall palms (the fan palms of Ocean Front Walk) are solid and stay under the cruise", () => {
   const spots = palmSpots();
   assert.ok(spots.length > 80);
@@ -240,10 +281,49 @@ test("the coast and the hills are zero-height zones far off the radar: nothing t
   assert.equal(zones.length, 3);
   for (const z of zones) {
     assert.equal(z.h, 0);
-    for (const s of [...m.route.stops, m.route.start]) assert.ok(Math.abs(z.x - s.x) > 1000, "its centre is off the HUD radar (which draws a building by its centre within 380 m)");
+    for (const s of [...world.stops, m.route.start]) assert.ok(Math.abs(z.x - s.x) > 1000, "its centre is off the HUD radar (which draws a building by its centre within 380 m)");
   }
   // no lot west of Ocean Front Walk
   assert.ok(!world.buildings.some((b) => b.kind === "block" && b.x - b.w / 2 < -168));
   // the landmark count stays reasonable for the per-step collision index
   assert.ok(LA.city.landmarks.length < 1500, `${LA.city.landmarks.length}`);
+});
+
+// USC (the user: "implement USC in LA, on the side": Tommy Trojan, Doheny,
+// Bovard, the Trojan helmet, Viterbi, and a pad for Prof. Penkova's
+// AME 310 delivery). It stands clear of the old LA pieces, and its pad is
+// a flat, open rooftop the route can find by kind.
+test("USC: a campus of its own south-east of the stack, clear of the pier, the wheel, the freeways and Hollywood", () => {
+  const U = USC, inCampus = (b) => b.x + b.w / 2 > U.x0 && b.x - b.w / 2 < U.x1 && b.z + b.d / 2 > U.z0 && b.z - b.d / 2 < U.z1;
+  for (const b of LA_LANDMARKS) {
+    if (b.h <= 0 || b.shape === "pyramid") continue;
+    if (inCampus(b)) assert.ok(b.kind.startsWith("usc-") || b.kind === "la-palm", `${b.kind} at (${b.x}, ${b.z}) is inside the campus`);
+    if (b.kind.startsWith("usc-")) assert.ok(inCampus(b) && b.h < ALTITUDE_CEILING - 60, `${b.kind} stays on campus, under 60 m`);
+  }
+  // the freeways' landscaped verges stay outside it
+  assert.ok(U.z0 > FREEWAY.ewZ + FREEWAY.w / 2 + 20 && U.x0 > FREEWAY.nsX + FREEWAY.w / 2 + 20);
+  // the pieces are all there
+  for (const k of ["usc-gate", "usc-doheny", "usc-vkc", "usc-bovard", "usc-viterbi", "usc-pad", "usc-tommy", "usc-helmet"]) assert.ok(LA_LANDMARKS.some((b) => b.kind === k), k);
+  // no lots or streets on campus: its zone's centre is far off the radar
+  const zone = LA_LANDMARKS.find((b) => b.kind === "usc-campus");
+  assert.ok(zone.h === 0 && zone.x - zone.w / 2 === U.x0 && Math.abs(zone.x) > 1000);
+  assert.ok(!world.buildings.some((b) => b.kind === "block" && b.x > U.x0 && b.x < U.x1 && b.z > U.z0 && b.z < U.z1));
+});
+
+test("USC: the pad on the engineering roof is flat, open to the sky, the size of a stop's winch zone, and found by kind", () => {
+  const U = USC, pads = LA_LANDMARKS.filter((b) => b.kind === "usc-pad");
+  assert.equal(pads.length, 1);
+  const p = pads[0], bldg = LA_LANDMARKS.find((b) => b.kind === "usc-viterbi");
+  assert.ok(p.w >= 14 && p.d >= 14 && Math.abs(p.h - (bldg.h + U.pad.t)) < 1e-9 && p.y0 === bldg.h, "a 16 m deck on the roof");
+  const found = landmarkPad(LA_LANDMARKS, { kind: "usc-pad" });
+  assert.ok(found && found.clear >= 7 && Math.abs(found.x - U.pad.x) < 0.01 && Math.abs(found.z - U.pad.z) < 0.01, JSON.stringify(found));
+  // open sky over the whole deck, and nothing over 20 m within 20 m of its centre
+  for (const b of world.buildings) {
+    if (b.kind === "usc-pad" || b.kind === "usc-viterbi" || b.shape === "pyramid" || b.h <= 0 || b.stopId === "usc") continue;
+    const dx = Math.max(0, Math.abs(b.x - p.x) - b.w / 2), dz = Math.max(0, Math.abs(b.z - p.z) - b.d / 2);
+    if (Math.hypot(dx, dz) < p.w / 2) assert.ok(false, `${b.kind} over the pad`);
+    if (Math.hypot(dx, dz) < 20) assert.ok(b.h <= p.h + 4, `${b.kind} ${b.h} m tall beside the pad`);
+  }
+  // the towers stand well away from it
+  for (const k of ["usc-bovard", "usc-vkc", "usc-doheny"]) for (const b of LA_LANDMARKS.filter((q) => q.kind === k)) assert.ok(Math.hypot(b.x - p.x, b.z - p.z) > 60, k);
 });

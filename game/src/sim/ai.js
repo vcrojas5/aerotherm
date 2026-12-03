@@ -9,6 +9,8 @@
 //                         the gate's height (minimum climb power, F7)
 //   cornerSpeed  0..1  lowest speed fraction it slows to near a gate
 //                       (a racer carries speed through; a careful pilot brakes)
+//   approach     m     how far out it starts to slow for a pad (a racer
+//                       comes in hot and brakes late; a beginner eases in)
 //   heatCaution  deg C   when the tightest thermal margin drops below
 //                         this, a paced pilot spreads its climbs out
 //                         even more (it never just slows down: in this
@@ -17,10 +19,12 @@
 // ============================================================
 
 const MAX_CLIMB = 4; // m/s, FLIGHT.maxClimbRate
+const MAX_SPEED = 16; // m/s, FLIGHT.maxHorizontalSpeed (full stick)
 
 export class AIPilot {
-  constructor({ aggression = 0.85, climbStyle = "paced", heatCaution = 8, cornerSpeed = 0.4 } = {}) {
+  constructor({ aggression = 0.85, climbStyle = "paced", heatCaution = 8, cornerSpeed = 0.4, approach = 70 } = {}) {
     this.aggression = aggression;
+    this.approach = approach;
     this.cornerSpeed = cornerSpeed;
     this.climbStyle = climbStyle;
     this.heatCaution = heatCaution;
@@ -40,7 +44,7 @@ export class AIPilot {
     // Forward speed: slow for sharp turns and for the final approach
     const turnFactor = Math.max(0.2, Math.cos(err));
     let speedCmd = this.aggression * turnFactor;
-    speedCmd = Math.min(speedCmd, landing ? Math.max(0.06, horiz / 70) : Math.max(this.cornerSpeed, horiz / 30));
+    speedCmd = Math.min(speedCmd, landing ? Math.max(0.06, horiz / this.approach) : Math.max(this.cornerSpeed, horiz / 30));
     // brake before a sharp turn at the next gate (every map is a street
     // grid, where an overshoot means a wall)
     if (target.next && !landing) {
@@ -78,6 +82,18 @@ export class AIPilot {
       need *= hot ? 1.0 : 1.25;                                      // small safety factor when cool
       climb = clamp(need / MAX_CLIMB, 0, 1);
     }
+    // landed on a pad (a pickup on a statue's deck, a sphinx's head) with the
+    // next gate lower down: lift off first, a landed drone can't fly down
+    if (!landing && !s.airborne) climb = 1;
+    // Wind (flight.js F8): a deflected stick flies the air, so the drone
+    // drifts. A rival holds the stick into the wind: it adds the wind,
+    // in stick units (16 m/s full deflection), against its course, so it
+    // flies the ground track it would in calm air (and pays the airspeed's
+    // drag and power). Calm air (no windNow): nothing changes.
+    const w = drone.windNow;
+    if (w && (w.x !== 0 || w.z !== 0)) {
+      return { forward: clamp(forward + (sin * w.x + cos * w.z) / MAX_SPEED, -1, 1), right: clamp(right - (cos * w.x - sin * w.z) / MAX_SPEED, -1, 1), yaw, climb };
+    }
     return { forward, right, yaw, climb };
   }
 }
@@ -86,7 +102,7 @@ function clamp(x, lo, hi) { return Math.max(lo, Math.min(hi, x)); }
 
 // Personalities used by the missions.
 export const RIVALS = {
-  blaze: { name: "Blaze", color: 0xff5a36, aggression: 1.0, climbStyle: "rush", heatCaution: -Infinity, cornerSpeed: 0.8, strategy: "Passive",
+  blaze: { name: "Blaze", color: 0xff5a36, aggression: 1.0, climbStyle: "rush", heatCaution: -Infinity, cornerSpeed: 0.8, approach: 55, strategy: "Passive",
     blurb: "Full speed through every gate, full-rate climbs, fans off." },
   frost: { name: "Frost", color: 0x39a0ff, aggression: 0.8, climbStyle: "paced", heatCaution: 10, strategy: "Optimized",
     blurb: "Steady pace, gentle climbs, Optimized fan controller." },

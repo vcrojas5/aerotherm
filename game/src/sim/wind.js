@@ -89,5 +89,14 @@ export function makeWind(spec, world = null) {
   };
   field.spec = W;
   field.downwind = { x: ex, z: ez };
+  // W2's gust factor alone at (x, z, t): the speed is the mean (W1, W3,
+  // W4) times this, so > 1 is a gust (the HUD's wind indicator). Same
+  // arithmetic as the field above.
+  field.gustFactor = (x, z, t) => {
+    const s = t - (x * ex + z * ez) / Math.max(1, W.speed) + (-x * ez + z * ex) / 90;
+    let g = 0;
+    for (let i = 0; i < 3; i++) g += AMPS[i] * Math.sin((2 * Math.PI * s) / PERIODS[i] + ph[i]);
+    return 1 + W.gust * g;
+  };
   return field;
 }

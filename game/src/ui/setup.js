@@ -20,6 +20,7 @@ import { hoverThrottle } from "../physics/flight.js";
 import { heatsinkCooling } from "../physics/thermal.js";
 import { tempToCss } from "../render/thermalColor.js";
 import { RIVALS } from "../sim/ai.js";
+import { loadedPayload } from "../sim/missions.js";
 import { prewarmState } from "../sim/session.js";
 import { DESIGN_RANGE, BASELINE_DESIGN, checkDesign, isBaseline, designParams } from "../sim/design.js";
 import { hoverPoint } from "../sim/explain.js";
@@ -65,13 +66,18 @@ export function levelSetup(screens, mission, { progress, kicker, ftTag }) {
 
   // ---------------------------------------------------------------- the job
   const P = makeParams({ system: { payload_mass: payload } });
-  const hover = Math.round(hoverThrottle(P) * 100);
+  // hover throttle with the parcel aboard (a delivery level takes off empty)
+  const hover = Math.round(hoverThrottle(makeParams({ system: { payload_mass: loadedPayload(mission) } })) * 100);
   const hex = (c) => `#${c.toString(16).padStart(6, "0")}`;
   const tile = (value, unit, label, cls = "", style = "") => `<div class="bf-tile ${cls}" ${style}><b>${value}${unit ? `<small>${unit}</small>` : ""}</b><span>${label}</span></div>`;
+  const gated = !!mission.delivery && mission.route.gates.length > 0, parcel = gated ? mission.delivery.orders[0] : null;
+  const stopName = (id) => mission.route.stops?.find((s) => s.id === id)?.name ?? id;
   const tiles = [
     tile(ambient, "°C", "Air", ambient >= 35 ? "hot" : ambient <= 18 ? "cool" : "", `style="--t:${tempToCss(ambient)}"`),
-    tile(payload.toFixed(1), "kg", mission.delivery ? "Empty pod" : "Load"),
-    tile(hover, "%", "Hover throttle", hover >= 70 ? "hot" : ""),
+    // a gate level carries one parcel: its tile says what is aboard after the pickup
+    gated ? tile(loadedPayload(mission).toFixed(1), "kg", "With parcel", "", `title="${parcel.item}, +${parcel.mass} kg: ${stopName(parcel.from)} → ${stopName(parcel.to)}"`)
+      : tile(payload.toFixed(1), "kg", mission.delivery ? "Empty pod" : "Load"),
+    tile(hover, "%", mission.delivery ? "Hover, loaded" : "Hover throttle", hover >= 70 ? "hot" : ""),
     mission.coolingCharge ? tile(Math.round(mission.coolingCharge * 1000), "mWh", "Cooling charge", "charge")
       : mission.laps ? tile(mission.laps, "", "Laps") : mission.quiz?.length ? tile(mission.quiz.length, "", "Quiz gates")
         : mission.route.gates.length ? tile(mission.route.gates.length, "", "Gates")
@@ -81,8 +87,8 @@ export function levelSetup(screens, mission, { progress, kicker, ftTag }) {
     const r = RIVALS[k];
     return `<div class="bf-rival" title="${r.blurb}"><span class="bf-av" style="--c:${hex(r.color)}">${r.name[0]}</span><b>${r.name}</b><span class="bf-fan">Fans ${STRATEGY_INFO[r.strategy].short.toLowerCase()}</span></div>`;
   }).join("")}</div>` : "";
-  const stopName = (id) => mission.route.stops?.find((s) => s.id === id)?.name ?? id;
-  const orders = mission.delivery ? `<div class="bf-label">Orders</div><ul class="bf-orders">${mission.delivery.orders.map((o) =>
+  // (Dinner Rush's orders; a gate level's one parcel is in the tiles and the brief)
+  const orders = mission.delivery && !gated ? `<div class="bf-label">Orders</div><ul class="bf-orders">${mission.delivery.orders.map((o) =>
     `<li title="${stopName(o.from)} → ${stopName(o.to)}"><b>+${o.mass.toFixed(1)} kg</b><span class="bf-item">${o.item}</span><span class="bf-route">${stopName(o.from)} → ${stopName(o.to)}</span></li>`).join("")}</ul>` : "";
   const warmUp = !!(mission.prewarm && mission.rivals.length);
   const relayHtml = () => {

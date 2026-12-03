@@ -51,16 +51,26 @@
 //      no credit, because momentum theory is invalid in the
 //      vortex-ring state.
 //  F8  Wind. The air moves with a velocity w (a map's wind field, see
-//      src/sim/wind.js); the autopilot of F6 still tracks the commanded
-//      GROUND velocity (GPS position hold, as real flight controllers
-//      do), but the air acts on the AIR-RELATIVE velocity u = v - w:
-//      drag (F4) is D = -1/2 rho CdA |u| u, and the rotor inflow of F7
-//      (Va, Ve) is taken from u. So holding a ground speed into a
-//      headwind needs more thrust and power (and makes more heat), a
-//      tailwind needs less, and hovering in a breeze gets the
-//      translational lift of the airspeed. No wind (w = null, every map
-//      that does not define one) gives u = v: the same numbers as
-//      before, bit for bit.
+//      src/sim/wind.js), and the air acts on the AIR-RELATIVE velocity
+//      u = v - w: drag (F4) is D = -1/2 rho CdA |u| u, and the rotor
+//      inflow of F7 (Va, Ve) is taken from u, so hovering in a breeze
+//      gets the translational lift of the airspeed.
+//      The autopilot of F6 flies like ArduPilot's PosHold mode: a
+//      deflected stick commands a lean angle, whose steady state is an
+//      AIRSPEED (the tilt balances the drag of the air going past), so
+//      the stick's velocity is taken relative to the air: the drone's
+//      ground velocity is the commanded airspeed plus the wind. With
+//      the sticks centred the autopilot holds the ground position (GPS,
+//      leaning into the wind). Between the two, a stick under
+//      FLIGHT.airStick (0.15) adds that fraction of the wind, so the
+//      command never jumps. The wind therefore pushes the drone while it
+//      is flown: a headwind slows it over the ground (same power per
+//      second, more seconds per metre, so more heat per metre), a
+//      tailwind speeds it, a crosswind carries it sideways and the pilot
+//      must crab into it, and the gusts (wind.js W2) are felt as surges.
+//      Landing stays fair: let go and it holds over the pad.
+//      No wind (w = null, every map that does not define one), or a wind
+//      of exactly zero, gives the same numbers as before, bit for bit.
 //
 // Coordinates: x east, y up, z south (three.js convention).
 // ============================================================
@@ -79,6 +89,7 @@ export const FLIGHT = {
                              //       vertical descent near 5 m/s to stay clear of vortex ring state
   yawRate: 1.6,              // rad/s
   idleThrottle: 0.30,        // F3b
+  airStick: 0.15,            // F8: stick deflection from which the stick flies the air (PosHold)
 };
 
 // Total thrust limits [N]. min = assumed idle (F3b); dataMin = lowest
@@ -159,6 +170,14 @@ export function stepFlight(state, input, dt, P, groundHeight = () => 0, wind = n
   let cz = (-cos * f - sin * r) * vmax;
   const ch = Math.hypot(cx, cz);
   if (ch > vmax) { cx *= vmax / ch; cz *= vmax / ch; }
+  // Wind (F8, PosHold): a deflected stick flies relative to the AIR, so
+  // the drone's ground velocity is the commanded airspeed plus the wind;
+  // centred, the autopilot holds the ground position. In between (stick
+  // under FLIGHT.airStick) the two blend linearly, so there is no jump.
+  if (wind) {
+    const k = Math.min(1, Math.hypot(f, r) / FLIGHT.airStick);
+    if (k > 0 && (wind.x !== 0 || wind.z !== 0)) { cx += k * wind.x; cz += k * wind.z; }
+  }
   const c = clamp(input.climb ?? 0, -1, 1);
   const cy = c >= 0 ? c * FLIGHT.maxClimbRate : c * FLIGHT.maxSinkRate;
 

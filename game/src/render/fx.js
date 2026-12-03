@@ -117,9 +117,11 @@ export class GameFx {
   objective() {
     const s = this.session, p = s.player.flight.pos;
     if (s.mission.free) return null;
-    if (s.tasks && !s.deliveriesDone) {
-      const st = s.currentTask.stop, zone = s.mission.delivery.zone;
-      return { x: st.x, y: st.roof + 8, z: st.z, pad: { x: st.x, z: st.z, y: st.roof, r: zone.radius } };
+    // a pickup or drop-off pad (on a gate course, between them come the gates)
+    const task = s.currentTask;
+    if (task) {
+      const st = task.stop;
+      return { x: st.x, y: st.roof + 8, z: st.z, pad: { x: st.x, z: st.z, y: st.roof, r: s.zoneRadius(st) } };
     }
     const g = s.world.gates[s.playerRacer.nextGate];
     if (g) return { x: g.center.x, y: g.center.y, z: g.center.z, pad: null, gate: g };

@@ -37,7 +37,10 @@ export function validateSetup({ payload, ambient }) {
 // The leg is deterministic, so it is computed once per set of inputs
 // (a 15-minute leg is 54,000 steps): callers only read the result.
 const prewarmCache = new Map();
-export function prewarmState({ seconds, strategy = "Optimized", speed = 0.8 }, { payload, ambient, design = null }) {
+export function prewarmState({ seconds, strategy = "Optimized", speed = 0.8, payload: legPayload = null }, { payload, ambient, design = null }) {
+  // the earlier leg may have carried a different load (a relay drone that
+  // dropped its last parcel before you took over): spec.payload
+  if (legPayload !== null) payload = legPayload;
   const key = JSON.stringify([seconds, strategy, speed, payload, ambient, design && !isBaseline(design) ? design : null]);
   const hit = prewarmCache.get(key);
   if (hit) return hit;
@@ -83,7 +86,9 @@ export class Session {
 
     const quizGates = (mission.route.gates ?? []).filter((g) => g.quiz !== undefined).length;
     if (quizGates !== mission.quiz.length && !mission.free) throw new Error(`${mission.id}: route has ${quizGates} quiz gates but ${mission.quiz.length} questions`);
-    const questions = buildQuestions(makeParams({ system: { ambient_temp: ambient, initial_temp: ambient, payload_mass: payload } }));
+    // the quiz gates are flown with the parcel aboard: ask about that drone
+    const quizMass = mission.delivery && quizGates ? mission.delivery.pod + Math.max(...mission.delivery.orders.map((o) => o.mass)) : payload;
+    const questions = buildQuestions(makeParams({ system: { ambient_temp: ambient, initial_temp: ambient, payload_mass: quizMass } }));
     this.questions = mission.quiz.map((id) => ({ id, ...questions[id] }));
 
     const start = mission.route.start;
@@ -118,7 +123,7 @@ export class Session {
       if (mission.prewarm) applyPrewarm(drone, { ...mission.prewarm, strategy: r.strategy }, { payload, ambient });
       this.racers.push({
         drone,
-        ai: new AIPilot({ aggression: r.aggression, climbStyle: r.climbStyle, heatCaution: r.heatCaution, cornerSpeed: r.cornerSpeed }),
+        ai: new AIPilot({ aggression: r.aggression, climbStyle: r.climbStyle, heatCaution: r.heatCaution, cornerSpeed: r.cornerSpeed, approach: r.approach }),
         nextGate: 0, finishTime: null, color: r.color, isPlayer: false, blurb: r.blurb,
       });
     });
@@ -127,7 +132,14 @@ export class Session {
     this.warned = new Set();
     this.labLog = [];             // Test Lab changes: { t, kind, from, to }
 
-    // Delivery jobs: pickup / drop-off tasks in order, then the hub.
+    // Delivery jobs, the one mechanic every level shares: pickup and
+    // drop-off tasks at rooftop (or landmark, or ground) pads, each done by
+    // holding still in the pad's winch zone for `hold` seconds, landed or
+    // hovering low. Dinner Rush strings its orders together and ends back
+    // at the hub; a gate course carries one order: its pickup comes before
+    // the gates, its drop-off after them, at the finish, and the drop-off
+    // ends the flight. Every drone in the session (rivals too) flies the
+    // same tasks, and each pickup or drop-off changes its mass.
     if (mission.delivery) {
       const D = mission.delivery;
       if (Math.abs(payload - D.pod) > 1e-9) throw new RangeError("A delivery mission starts with only the pod aboard.");
@@ -139,46 +151,81 @@ export class Session {
         this.tasks.push({ kind: "pickup", order: o, stop: stopById[o.from] });
         this.tasks.push({ kind: "dropoff", order: o, stop: stopById[o.to] });
       }
-      this.taskIndex = 0;
-      this.hold = 0;
+      // the stops must be listed in the order they are flown (world.js
+      // places each gate on its leg from that order)
+      if (this.world.gates.length && !this.tasks.every((t, i) => t.stop === this.world.stops[i])) throw new Error(`${mission.id}: list the stops in the order the orders fly them`);
+      // gates due on the leg to each task (gate.leg: tasks done before it)
+      this.tasks.forEach((t, i) => { t.afterGates = this.world.gates.some((g) => g.leg === i); });
+      // the flight ends with the last drop-off when that is at the finish
+      const last = this.tasks.at(-1).stop;
+      this.endsAtDrop = last.at === "finish";
+      this.racers.forEach((r, i) => { r.taskIndex = 0; r.hold = 0; r.slot = D.slots?.[i] ?? { x: 0, z: 0 }; });
       this.orderLog = D.orders.map((o) => ({ id: o.id, item: o.item, mass: o.mass, pickupT: null, dropT: null, onTime: false }));
     }
   }
 
-  get currentTask() { return this.tasks?.[this.taskIndex] ?? null; }
+  // The player's delivery progress (the HUD and scene read these)
+  get taskIndex() { return this.playerRacer.taskIndex ?? 0; }
+  get hold() { return this.playerRacer.hold ?? 0; }
+  // The task the player is flying to now: null while a gate (or the
+  // landing) is the objective.
+  get currentTask() { const o = this.objective(); return o?.kind === "stop" ? o.task : null; }
+  // Every pickup and drop-off done (no delivery job: true)
   get deliveriesDone() { return !this.tasks || this.taskIndex >= this.tasks.length; }
-
-  // Is the player inside a stop's winch zone (low over the roof pad and
-  // nearly still, flying or landed)?
-  inZone(stop) {
-    const z = this.mission.delivery.zone;
-    const f = this.player.flight;
-    const above = f.pos.y - stop.roof;
-    const speed = Math.hypot(f.vel.x, f.vel.y, f.vel.z);
-    return Math.hypot(f.pos.x - stop.x, f.pos.z - stop.z) <= z.radius && above >= -0.01 && above <= z.maxHeight && speed <= z.maxSpeed;
+  // The order the player carries now (picked up, not yet dropped), or null
+  get carrying() {
+    if (!this.orderLog) return null;
+    const o = this.orderLog.find((x) => x.pickupT !== null && x.dropT === null);
+    return o ? this.mission.delivery.orders.find((x) => x.id === o.id) : null;
   }
 
-  stepDelivery() {
-    const task = this.currentTask;
-    const p = this.player;
-    if (!task || p.finished || p.status === STATUS.PARKED) return;
-    if (this.inZone(task.stop)) this.hold += DT; else this.hold = Math.max(0, this.hold - 2 * DT);
-    if (this.hold < this.mission.delivery.hold) return;
-    this.hold = 0;
-    const log = this.orderLog.find((o) => o.id === task.order.id);
+  // What a racer flies to next: a pickup or drop-off pad ({kind: "stop"}),
+  // a gate, or the landing pad ({kind: "finish"}). A gate course's pickup
+  // comes first; its drop-off waits until every gate is flown.
+  objective(racer = this.playerRacer) {
+    const gates = this.world.gates, ti = racer.taskIndex ?? 0;
+    const task = this.tasks?.[ti], g = gates[racer.nextGate];
+    // a gate on the leg to this task (or any gate, when the tasks are done) comes first
+    if (g && (!this.tasks || g.leg <= ti)) return { kind: "gate", gate: g };
+    if (task) return { kind: "stop", task, stop: task.stop };
+    return { kind: "finish" };
+  }
+
+  // Winch zone radius of a stop (a race pickup is wider: five drones share it)
+  zoneRadius(stop) { return stop.radius ?? this.mission.delivery.zone.radius; }
+
+  // Is a drone inside a stop's winch zone (low over the pad and nearly
+  // still, flying or landed)?
+  inZone(stop, drone = this.player) {
+    const z = this.mission.delivery.zone;
+    const f = drone.flight;
+    const above = f.pos.y - stop.roof;
+    const speed = Math.hypot(f.vel.x, f.vel.y, f.vel.z);
+    return Math.hypot(f.pos.x - stop.x, f.pos.z - stop.z) <= this.zoneRadius(stop) && above >= -0.01 && above <= z.maxHeight && speed <= z.maxSpeed;
+  }
+
+  stepDelivery(racer = this.playerRacer) {
+    const o = this.objective(racer);
+    const d = racer.drone;
+    if (o.kind !== "stop" || d.finished || d.falling || d.status === STATUS.PARKED) return;
+    const task = o.task;
     const D = this.mission.delivery;
-    const before = hoverPoint(p.P);
-    if (task.kind === "pickup") {
-      p.setPayload(D.pod + task.order.mass);
-      log.pickupT = this.time;
-    } else {
-      p.setPayload(D.pod);
-      log.dropT = this.time;
-      log.onTime = log.dropT - log.pickupT <= task.order.promise;
+    if (this.inZone(task.stop, d)) racer.hold += DT; else racer.hold = Math.max(0, racer.hold - 2 * DT);
+    if (racer.hold < D.hold) return;
+    racer.hold = 0;
+    const before = racer.isPlayer ? hoverPoint(d.P) : null;
+    d.setPayload(task.kind === "pickup" ? D.pod + task.order.mass : D.pod);
+    racer.taskIndex += 1;
+    const done = this.endsAtDrop && racer.taskIndex >= this.tasks.length;
+    if (racer.isPlayer) {
+      const log = this.orderLog.find((x) => x.id === task.order.id);
+      if (task.kind === "pickup") log.pickupT = this.time;
+      else { log.dropT = this.time; log.onTime = task.order.promise == null || log.dropT - log.pickupT <= task.order.promise; }
+      const after = hoverPoint(d.P);
+      this.emit(task.kind, { order: task.order, stop: task.stop, log: { ...log }, before, after, next: this.currentTask, last: done });
     }
-    const after = hoverPoint(p.P);
-    this.taskIndex += 1;
-    this.emit(task.kind, { order: task.order, stop: task.stop, log: { ...log }, before, after, next: this.currentTask });
+    // the drop-off at the finish delivers: the flight ends here
+    if (done) this.deliver(racer);
   }
 
   // Test Lab: change a condition in flight. Returns the hover snapshot
@@ -205,13 +252,13 @@ export class Session {
   guidance() {
     const racer = this.playerRacer;
     const pos = this.player.flight.pos;
-    if (this.tasks && !this.deliveriesDone) {
+    if (this.currentTask) {
       const st = this.currentTask.stop;
       // Hold 30 m (target + 6 in landing mode) above the 24 m rooftops
       // until right over the pad, where the stop's clearance keeps the
       // descent free of other buildings.
       const near = Math.hypot(st.x - pos.x, st.z - pos.z) < 10;
-      return { target: { x: st.x, y: near ? st.roof : 24, z: st.z }, landing: true };
+      return { target: { x: st.x, y: near ? st.roof : Math.max(24, st.roof), z: st.z }, landing: true };
     }
     if (racer.nextGate < this.world.gates.length) {
       const g = this.world.gates[racer.nextGate];
@@ -239,11 +286,13 @@ export class Session {
   standings() {
     const toGo = (r) => {
       const p = r.drone.flight.pos;
-      const g = this.world.gates[r.nextGate];
-      const t = g ? g.center : { x: this.world.finish.x, y: this.world.finish.roof, z: this.world.finish.z };
+      const o = this.objective(r);
+      const t = o.kind === "stop" ? o.stop : o.kind === "gate" ? o.gate.center : this.world.finish;
       return Math.hypot(t.x - p.x, t.z - p.z);
     };
-    const key = (r) => (r.finishTime !== null ? [0, r.finishTime] : r.drone.finished ? [2, 0] : [1, -r.nextGate * 1e6 + toGo(r)]);
+    // progress: tasks done and gates passed (a pickup counts before the gates)
+    const prog = (r) => r.nextGate + (r.taskIndex ?? 0) * 1000;
+    const key = (r) => (r.finishTime !== null ? [0, r.finishTime] : r.drone.finished ? [2, 0] : [1, -prog(r) * 1e6 + toGo(r)]);
     return [...this.racers].sort((a, b) => { const ka = key(a), kb = key(b); return ka[0] - kb[0] || ka[1] - kb[1]; });
   }
   get nextGate() { return this.world.gates[this.playerRacer.nextGate] ?? null; }
@@ -263,7 +312,7 @@ export class Session {
       if (d.falling) { this.stepFall(racer); continue; }
       if (d.finished) continue;
       // boost only counts in missions that allow it (races)
-      const input = racer.ai ? racer.ai.input(d, this.targetFor(racer), racer.nextGate >= this.world.gates.length)
+      const input = racer.ai ? this.aiInput(racer)
         : this.mission.boost ? playerInput : { ...playerInput, boost: false };
       if (racer.isPlayer && input.boost && d.flight.airborne) this.stats.boostTime = (this.stats.boostTime ?? 0) + DT;
       const prev = { ...d.flight.pos };
@@ -271,6 +320,7 @@ export class Session {
       d.step(input, DT, this.world);
       if (racer.isPlayer && d.bumps > bumpsBefore && !this.mission.free) this.emit("bump", { count: d.bumps });
       this.checkGates(racer, prev);
+      if (this.tasks) this.stepDelivery(racer);
       this.checkFinish(racer);
       if (d.status === STATUS.OVERHEATED || d.status === STATUS.BATTERY) {
         if (!racer.reportedFail) {
@@ -279,7 +329,6 @@ export class Session {
         }
       }
     }
-    if (this.tasks) this.stepDelivery();
     // the fan-failure clock starts at the first lift-off
     if (this.mission.fanFailAfter !== undefined && this.fanFailAt === null && this.player.flight.airborne) this.fanFailAt = this.player.t + this.mission.fanFailAfter;
     // announce a fan failure once, the first time it matters in flight
@@ -301,8 +350,20 @@ export class Session {
     }
   }
 
+  // A rival's stick input: to its objective, landing on pads
+  aiInput(racer) {
+    const o = this.objective(racer);
+    return racer.ai.input(racer.drone, this.targetFor(racer), o.kind !== "gate");
+  }
+
   targetFor(racer) {
-    const g = this.world.gates[racer.nextGate];
+    const o = this.objective(racer);
+    if (o.kind === "stop") {
+      // each racer has its own spot on a shared pad (mission.delivery.slots)
+      const sl = racer.slot ?? { x: 0, z: 0 };
+      return { x: o.stop.x + sl.x, y: o.stop.roof, z: o.stop.z + sl.z };
+    }
+    const g = o.kind === "gate" ? o.gate : null;
     if (g) {
       // Signed distance past the gate plane. An AI that flew past
       // without threading the ring circles back to a run-up point
@@ -315,7 +376,8 @@ export class Session {
       // Otherwise aim a little past the centre ring to fly through it.
       // `next` (the gate after, or the finish) lets a pilot brake for a corner.
       const ng = this.world.gates[racer.nextGate + 1];
-      const next = ng ? { x: ng.center.x, z: ng.center.z } : { x: this.world.finish.x, z: this.world.finish.z };
+      const after = this.tasks?.[racer.taskIndex ?? 0]?.stop ?? this.world.finish;
+      const next = ng ? { x: ng.center.x, z: ng.center.z } : { x: after.x, z: after.z };
       return { x: g.center.x + g.normal.x * 6, y: g.center.y, z: g.center.z + g.normal.z * 6, next };
     }
     const f = this.world.finish;
@@ -325,6 +387,8 @@ export class Session {
   checkGates(racer, prev) {
     const gate = this.world.gates[racer.nextGate];
     if (!gate) return;
+    // the gates count once the parcel is aboard
+    if (this.tasks && this.objective(racer).kind === "stop") return;
     const ring = ringCrossed(gate, prev, racer.drone.flight.pos);
     if (!ring) {
       // Passed the gate's plane outside every ring: tell the player.
@@ -362,13 +426,17 @@ export class Session {
   checkFinish(racer) {
     const d = racer.drone;
     if (racer.nextGate < this.world.gates.length || d.finished) return;
-    if (racer.isPlayer && !this.deliveriesDone) return;
-    if (d.status === STATUS.LANDED && onPad(this.world, d.flight.pos)) {
-      d.markDelivered();
-      racer.finishTime = d.t;
-      racer.place = this.racers.filter((r) => r.finishTime !== null).length;
-      this.emit(racer.isPlayer ? "player-delivered" : "rival-delivered", { name: d.name, place: racer.place, time: d.t });
-    }
+    if (this.tasks && ((racer.taskIndex ?? 0) < this.tasks.length || this.endsAtDrop)) return;
+    if (d.status === STATUS.LANDED && onPad(this.world, d.flight.pos)) this.deliver(racer);
+  }
+
+  deliver(racer) {
+    const d = racer.drone;
+    if (d.finished) return;
+    d.markDelivered();
+    racer.finishTime = d.t;
+    racer.place = this.racers.filter((r) => r.finishTime !== null).length;
+    this.emit(racer.isPlayer ? "player-delivered" : "rival-delivered", { name: d.name, place: racer.place, time: d.t });
   }
 
   checkWarnings() {
@@ -404,8 +472,9 @@ export class Session {
         if (racer.drone.falling) { racer.drone.stepFall(DT, this.world); continue; }
         if (racer.drone.finished) continue;
         const prev = { ...racer.drone.flight.pos };
-        racer.drone.step(racer.ai.input(racer.drone, this.targetFor(racer), racer.nextGate >= this.world.gates.length), DT, this.world);
+        racer.drone.step(this.aiInput(racer), DT, this.world);
         this.checkGates(racer, prev);
+        if (this.tasks) this.stepDelivery(racer);
         this.checkFinish(racer);
       }
     }
@@ -446,9 +515,11 @@ export class Session {
     const place = delivered ? ranked.indexOf(racer) + 1 : null;
 
     const ordersDone = orders.filter((o) => o.dropT !== null);
-    const parts = this.tasks ? {
+    // a courier shift (several orders, Dinner Rush) scores by the order
+    const parts = this.tasks && this.mission.delivery.orders.length > 1 ? {
       delivery: ordersDone.length * 300 + (delivered ? 100 : 0),
       onTime: ordersDone.filter((o) => o.onTime).length * 150,
+      ...(this.questions.length ? { quiz: quizCorrect * 150 } : {}),
       thermal: delivered ? Math.round(Math.max(0, Math.min(40, minMargin)) * 10) : 0,
       cooling: delivered ? Math.round(Math.max(0, coolingSaved) * 200) : 0,
       bumps: -25 * p.bumps,

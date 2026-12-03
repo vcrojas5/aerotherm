@@ -4,7 +4,7 @@
 // shop, briefings, pause and results.
 // ============================================================
 
-import { MISSIONS, TEST_RANGE } from "../sim/missions.js";
+import { MISSIONS, TEST_RANGE, loadedPayload } from "../sim/missions.js";
 import { MAPS } from "../sim/maps.js";
 import { makeParams, aircraftMass } from "../physics/params.js";
 import { hoverThrottle } from "../physics/flight.js";
@@ -254,7 +254,7 @@ export class Screens {
           <p class="rm-goal">${sel.goal}</p>
           <div class="rm-chips">
             <span class="chipx ${m.ambient >= 35 ? "hot" : ""}">${icon("flame", "ico")} ${m.ambient} °C</span>
-            <span class="chipx">${icon("box", "ico")} ${m.payload.toFixed(1)} kg</span>
+            <span class="chipx">${icon("box", "ico")} ${loadedPayload(m).toFixed(1)} kg</span>
             ${m.endurance ? `<span class="chipx">Battery is the limit</span>` : ""}
             ${m.rivals.length ? `<span class="chipx">${icon("flame", "ico")} vs ${m.rivals.length} drone${m.rivals.length > 1 ? "s" : ""}</span>` : ""}
             ${m.quiz.length ? `<span class="chipx">${m.quiz.length} quiz gates</span>` : ""}
@@ -444,7 +444,7 @@ export class Screens {
 
     const earned = r.stars.filter((s) => s.earned).length;
     const verdict = r.delivered
-      ? `${m.delivery ? `All ${r.orders.length} orders delivered, back at the hub in` : "Delivered in"} ${fmtClock(r.time)}${m.rivals.length ? `, ${["first", "second", "third", "fourth"][r.place - 1]} place` : ""}.`
+      ? `${m.delivery?.orders.length > 1 ? `All ${r.orders.length} orders delivered, back at the hub in` : "Delivered in"} ${fmtClock(r.time)}${m.rivals.length ? `, ${["first", "second", "third", "fourth"][r.place - 1]} place` : ""}.`
       : r.failure ? whatHappened(session) : m.free ? `Test flight ended by the pilot after ${fmtClock(r.time)}.` : "Time ran out before the delivery.";
     const partsLabels = { delivery: "Delivery", onTime: "On-time orders", speed: "Speed bonus", thermal: "Thermal margin", cooling: "Cooling energy saved", quiz: "Quiz gates", bumps: "Wall bumps" };
     const scoreRows = Object.entries(r.parts).filter(([k, v]) => v !== 0 || ["delivery", "quiz"].includes(k)).map(([k, v]) => `<tr><td>${partsLabels[k]}</td><td>${v > 0 ? "+" : ""}${v}</td></tr>`).join("");
@@ -458,7 +458,8 @@ export class Screens {
       <p class="muted">Same formula as the website's Flight Test page. Any broken limit, or a flight that didn't finish, scores zero.${r.relay ? ` It grades the drone's whole flight: the earlier ${Math.round(r.relay.seconds / 60)}-minute leg is included in the battery and fan energy.` : ""}</p>`;
     const race = m.rivals.length ? `<h3>Race</h3><table class="board">${r.racers.map((x, i) => `<tr class="${x.isPlayer ? "me" : ""}"><td>${x.time !== null ? i + 1 : "–"}</td><td>${x.name}</td><td>${STRATEGY_INFO[x.strategy]?.short ?? x.strategy}</td>
       <td class="n">${x.time !== null ? fmtClock(x.time) : x.failure ? cutoutTitle(x.failure) : x.status}</td><td class="n">motor ${x.peakMotor.toFixed(1)} °C</td></tr>`).join("")}</table>` : "";
-    const orders = r.orders.length ? `<h3>Orders</h3><table class="board"><tr><th>Order</th><th class="n">Pickup → drop</th><th class="n">On time</th></tr>${r.orders.map((o) => `<tr><td>${o.item} <span class="muted">+${o.mass} kg</span></td><td class="n">${o.dropT !== null ? `${(o.dropT - o.pickupT).toFixed(0)} s` : o.pickupT !== null ? "aboard" : "–"}</td><td class="n">${o.dropT !== null ? (o.onTime ? "yes" : "late") : "–"}</td></tr>`).join("")}</table>` : "";
+    // (Dinner Rush's order board; a gate level's one parcel needs no table)
+    const orders = r.orders.length > 1 ? `<h3>Orders</h3><table class="board"><tr><th>Order</th><th class="n">Pickup → drop</th><th class="n">On time</th></tr>${r.orders.map((o) => `<tr><td>${o.item} <span class="muted">+${o.mass} kg</span></td><td class="n">${o.dropT !== null ? `${(o.dropT - o.pickupT).toFixed(0)} s` : o.pickupT !== null ? "aboard" : "–"}</td><td class="n">${o.dropT !== null ? (o.onTime ? "yes" : "late") : "–"}</td></tr>`).join("")}</table>` : "";
     const quiz = r.answers.length ? `<h3>Quiz gates: ${r.quizCorrect} of ${r.quizTotal}</h3>${r.answers.map((a) => {
       const q = session.questions.find((x) => x.id === a.question);
       return `<div class="qa"><div class="q">${q.prompt}</div><div class="r ${a.correct ? "good" : "bad"}">${a.correct ? "Correct" : `You chose ${"ABC"[a.chosen]}: ${q.options[a.chosen]}`}. Answer: ${"ABC"[q.answer]}, ${q.options[q.answer]}.</div><div class="e">${q.explain}</div></div>`;

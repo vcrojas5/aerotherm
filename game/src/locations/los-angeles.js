@@ -111,6 +111,55 @@ export const PALACE = { x: -120, z: -360 };                                   //
 export const RECORDS = { x: 120, z: -362, r: 10, h: 44, spire: 22 };          // the round tower like a stack of records
 export const OBSERVATORY = { x: 190, z: -540, terrace: 28 };
 
+// "Out-N-Back Burger": a classic red-and-white Southern California
+// drive-thru (an homage, not anyone's real name or logo) on the block
+// west of USC, across the avenue from the engineering building: the
+// stand with its red roof stripe and walk-up window, a pad on its flat
+// roof (kind "burger-pad"), the drive-thru lane wrapping round it with a
+// queue of cars, crossed palms in an X on the corner, and the giant sign
+// on its pole: the name box over a tilted yellow arrow, edged in chasing
+// bulbs (26 m: larger than life, lit at night). The legs to and from it
+// meet it from the north-west and leave east; the sign and the palms
+// stand on the south corners, out of their way.
+export const BURGER = {
+  x0: 40, x1: 60, z0: 276, z1: 290, h: 7, clear: 16,              // the stand (clear: no city lots round it)
+  pad: { x: 50, z: 283, w: 12, t: 0.4 },
+  sign: { x: 31, z: 303, pole: 26, y0: 20, w: 14, t: 0.8, arrow: { y0: 13.4, y1: 19.8, z0: 290.5, z1: 311.5 } },
+  palms: [{ x: 66, z: 306, lean: 1 }, { x: 72, z: 306, lean: -1 }],   // planted 6 m apart, leaning across each other in an X
+  palmH: 15, palmLean: 0.36,
+  lane: [[78, 296], [35, 296], [35, 270], [66, 270], [78, 270]],       // the drive-thru: in from the avenue, round the stand, out
+};
+
+// USC: a compact, larger-than-life corner of the University of Southern
+// California, south of the east-west freeway and east of the north-south
+// one (the real campus sits between the 10 and the 110), off every
+// delivery leg. Trousdale Parkway, the palm-lined walk, runs north-south
+// through it (x = 160, where the avenue would be) from the "USC" gate on
+// the street at z = 64. West of it: Doheny Memorial Library (red brick,
+// arched windows, the octagonal lantern) and the engineering building
+// ("USC Viterbi", Aerospace & Mechanical Engineering) whose roof carries
+// a pad (kind "usc-pad") for Prof. Penkova's AME 310 delivery. East of
+// it: Von KleinSmid Center with its armillary globe, Bovard Auditorium
+// and its tower, and a giant Trojan helmet on the lawn. Tommy Trojan
+// stands in the middle of the walk on his plinth, 11 m tall (the real
+// bronze is about 2.5 m). Cardinal #990000 and gold #FFCC00.
+export const USC = {
+  x0: 88, x1: 248, z0: 71, z1: 313,                     // the campus (no lots, no streets inside)
+  mall: { x: 160, w: 16 },                                // Trousdale Parkway
+  gate: { z: 79, half: 12, pillar: 2.6, y0: 11.5, h: 16.2, d: 1.6 },
+  tommy: { x: 160, z: 186, plinth: 6, pw: 4.6, top: 17.4, plaza: 13 },
+  doheny: { x0: 98, x1: 146, z0: 98, z1: 150, wall: 18, h: 22, lantern: { x: 122, z: 124, r: 5.5, h: 33 } },
+  vkc: { x0: 178, x1: 226, z0: 92, z1: 136, h: 16, tower: { x0: 180, x1: 190, z0: 94, z1: 104, h: 33 }, globe: 3 },
+  bovard: { x0: 176, x1: 226, z0: 160, z1: 206, wall: 17, h: 21, tower: { x0: 176, x1: 186, z0: 160, z1: 170, h: 40, cap: 47 } },
+  viterbi: { x0: 98, x1: 146, z0: 226, z1: 278, h: 20 },
+  pad: { x: 122, z: 252, w: 16, t: 0.4 },                  // the rooftop pad on the engineering building
+  sign: { x: 122, z: 238, w: 14, h: 3.2 },                 // "AME 310 · Prof. Penkova" on the roof, north of the pad
+  helmet: { x: 206, z: 258, plinth: 1.6 },
+  // more red-brick halls round the helmet's lawn (the library and a hall of classrooms)
+  halls: [{ x0: 222, x1: 246, z0: 208, z1: 240, wall: 15, h: 18 }, { x0: 178, x1: 246, z0: 288, z1: 308, wall: 13, h: 16 }],
+  lawnPalms: [[188, 236], [226, 254], [188, 280], [226, 280]],
+};
+
 // Hills: square pyramids (sim/world.js), solid along their faces. A row
 // of low foothills (14 m, 19 degree slopes) carries the sign and the
 // villa; the mountains behind rise to 112 m (under the 120 m ceiling).
@@ -348,6 +397,12 @@ export function palmSpots() {
     if (z < PIER.z - 20) { const x2 = COAST.beachEast - 13 + (rnd() - 0.5) * 1.5, z2 = z + 7; if (clear(x2, z2)) out.push({ x: x2, z: z2, h: 18 + rnd() * 4 }); }
   }
   for (let z = 10; z < 380; z += 26 + rnd() * 14) { const x = COAST.beachEast - 22 - rnd() * 8; if (clear(x, z)) out.push({ x, z, h: 18 + rnd() * 4 }); }
+  for (const [x, z] of USC.lawnPalms) out.push({ x, z, h: 16 });
+  // USC: two rows of palms down Trousdale Parkway (clear of the gate and Tommy's plaza)
+  for (let z = USC.z0 + 23; z < USC.z1 - 6; z += 16) for (const side of [-1, 1]) {
+    if (Math.abs(z - USC.tommy.z) < USC.tommy.plaza + 3) continue;
+    out.push({ x: USC.mall.x + side * 9.5, z, h: 15 + ((z * 7 + side * 3) % 5) * 0.5 });
+  }
   // two rows down Hollywood Boulevard's sidewalks, west of the stand
   for (let x = BLVD.x0 + 10; x < BLVD.x1; x += 34) for (const side of [-1, 1]) {
     const z = BLVD.z + side * 5.6;
@@ -434,7 +489,7 @@ function otherSolids() {
   out.push(box("la-freeway", (F.ewX0 + F.ewX1) / 2, F.ewZ, F.ewX1 - F.ewX0, F.w, F.ewY + F.thick + 1.0, F.ewY, F.clear));
   out.push(box("la-freeway", F.nsX, (F.nsZ0 + F.nsZ1) / 2, F.w, F.nsZ1 - F.nsZ0, F.nsY + F.thick + 1.0, F.nsY, F.clear));
   for (const r of freewayRamps()) out.push(box("la-freeway", r.x, r.z, r.w, r.d, r.h, r.y0, F.clear));
-  for (const c of freewayColumns()) out.push(box("la-freeway", c.x, c.z, c.w, c.d, c.h));
+  for (const c of [...freewayColumns(), ...rampColumns()]) out.push(box("la-freeway", c.x, c.z, c.w, c.d, c.h));
   for (const l of freewayLamps()) out.push(box("la-freeway", l.x, l.z, 0.3, 0.3, l.y + 0.3, l.y0));
   for (const f of flyoverPieces()) out.push(box("la-freeway", f.x, f.z, f.w, f.d, f.top + 1.0, f.low - F.thick, 3));
   for (const c of flyoverColumns()) out.push(box("la-freeway", c.x, c.z, 2.2, 2.2, c.h));
@@ -483,17 +538,34 @@ export function clapperStick() {
   return out;
 }
 
-// Freeway ramps: each deck runs down to the street at its open end in
-// four steps (drawn as a slope). { x, z, w, d, y0, h } boxes.
+// Freeway ramps: each deck runs on down to the street at its open end as
+// one straight, even slope (drawn as a sloped deck on piers). Its solids
+// are thin slices along the slope, each the bounding box of its piece of
+// deck and parapet: 20 of them, so each step is under the 1 m that
+// world.js lifts a drone over (the slope is solid all the way, never
+// stairs). { x, z, w, d, y0, h } boxes.
+export const RAMP_SLICES = 20;
+export const rampTop = (deckTop, s) => deckTop * Math.max(0, 1 - s / FREEWAY.rampLen);   // deck surface s metres out from the deck's end
 export function freewayRamps() {
-  const F = FREEWAY, out = [], n = 4, L = F.rampLen / n;
+  const F = FREEWAY, out = [], n = RAMP_SLICES, L = F.rampLen / n;
   for (let i = 0; i < n; i++) {
-    // east-west deck: down toward the coast (west)
-    const topEW = (F.ewY + F.thick) * (1 - (i + 1) / (n + 1));
-    out.push({ x: F.ewX0 - (i + 0.5) * L, z: F.ewZ, w: L, d: F.w, h: topEW + 1.0, y0: Math.max(0, topEW - F.thick) });
-    // north-south deck: down toward Hollywood (north)
-    const topNS = (F.nsY + F.thick) * (1 - (i + 1) / (n + 1));
-    out.push({ x: F.nsX, z: F.nsZ0 - (i + 0.5) * L, w: F.w, d: L, h: topNS + 1.0, y0: Math.max(0, topNS - F.thick) });
+    for (const [ew, T] of [[true, F.ewY + F.thick], [false, F.nsY + F.thick]]) {
+      const hi = rampTop(T, i * L), lo = rampTop(T, (i + 1) * L);
+      const y0 = Math.max(0, lo - F.thick - 0.2), h = hi + 1.0;     // under the slab's low edge, to the parapet's top
+      // east-west deck: down toward the coast (west); north-south: down toward Hollywood (north)
+      if (ew) out.push({ x: F.ewX0 - (i + 0.5) * L, z: F.ewZ, w: L, d: F.w, h, y0 });
+      else out.push({ x: F.nsX, z: F.nsZ0 - (i + 0.5) * L, w: F.w, d: L, h, y0 });
+    }
+  }
+  return out;
+}
+// piers under the ramps, where the slab is more than 2.5 m up
+export function rampColumns() {
+  const F = FREEWAY, out = [];
+  for (const s of [20, 42, 64]) {
+    const hEW = rampTop(F.ewY + F.thick, s) - F.thick, hNS = rampTop(F.nsY + F.thick, s) - F.thick;
+    if (hEW > 2.5) out.push({ x: F.ewX0 - s, z: F.ewZ, w: 2.2, d: 2.2, h: hEW, ew: true });
+    if (hNS > 2.5) out.push({ x: F.nsX, z: F.nsZ0 - s, w: 2.2, d: 2.2, h: hNS, ew: false });
   }
   return out;
 }
@@ -531,6 +603,77 @@ export function freewayColumns() {
   return out;
 }
 
+// Out-N-Back Burger's solids
+export function burgerSolids() {
+  const B = BURGER, S = B.sign, A = S.arrow, out = [];
+  out.push(box("burger-stand", (B.x0 + B.x1) / 2, (B.z0 + B.z1) / 2, B.x1 - B.x0, B.z1 - B.z0, B.h, 0, B.clear));
+  out.push(box("burger-pad", B.pad.x, B.pad.z, B.pad.w, B.pad.w, B.h + B.pad.t, B.h));
+  out.push(box("burger-sign", S.x, S.z, 1.2, 1.2, S.pole + 1));
+  out.push(box("burger-sign", S.x, S.z, S.t, S.w, S.pole, S.y0));
+  out.push(box("burger-sign", S.x, (A.z0 + A.z1) / 2, S.t, A.z1 - A.z0, A.y1, A.y0));
+  // the crossed palms: each leaning trunk as three boxes, then the crown
+  for (const p of B.palms) {
+    for (let k = 0; k < 3; k++) {
+      const y0 = (k * B.palmH) / 3, y1 = ((k + 1) * B.palmH) / 3, x0 = p.x + p.lean * Math.tan(B.palmLean) * y0, x1 = p.x + p.lean * Math.tan(B.palmLean) * y1;
+      out.push(box("burger-palm", (x0 + x1) / 2, p.z, Math.abs(x1 - x0) + 0.8, 0.8, y1, y0));
+    }
+    const tx = p.x + p.lean * Math.tan(B.palmLean) * B.palmH;
+    out.push(box("burger-palm", tx, p.z, 2 * PALM_CROWN.r, 2 * PALM_CROWN.r, B.palmH + PALM_CROWN.up, B.palmH - PALM_CROWN.drop));
+  }
+  return out;
+}
+
+// USC's solids. The campus itself is a zero-height zone (no lots or
+// streets), its centre far off to the east so the HUD radar, which draws a
+// building by its centre, leaves it out (it reaches past the district's
+// east edge, where nothing is built anyway).
+export function uscSolids() {
+  const U = USC, out = [], ext = (k, x0, x1, z0, z1, h, y0 = 0) => out.push(box(k, (x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0, h, y0));
+  out.push(box("usc-campus", 1600, (U.z0 + U.z1) / 2, 2 * (1600 - U.x0), U.z1 - U.z0, 0));
+  // the gate: two brick pillars and the cardinal beam over the walk
+  const G = U.gate, mx = U.mall.x;
+  for (const sd of [-1, 1]) ext("usc-gate", mx + sd * G.half - G.pillar / 2, mx + sd * G.half + G.pillar / 2, G.z - G.pillar / 2, G.z + G.pillar / 2, G.h + 0.8);
+  ext("usc-gate", mx - G.half, mx + G.half, G.z - G.d / 2, G.z + G.d / 2, G.h, G.y0);
+  // Doheny Library: the hall under its hip roof, the octagonal lantern
+  const D = U.doheny;
+  ext("usc-doheny", D.x0, D.x1, D.z0, D.z1, D.h);
+  ext("usc-doheny", D.lantern.x - D.lantern.r, D.lantern.x + D.lantern.r, D.lantern.z - D.lantern.r, D.lantern.z + D.lantern.r, D.lantern.h);
+  // Von KleinSmid Center, its tower and the globe on top
+  const V = U.vkc, VT = V.tower;
+  ext("usc-vkc", V.x0, V.x1, V.z0, V.z1, V.h);
+  ext("usc-vkc", VT.x0, VT.x1, VT.z0, VT.z1, VT.h);
+  const gx = (VT.x0 + VT.x1) / 2, gz = (VT.z0 + VT.z1) / 2;
+  ext("usc-vkc", gx - V.globe, gx + V.globe, gz - V.globe, gz + V.globe, VT.h + 2 * V.globe + 1.2, VT.h);
+  // Bovard Auditorium and its tower (the pyramid cap in two steps)
+  const B = U.bovard, BT = B.tower;
+  ext("usc-bovard", B.x0, B.x1, B.z0, B.z1, B.h);
+  ext("usc-bovard", BT.x0, BT.x1, BT.z0, BT.z1, BT.h + 1);
+  const bx = (BT.x0 + BT.x1) / 2, bz = (BT.z0 + BT.z1) / 2;
+  ext("usc-bovard", bx - 3.5, bx + 3.5, bz - 3.5, bz + 3.5, BT.h + 4);
+  ext("usc-bovard", bx - 1.6, bx + 1.6, bz - 1.6, bz + 1.6, BT.cap);
+  // the engineering building, the pad on its roof and the sign beside it
+  const E = U.viterbi, P = U.pad, S = U.sign;
+  ext("usc-viterbi", E.x0, E.x1, E.z0, E.z1, E.h);
+  ext("usc-pad", P.x - P.w / 2, P.x + P.w / 2, P.z - P.w / 2, P.z + P.w / 2, E.h + P.t, E.h);
+  ext("usc-sign", S.x - S.w / 2, S.x + S.w / 2, S.z - 0.25, S.z + 0.25, E.h + S.h, E.h);
+  // Tommy Trojan: the plinth, the figure, his raised sword (forward, to the
+  // north) and his shield (on his left, to the west)
+  const T = U.tommy;
+  ext("usc-tommy", T.x - T.pw / 2, T.x + T.pw / 2, T.z - T.pw / 2, T.z + T.pw / 2, T.plinth);
+  ext("usc-tommy", T.x - 1.6, T.x + 1.6, T.z - 1.4, T.z + 1.4, T.top, T.plinth);
+  ext("usc-tommy", T.x + 0.6, T.x + 2.6, T.z - 4.8, T.z - 1.4, 16.4, 11.6);
+  ext("usc-tommy", T.x - 2.6, T.x - 1.6, T.z - 2.2, T.z + 1.4, 13.6, 9.6);
+  for (const H of U.halls) ext("usc-hall", H.x0, H.x1, H.z0, H.z1, H.h);
+  // the giant Trojan helmet: plinth, shell (two steps), crest
+  const H = U.helmet;
+  ext("usc-helmet", H.x - 8, H.x + 8, H.z - 8, H.z + 8, H.plinth);
+  // (it faces -x, the walk: front to back runs along x)
+  ext("usc-helmet", H.x - 7.3, H.x + 7.3, H.z - 6.6, H.z + 6.6, 11.4, H.plinth);
+  ext("usc-helmet", H.x - 5.3, H.x + 5.3, H.z - 4.8, H.z + 4.8, 14.3, 11.4);
+  ext("usc-helmet", H.x - 9.9, H.x + 9.9, H.z - 1.0, H.z + 1.0, 19.4, 8.4);
+  return out;
+}
+
 // The ocean and the beach: one zero-height zone (nothing to hit, but no
 // city lot, road or street prop is built on it). Its centre is far out at
 // sea so the HUD radar, which draws a building by its centre, leaves it out.
@@ -543,7 +686,7 @@ const HILL_ZONES = [box("la-hillzone", -1400, HILLS_EDGE - 1000, 2800, 2000, 0),
 export const LA_LANDMARKS = [
   COAST_ZONE, ...HILL_ZONES,
   ...HILLS.map((h) => ({ kind: "la-hill", shape: "pyramid", x: h.x, z: h.z, w: h.w, d: h.w, h: h.h, clearance: 2 })),
-  ...pierSolids(), ...wheelSolids(), ...coasterSolids(), ...signSolids(), ...palmSolids(), ...towerSolids(), ...otherSolids(),
+  ...pierSolids(), ...wheelSolids(), ...coasterSolids(), ...signSolids(), ...palmSolids(), ...towerSolids(), ...otherSolids(), ...uscSolids(), ...burgerSolids(),
 ];
 
 // ---------------------------------------------------------------- the map
@@ -947,32 +1090,64 @@ function decorateLA({ THREE, root, world, night, updaters, quality }) {
       const side = new THREE.Vector3().crossVectors(tg, up).normalize();
       railPts[0].push(p.clone().addScaledVector(side, 0.55)); railPts[1].push(p.clone().addScaledVector(side, -0.55));
     }
-    for (const r of railPts) add("metal", new THREE.TubeGeometry(new THREE.CatmullRomCurve3(r, true), N, 0.09, 5, true), 0x3f8fd8);
-    add("metal", new THREE.TubeGeometry(curve, N, 0.22, 6, true), 0xf2f2f0);
+    // Bright and lit, like the Ferris wheel next to it: the rails are neon
+    // tubes whose colours chase round the loop, the spine is hot pink, the
+    // supports white, the ties gold, and glow bulbs line both rails.
+    const RAD = 5;
+    const railGeos = railPts.map((r) => paint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(r, true), N, 0.13, RAD, true), 0xffffff));
+    const railGeo = mergeGeos(THREE, railGeos);
+    const rails = new THREE.Mesh(railGeo, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }));
+    root.add(rails);
+    const railU = new Float32Array(railGeo.attributes.position.count);
+    { const per = (N + 1) * (RAD + 1); for (let v = 0; v < railU.length; v++) railU[v] = Math.floor((v % per) / (RAD + 1)) / N; }
+    const spineMat = new THREE.MeshStandardMaterial({ color: 0xff2e93, roughness: 0.35, metalness: 0.2, emissive: 0xff2e93, emissiveIntensity: night ? 0.55 : 0.15 });
+    const spine = new THREE.Mesh(new THREE.TubeGeometry(curve, N, 0.24, 8, true), spineMat); spine.castShadow = true; root.add(spine);
     // ties and supports (the supports stand where the solids say)
-    for (let i = 0; i < N; i += 4) { const a = railPts[0][i], b = railPts[1][i]; bar("metal", a, b, 0.1, 0x9aa4ad, 0); }
-    for (const [i, p] of coasterTrack().entries()) if (i % 2 === 0 && p.y - 0.7 > deck + 0.5) bar("metal", { x: p.x, y: deck, z: p.z }, { x: p.x, y: p.y - 0.25, z: p.z }, 0.3, 0xf2f2f0, 6);
-    // station
+    for (let i = 0; i < N; i += 4) { const a = railPts[0][i], b = railPts[1][i]; bar("metal", a, b, 0.12, 0xffc21a, 0); }
+    for (const [i, p] of coasterTrack().entries()) if (i % 2 === 0 && p.y - 0.7 > deck + 0.5) bar("std", { x: p.x, y: deck, z: p.z }, { x: p.x, y: p.y - 0.25, z: p.z }, 0.34, 0xf7f7f2, 6);
+    // station: a striped canopy in the park's colours
     boxX("std", COASTER.x0 + 15, COASTER.x0 + 27, deck, deck + 0.9, COASTER.z1 - 3.2, COASTER.z1 + 0.4, 0x5b5f66);
-    // the train: five cars running round (inside the track's solid)
-    const n = 5, car = new THREE.InstancedMesh(new THREE.BoxGeometry(1.2, 0.8, 1.6).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: 0xe23b3b, roughness: 0.4, metalness: 0.3 }), n);
+    for (let k = 0; k < 6; k++) boxX("std", COASTER.x0 + 15 + k * 2, COASTER.x0 + 17 + k * 2, deck + 3.4, deck + 3.7, COASTER.z1 - 3.4, COASTER.z1 + 0.6, k % 2 ? 0xffffff : 0xff2e93);
+    for (const x of [COASTER.x0 + 15.3, COASTER.x0 + 26.7]) boxX("std", x - 0.15, x + 0.15, deck + 0.9, deck + 3.4, COASTER.z1 + 0.2, COASTER.z1 + 0.5, 0xf7f7f2);
+    // the train: five cars in five colours, lit, running round (inside the track's solid)
+    const n = 5, carCols = [0xff3b3b, 0xffb21a, 0x2fd06a, 0x2fa8ff, 0xb455ff];
+    const carGeo = mergeGeos(THREE, [paint(new THREE.BoxGeometry(1.3, 0.75, 1.8).translate(0, 0.5, 0), 0xffffff), paint(new THREE.BoxGeometry(1.36, 0.16, 1.86).translate(0, 0.95, 0), 0xb0b0b0)]);
+    // unlit paint (like the wheel's neon): the cars stay this bright at night
+    const car = new THREE.InstancedMesh(carGeo, new THREE.MeshBasicMaterial({ vertexColors: true }), n);
+    for (let k = 0; k < n; k++) car.setColorAt(k, new THREE.Color(carCols[k]));
     car.frustumCulled = false;
     root.add(car);
+    const carLamp = lights(Array.from({ length: n }, () => [0, -50, 0]), 0xffffff, night ? 2.2 : 0.8, { colors: carCols });
+    const clp = carLamp.geo.attributes.position.array;
     const tmpQ = new THREE.Quaternion(), look = new THREE.Matrix4();
-    let s = 0;
+    // bulbs along both rails, every third sample (about 1.2 m apart)
+    const tl = [], tu = [];
+    for (let i = 0; i < N; i += 3) for (const r of railPts) { tl.push(r[i].clone().add(new THREE.Vector3(0, 0.22, 0)).toArray()); tu.push(i / N); }
+    const bulbs = lights(tl, 0xffffff, night ? 1.7 : 0.6);
+    const hue = new THREE.Color();
+    let s = 0, show = 0;
     updaters.push((dt) => {
       const pTop = curve.getPointAt(s % 1);
       s = (s + dt * (pTop.y > 10 ? 0.025 : 0.05)) % 1;
       for (let k = 0; k < n; k++) {
-        const u = (s - k * 0.007 + 1) % 1, p = curve.getPointAt(u), tg = curve.getTangentAt(u);
+        const u = (s - k * 0.008 + 1) % 1, p = curve.getPointAt(u), tg = curve.getTangentAt(u);
         look.lookAt(new THREE.Vector3(0, 0, 0), tg.clone().negate(), up); tmpQ.setFromRotationMatrix(look);
         car.setMatrixAt(k, M4.compose(p, tmpQ, S.set(1, 1, 1)));
+        clp[3 * k] = p.x; clp[3 * k + 1] = p.y + 1.6; clp[3 * k + 2] = p.z;
       }
-      car.instanceMatrix.needsUpdate = true;
+      car.instanceMatrix.needsUpdate = true; carLamp.geo.attributes.position.needsUpdate = true;
+      // the light show: a rainbow running round the loop, brightest just behind the train
+      show = (show + dt * 0.12) % 1;
+      const rc = railGeo.attributes.color.array;
+      for (let v = 0; v < railU.length; v++) {
+        const ahead = (s - railU[v] + 1) % 1;
+        hue.setHSL((railU[v] * 2 + show) % 1, 1, 0.5 + 0.25 * Math.max(0, 1 - ahead * 12));
+        rc[3 * v] = hue.r; rc[3 * v + 1] = hue.g; rc[3 * v + 2] = hue.b;
+      }
+      railGeo.attributes.color.needsUpdate = true;
+      for (let i = 0; i < tu.length; i++) { hue.setHSL((tu[i] * 2 + show + 0.5) % 1, 1, 0.62); bulbs.col[3 * i] = hue.r; bulbs.col[3 * i + 1] = hue.g; bulbs.col[3 * i + 2] = hue.b; }
+      bulbs.geo.attributes.color.needsUpdate = true;
     });
-    const tl = [];
-    for (let i = 0; i < N; i += 3) tl.push(railPts[i % 2][i].toArray());
-    lights(tl, 0x7fd0ff, night ? 0.7 : 0.3);
   }
 
   // ================================================================ lifeguard towers, surfboards
@@ -1201,14 +1376,31 @@ function decorateLA({ THREE, root, world, night, updaters, quality }) {
       boxX("std", F.ewX0, F.ewX1, F.ewY + F.thick, F.ewY + F.thick + 1.0, F.ewZ + s * half - 0.2, F.ewZ + s * half + 0.2, 0xc4c0b6);
       boxX("std", F.nsX + s * half - 0.2, F.nsX + s * half + 0.2, F.nsY + F.thick, F.nsY + F.thick + 1.0, F.nsZ0, F.nsZ1, 0xc4c0b6);
     }
-    // ramps down to the street: sloped decks over the stepped solids
-    const rampEW = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(F.rampLen, F.ewY + F.thick), 0.8, F.w), new THREE.MeshStandardMaterial({ color: 0x46474c, roughness: 0.9 }));
-    rampEW.position.set(F.ewX0 - F.rampLen / 2, (F.ewY + F.thick) / 2 - 0.4, F.ewZ); rampEW.rotation.z = Math.atan2(F.ewY + F.thick, F.rampLen);
-    root.add(rampEW);
-    const rampNS = new THREE.Mesh(new THREE.BoxGeometry(F.w, 0.8, Math.hypot(F.rampLen, F.nsY + F.thick)), rampEW.material);
-    rampNS.position.set(F.nsX, (F.nsY + F.thick) / 2 - 0.4, F.nsZ0 - F.rampLen / 2); rampNS.rotation.x = -Math.atan2(F.nsY + F.thick, F.rampLen);
-    root.add(rampNS);
-    for (const r of freewayRamps()) solidBox("std", { ...r, h: r.h - 1.0 - 0.4 }, 0x8f8c85);
+    // ramps down to the street: the deck carries straight on as one even
+    // slope, the same slab, lanes and parapets, on piers, and meets the
+    // street flush (the solids are freewayRamps' thin slices under it)
+    const ramp = (T, ew) => {
+      const Lr = Math.hypot(F.rampLen, T), th = Math.atan2(T, F.rampLen);
+      const g = new THREE.Group(), inner = new THREE.Group();
+      // local frame: +z runs up the slope to the deck, +y is the slab's normal
+      if (ew) { g.position.set(F.ewX0 - F.rampLen / 2, 0, F.ewZ); g.rotation.y = Math.PI / 2; } else g.position.set(F.nsX, 0, F.nsZ0 - F.rampLen / 2);
+      inner.position.y = T / 2; inner.rotation.x = -th;
+      g.add(inner); root.add(g);
+      const slabMat = new THREE.MeshStandardMaterial({ color: concrete, roughness: 0.9 });
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(F.w, F.thick, Lr), slabMat); slab.position.y = -F.thick / 2 - 0.02; inner.add(slab);
+      const t = deckTex.clone(); t.needsUpdate = true; t.repeat.set(1, Lr / 30);
+      const top = new THREE.Mesh(new THREE.PlaneGeometry(F.w, Lr), new THREE.MeshStandardMaterial({ map: t, roughness: 0.9 }));
+      top.rotation.x = -Math.PI / 2; top.position.y = 0.01; inner.add(top);
+      const parMat = new THREE.MeshStandardMaterial({ color: 0xc4c0b6, roughness: 0.9 });
+      for (const sd of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.0, Lr), parMat); p.position.set(sd * (half - 0.2), 0.5, 0); inner.add(p); }
+    };
+    ramp(F.ewY + F.thick, true);
+    ramp(F.nsY + F.thick, false);
+    for (const c of rampColumns()) {
+      boxX("std", c.x - c.w / 2, c.x + c.w / 2, 0, c.h, c.z - c.d / 2, c.z + c.d / 2, concrete);
+      if (c.ew) boxX("std", c.x - 1.4, c.x + 1.4, c.h - 1.0, c.h, c.z - half + 0.5, c.z + half - 0.5, concrete);
+      else boxX("std", c.x - half + 0.5, c.x + half - 0.5, c.h - 1.0, c.h, c.z - 1.4, c.z + 1.4, concrete);
+    }
     // columns: hammerhead piers
     for (const c of freewayColumns()) {
       boxX("std", c.x - c.w / 2, c.x + c.w / 2, 0, c.h, c.z - c.d / 2, c.z + c.d / 2, concrete);
@@ -1535,6 +1727,420 @@ function decorateLA({ THREE, root, world, night, updaters, quality }) {
     fill.rotateZ(Math.PI / 2);
     add("std", xf(fill.clone(), Tc.x, Tc.y, Tc.z, 0, 0, 0, 1, 0.97, 0.97), 0x5fae3a);
     for (let k = 0; k < 10; k++) { const a = 0.35 + (k / 9) * (Math.PI - 0.7); add("std", xf(new THREE.SphereGeometry(0.35, 8, 6), Tc.x + (k % 2 ? 0.9 : -0.9), Tc.y + Math.sin(a) * (Tc.r - 0.25), Tc.z + Math.cos(a) * (Tc.r - 0.25)), k % 3 ? 0xd8322a : 0xf4e6a0); }
+  }
+
+  // ================================================================ USC
+  // (the campus by the freeways: see USC above; every piece is drawn on
+  // its solid's numbers)
+  {
+    const U = USC, mx = U.mall.x;
+    const CARD = 0x990000, GOLD = 0xffcc00, BRICK = 0x9c3f2c, STONE = 0xd9ccb0, TILE = 0xb0502c;
+    const rng = (() => { let sd = 1880; return () => ((sd = (sd * 16807) % 2147483647) / 2147483647); })();
+    // ground: lawns, the brick-paved walk, Tommy's round plaza
+    const lawnM = new THREE.MeshStandardMaterial({ color: night ? 0x22361f : 0x4f7a3c, roughness: 1, ...over(3) });
+    { const m = new THREE.Mesh(new THREE.PlaneGeometry(U.x1 - U.x0, U.z1 - U.z0), lawnM); m.rotation.x = -Math.PI / 2; m.position.set((U.x0 + U.x1) / 2, 0.1, (U.z0 + U.z1) / 2); root.add(m); }
+    const paver = canvasTex(64, 64, (g, w, h) => { g.fillStyle = "#a35a45"; g.fillRect(0, 0, w, h); g.strokeStyle = "rgba(40,20,15,0.45)"; g.lineWidth = 2; for (let y = 0; y < h; y += 16) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); for (let x = (y / 16) % 2 ? 0 : 16; x < w; x += 32) { g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + 16); g.stroke(); } } });
+    paver.wrapS = paver.wrapT = THREE.RepeatWrapping;
+    const walk = (x0, x1, z0, z1) => { const t = paver.clone(); t.needsUpdate = true; t.repeat.set((x1 - x0) / 4, (z1 - z0) / 4); const m = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), new THREE.MeshStandardMaterial({ map: t, roughness: 0.95, ...over(5) })); m.rotation.x = -Math.PI / 2; m.position.set((x0 + x1) / 2, 0.13, (z0 + z1) / 2); root.add(m); };
+    walk(mx - U.mall.w / 2, mx + U.mall.w / 2, U.z0 - 7, U.z1);
+    walk(U.doheny.x1, mx - U.mall.w / 2, 120, 128); walk(U.viterbi.x1, mx - U.mall.w / 2, 248, 256); walk(mx + U.mall.w / 2, U.bovard.x0, 180, 188); walk(mx + U.mall.w / 2, U.vkc.x0, 110, 118);
+    { const t = paver.clone(); t.needsUpdate = true; t.repeat.set(7, 7); const m = new THREE.Mesh(new THREE.CircleGeometry(U.tommy.plaza, 48), new THREE.MeshStandardMaterial({ map: t, color: 0xe6d2b8, roughness: 0.95, ...over(6) })); m.rotation.x = -Math.PI / 2; m.position.set(U.tommy.x, 0.14, U.tommy.z); root.add(m); }
+
+    // facades: red brick with arched windows (Doheny, Bovard, VKC) and a
+    // brick-and-glass grid (the engineering building); one tile is a 4 m
+    // bay by a 4.5 m storey, lit at random like the town's windows
+    const facade = (kind) => {
+      const W = 512, H = 512, bays = 4, rows = 4, cw = W / bays, ch = H / rows;
+      const lit = [];
+      for (let k = 0; k < bays * rows; k++) lit.push(rng() < 0.72);
+      const draw = (glowOnly) => (g) => {
+        g.fillStyle = glowOnly ? "#000" : kind === "grid" ? "#b4644e" : "#9c3f2c"; g.fillRect(0, 0, W, H);
+        if (!glowOnly) { g.strokeStyle = "rgba(60,20,12,0.35)"; g.lineWidth = 1; for (let y = 0; y < H; y += 8) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); } }
+        for (let r = 0; r < rows; r++) for (let c = 0; c < bays; c++) {
+          const x = c * cw, y = r * ch, on = lit[r * bays + c];
+          if (kind === "grid") {
+            if (!glowOnly) { g.fillStyle = "#e3d8c4"; g.fillRect(x, y + ch - 14, cw, 14); g.fillRect(x, y, 10, ch); }
+            g.fillStyle = glowOnly ? (on ? "#ffe2a0" : "#000") : (on ? "#ffd98a" : "#2a3340");
+            g.fillRect(x + 16, y + 14, cw - 26, ch - 38);
+            if (!glowOnly) { g.fillStyle = "#3b4048"; g.fillRect(x + 16 + (cw - 26) / 2 - 2, y + 14, 4, ch - 38); }
+          } else {
+            const wx = x + cw * 0.28, ww = cw * 0.44, wy = y + ch * 0.22, wh = ch * 0.6;
+            if (!glowOnly) { g.fillStyle = "#e3d6bb"; g.fillRect(wx - 6, wy + wh, ww + 12, 8); g.beginPath(); g.arc(wx + ww / 2, wy + ww / 2, ww / 2 + 6, Math.PI, 0); g.lineTo(wx + ww + 6, wy + wh); g.lineTo(wx - 6, wy + wh); g.fill(); }
+            g.fillStyle = glowOnly ? (on ? "#ffd88a" : "#000") : (on ? "#ffcf78" : "#2b2a33");
+            g.beginPath(); g.arc(wx + ww / 2, wy + ww / 2, ww / 2, Math.PI, 0); g.lineTo(wx + ww, wy + wh); g.lineTo(wx, wy + wh); g.fill();
+            if (!glowOnly) { g.strokeStyle = "#5a4a3a"; g.lineWidth = 3; g.beginPath(); g.moveTo(wx + ww / 2, wy); g.lineTo(wx + ww / 2, wy + wh); g.moveTo(wx, wy + wh * 0.55); g.lineTo(wx + ww, wy + wh * 0.55); g.stroke(); }
+          }
+          if (!glowOnly && kind !== "grid" && r === rows - 1) { g.fillStyle = "#d9ccb0"; g.fillRect(x, y + ch - 6, cw, 6); }
+        }
+      };
+      const map = canvasTex(W, H, draw(false)), em = canvasTex(W, H, draw(true));
+      for (const t of [map, em]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; }
+      return new THREE.MeshStandardMaterial({ map, emissiveMap: em, emissive: 0xffffff, emissiveIntensity: night ? 1.2 : 0.15, roughness: 0.85 });
+    };
+    const brickMat = facade("arch"), gridMat = facade("grid");
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0x5b4b45, roughness: 0.95 });
+    // a hall: a box whose side faces are tiled by the facade (16 m and 18 m per tile), the top plain
+    const hall = (x0, x1, z0, z1, y0, y1, mat, top = roofMat) => {
+      const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0); g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+      const p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv;
+      for (let i = 0; i < p.count; i++) uv.setXY(i, (Math.abs(n.getX(i)) > 0.5 ? p.getZ(i) : p.getX(i)) / 16, (p.getY(i) - y0) / 18);
+      const m = new THREE.Mesh(g, [mat, mat, top, top, mat, mat]); m.castShadow = m.receiveShadow = true; root.add(m); return m;
+    };
+    // a hip roof (a four-sided pyramid frustum) over x0..x1, z0..z1
+    const hipRoof = (x0, x1, z0, z1, y0, y1, hex = TILE) => {
+      const g = new THREE.CylinderGeometry(Math.SQRT1_2 * 0.35, Math.SQRT1_2, 1, 4, 1); g.rotateY(Math.PI / 4);
+      g.scale(x1 - x0 + 1.2, y1 - y0, z1 - z0 + 1.2); g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+      add("std", g, hex);
+    };
+    const cornice = (x0, x1, z0, z1, y, hex = STONE) => boxX("std", x0 - 0.5, x1 + 0.5, y - 0.6, y, z0 - 0.5, z1 + 0.5, hex);
+
+    // ---- the gate on the street: brick pillars with gold lanterns, the cardinal beam
+    {
+      const G = U.gate;
+      for (const sd of [-1, 1]) {
+        const x = mx + sd * G.half;
+        boxX("std", x - G.pillar / 2, x + G.pillar / 2, 0, G.h, G.z - G.pillar / 2, G.z + G.pillar / 2, BRICK);
+        for (const yy of [1.2, G.y0 - 0.4]) boxX("std", x - G.pillar / 2 - 0.15, x + G.pillar / 2 + 0.15, yy - 0.4, yy, G.z - G.pillar / 2 - 0.15, G.z + G.pillar / 2 + 0.15, STONE);
+        boxX("std", x - G.pillar / 2 - 0.3, x + G.pillar / 2 + 0.3, G.h, G.h + 0.5, G.z - G.pillar / 2 - 0.3, G.z + G.pillar / 2 + 0.3, STONE);
+        add("glow", xf(new THREE.SphereGeometry(0.45, 12, 8), x, G.h + 0.8, G.z), GOLD);
+      }
+      boxX("std", mx - G.half, mx + G.half, G.y0, G.h, G.z - G.d / 2, G.z + G.d / 2, CARD);
+      boxX("std", mx - G.half, mx + G.half, G.h - 0.25, G.h, G.z - G.d / 2 - 0.08, G.z + G.d / 2 + 0.08, GOLD);
+      boxX("std", mx - G.half, mx + G.half, G.y0, G.y0 + 0.25, G.z - G.d / 2 - 0.08, G.z + G.d / 2 + 0.08, GOLD);
+      const usc = canvasTex(1024, 192, (g, w, h) => {
+        g.fillStyle = "#990000"; g.fillRect(0, 0, w, h);
+        g.font = '700 150px "Plex Cond", sans-serif'; g.textAlign = "center"; g.textBaseline = "middle";
+        g.shadowColor = "#ffcc00"; g.shadowBlur = 16; g.fillStyle = "#ffcc00"; g.fillText("USC", w * 0.3, h / 2 + 6);
+        g.font = '700 74px "Plex Cond", sans-serif'; g.shadowBlur = 8; g.fillText("FIGHT ON!", w * 0.72, h / 2 + 4);
+      });
+      for (const sd of [-1, 1]) panel(usc, 2 * G.half - 1, G.h - G.y0 - 0.6, mx, (G.y0 + G.h) / 2, G.z + sd * (G.d / 2 + 0.05), sd > 0 ? 0 : Math.PI);
+    }
+
+    // ---- Doheny Memorial Library
+    {
+      const D = U.doheny, L = D.lantern;
+      hall(D.x0, D.x1, D.z0, D.z1, 0, D.wall, brickMat);
+      cornice(D.x0, D.x1, D.z0, D.z1, D.wall);
+      boxX("std", D.x0 - 0.4, D.x1 + 0.4, 0, 1.6, D.z0 - 0.4, D.z1 + 0.4, STONE);              // stone base course
+      hipRoof(D.x0, D.x1, D.z0, D.z1, D.wall, D.h);
+      // the entrance on the walk: a tall stone portal with a gold-lit arch
+      const ex = D.x1, ez = (D.z0 + D.z1) / 2;
+      boxX("std", ex, ex + 1.4, 0, 14, ez - 6, ez + 6, STONE);
+      const arch = canvasTex(128, 256, (g, w, h) => { g.fillStyle = "#1a1210"; g.fillRect(0, 0, w, h); g.fillStyle = "#ffcf78"; g.beginPath(); g.arc(w / 2, w / 2, w / 2 - 8, Math.PI, 0); g.lineTo(w - 8, h); g.lineTo(8, h); g.fill(); g.strokeStyle = "#5a3a20"; g.lineWidth = 6; for (let k = 1; k < 4; k++) { g.beginPath(); g.moveTo(8 + (k * (w - 16)) / 4, 40); g.lineTo(8 + (k * (w - 16)) / 4, h); g.stroke(); } for (let y = 90; y < h; y += 50) { g.beginPath(); g.moveTo(8, y); g.lineTo(w - 8, y); g.stroke(); } });
+      panel(arch, 6, 11.5, ex + 1.45, 5.9, ez, Math.PI / 2);
+      // the octagonal lantern on the roof: arched lights all round, a tiled cap and a gold finial
+      const oct = new THREE.CylinderGeometry(L.r - 0.4, L.r, L.h - 4 - D.wall, 8, 1); oct.rotateY(Math.PI / 8); oct.translate(L.x, (D.wall + L.h - 4) / 2, L.z);
+      { const p = oct.attributes.position, uv = oct.attributes.uv; for (let i = 0; i < p.count; i++) uv.setY(i, (p.getY(i) - D.wall) / 18); }
+      const om = new THREE.Mesh(oct, brickMat); om.castShadow = true; root.add(om);
+      const cap = new THREE.ConeGeometry(L.r + 0.5, 4, 8); cap.rotateY(Math.PI / 8); cap.translate(L.x, L.h - 2, L.z); add("std", cap, TILE);
+      add("metal", xf(new THREE.SphereGeometry(0.5, 10, 8), L.x, L.h + 0.2, L.z), GOLD);
+      lights([[ex + 2.5, 13, ez - 6], [ex + 2.5, 13, ez + 6]], 0xffd27a, night ? 5 : 1.5);
+      const nameT = canvasTex(1024, 96, (g, w, h) => { g.fillStyle = "#d9ccb0"; g.fillRect(0, 0, w, h); g.font = '600 62px "Plex Cond", serif'; g.fillStyle = "#4a2a1a"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("EDWARD L. DOHENY JR. MEMORIAL LIBRARY", w / 2, h / 2 + 4); });
+      panel(nameT, 30, 2.8, ex + 0.05, D.wall - 2.2, ez, Math.PI / 2, { glow: false });
+    }
+
+    // ---- Von KleinSmid Center: the hall, its tower and the armillary globe
+    {
+      const V = U.vkc, T = V.tower;
+      hall(V.x0, V.x1, V.z0, V.z1, 0, V.h, brickMat);
+      cornice(V.x0, V.x1, V.z0, V.z1, V.h);
+      hall(T.x0, T.x1, T.z0, T.z1, V.h, T.h - 3, brickMat);
+      boxX("std", T.x0 - 0.4, T.x1 + 0.4, T.h - 3, T.h, T.z0 - 0.4, T.z1 + 0.4, STONE);
+      const gx = (T.x0 + T.x1) / 2, gz = (T.z0 + T.z1) / 2, gy = T.h + V.globe + 0.6, R = V.globe;
+      add("metal", xf(new THREE.CylinderGeometry(0.25, 0.25, 1.2, 8), gx, T.h + 0.6, gz), GOLD);
+      for (const [rx, ry] of [[0, 0], [Math.PI / 2, 0], [Math.PI / 2, Math.PI / 2], [0.41, 0.3]]) add("metal", xf(new THREE.TorusGeometry(R, 0.14, 6, 40), gx, gy, gz, rx, ry, 0), GOLD);
+      add("metal", xf(new THREE.SphereGeometry(0.7, 12, 8), gx, gy, gz), GOLD);
+      lights([[gx, gy, gz]], 0xffcc55, night ? 14 : 4);
+    }
+
+    // ---- Bovard Auditorium and its tower (lit belfry, tiled pyramid cap)
+    {
+      const B = U.bovard, T = B.tower;
+      hall(B.x0, B.x1, B.z0, B.z1, 0, B.wall, brickMat);
+      cornice(B.x0, B.x1, B.z0, B.z1, B.wall);
+      hipRoof(B.x0, B.x1, B.z0, B.z1, B.wall, B.h);
+      hall(T.x0, T.x1, T.z0, T.z1, B.wall, T.h - 8, brickMat);
+      const bx = (T.x0 + T.x1) / 2, bz = (T.z0 + T.z1) / 2, w = T.x1 - T.x0;
+      // the belfry: corner piers round four tall gold-lit arches
+      for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) boxX("std", bx + sx * (w / 2 - 1) - 1, bx + sx * (w / 2 - 1) + 1, T.h - 8, T.h, bz + sz * (w / 2 - 1) - 1, bz + sz * (w / 2 - 1) + 1, BRICK);
+      boxX("glow", bx - w / 2 + 1.6, bx + w / 2 - 1.6, T.h - 7.6, T.h - 0.4, bz - w / 2 + 1.6, bz + w / 2 - 1.6, 0xffc86a);
+      cornice(T.x0, T.x1, T.z0, T.z1, T.h - 8, STONE); cornice(T.x0, T.x1, T.z0, T.z1, T.h + 0.6, STONE);
+      boxX("std", T.x0, T.x1, T.h, T.h + 1, T.z0, T.z1, BRICK);
+      const cap = new THREE.ConeGeometry(w / Math.SQRT2 + 0.3, T.cap - T.h - 1, 4); cap.rotateY(Math.PI / 4); cap.translate(bx, (T.h + 1 + T.cap) / 2, bz); add("std", cap, TILE);
+      add("metal", xf(new THREE.SphereGeometry(0.4, 10, 8), bx, T.cap + 0.2, bz), GOLD);
+      lights([[bx, T.h - 4, bz]], 0xffc86a, night ? 26 : 8);
+      const nameT = canvasTex(1024, 96, (g, W, H) => { g.fillStyle = "#d9ccb0"; g.fillRect(0, 0, W, H); g.font = '600 66px "Plex Cond", serif'; g.fillStyle = "#4a2a1a"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("BOVARD AUDITORIUM", W / 2, H / 2 + 4); });
+      panel(nameT, 22, 2.2, B.x0 - 0.05, B.wall - 2.2, (B.z0 + B.z1) / 2, -Math.PI / 2, { glow: false });
+    }
+
+    // ---- the engineering building: "USC Viterbi · AME", the pad on its roof
+    {
+      const E = U.viterbi, P = U.pad, S = U.sign;
+      hall(E.x0, E.x1, E.z0, E.z1, 0, E.h, gridMat, new THREE.MeshStandardMaterial({ color: 0x6b6f75, roughness: 0.9 }));
+      boxX("std", E.x0 - 0.3, E.x1 + 0.3, E.h - 0.2, E.h + 0.3, E.z0 - 0.3, E.z1 + 0.3, STONE);    // a low parapet band
+      boxX("std", E.x0 + 0.4, E.x1 - 0.4, E.h + 0.3, E.h + 0.32, E.z0 + 0.4, E.z1 - 0.4, 0x6b6f75);
+      // the pad: a dark deck with a cardinal border and gold lights at its corners
+      boxX("std", P.x - P.w / 2, P.x + P.w / 2, E.h, E.h + P.t, P.z - P.w / 2, P.z + P.w / 2, 0x2b2d33);
+      for (const sd of [-1, 1]) {
+        boxX("std", P.x - P.w / 2, P.x + P.w / 2, E.h + P.t, E.h + P.t + 0.02, P.z + sd * (P.w / 2 - 0.4) - 0.4, P.z + sd * (P.w / 2 - 0.4) + 0.4, CARD);
+        boxX("std", P.x + sd * (P.w / 2 - 0.4) - 0.4, P.x + sd * (P.w / 2 - 0.4) + 0.4, E.h + P.t, E.h + P.t + 0.02, P.z - P.w / 2, P.z + P.w / 2, CARD);
+      }
+      lights([[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => [P.x + a * (P.w / 2 - 0.4), E.h + P.t + 0.25, P.z + b * (P.w / 2 - 0.4)]), 0xffcc33, night ? 3 : 1);
+      // the roof sign for the class's professor (north of the pad, facing it)
+      const sT = canvasTex(1024, 256, (g, w, h) => {
+        g.fillStyle = "#990000"; g.fillRect(0, 0, w, h); g.strokeStyle = "#ffcc00"; g.lineWidth = 10; g.strokeRect(10, 10, w - 20, h - 20);
+        g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = "#ffcc00";
+        g.font = '700 96px "Plex Cond", sans-serif'; g.fillText("AME 310 · PROF. PENKOVA", w / 2, h * 0.38, w - 60);
+        g.font = '600 56px "Plex Cond", sans-serif'; g.fillStyle = "#ffffff"; g.fillText("DRONE DELIVERIES HERE  ↓", w / 2, h * 0.75, w - 60);
+      });
+      for (const x of [S.x - S.w / 2 + 0.3, S.x + S.w / 2 - 0.3]) boxX("metal", x - 0.12, x + 0.12, E.h, E.h + S.h, S.z - 0.12, S.z + 0.12, 0x9aa0a8);
+      panel(sT, S.w, S.h - 0.6, S.x, E.h + 0.6 + (S.h - 0.6) / 2, S.z + 0.15, 0);
+      panel(sT, S.w, S.h - 0.6, S.x, E.h + 0.6 + (S.h - 0.6) / 2, S.z - 0.15, Math.PI);
+      // the name on the facade over the walk
+      const vT = canvasTex(1024, 320, (g, w, h) => {
+        g.fillStyle = "#990000"; g.fillRect(0, 0, w, h);
+        g.textAlign = "center"; g.textBaseline = "middle";
+        g.font = '700 132px "Plex Cond", sans-serif'; g.fillStyle = "#ffcc00"; g.shadowColor = "#ffcc00"; g.shadowBlur = 12; g.fillText("USC Viterbi", w / 2, h * 0.36);
+        g.shadowBlur = 0; g.font = '600 58px "Plex Cond", sans-serif'; g.fillStyle = "#ffffff"; g.fillText("AEROSPACE & MECHANICAL ENGINEERING · AME", w / 2, h * 0.78, w - 40);
+      });
+      panel(vT, 26, 8.1, E.x1 + 0.06, E.h - 5.5, (E.z0 + E.z1) / 2, Math.PI / 2);
+    }
+
+    // ---- Tommy Trojan: bronze on a granite plinth, sword forward (north), shield on his left
+    {
+      const T = U.tommy, x = T.x, z = T.z, y = T.plinth;
+      boxX("std", x - T.pw / 2, x + T.pw / 2, 0, y - 0.5, z - T.pw / 2, z + T.pw / 2, 0x8f8478);
+      boxX("std", x - T.pw / 2 - 0.3, x + T.pw / 2 + 0.3, y - 0.5, y, z - T.pw / 2 - 0.3, z + T.pw / 2 + 0.3, 0x9d9286);
+      boxX("std", x - T.pw / 2 - 0.4, x + T.pw / 2 + 0.4, 0, 0.6, z - T.pw / 2 - 0.4, z + T.pw / 2 + 0.4, 0x9d9286);
+      const tT = canvasTex(512, 96, (g, w, h) => { g.fillStyle = "#8f8478"; g.fillRect(0, 0, w, h); g.font = '700 58px "Plex Cond", serif'; g.fillStyle = "#ffcc00"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("TOMMY TROJAN", w / 2, h / 2 + 4); });
+      for (const [ry, ox, oz] of [[Math.PI, 0, -1], [0, 0, 1]]) panel(tT, T.pw - 0.4, 0.8, x + ox * (T.pw / 2 + 0.03), y - 1.6, z + oz * (T.pw / 2 + 0.03), ry, { glow: false });
+      // the figure, about 9.6 m from heel to crown (8 heads of 1.2 m), facing -z
+      const fig = [], gold = [];
+      const seg = (a, b, r0, r1, n = 10) => {
+        const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), L = d.length();
+        const g = new THREE.CylinderGeometry(r1, r0, L, n); g.translate(0, L / 2, 0);
+        g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())); g.translate(x + a[0], y + a[1], z + a[2]); return g;
+      };
+      const ball = (p, r, sx = 1, sy = 1, sz = 1) => { const g = new THREE.SphereGeometry(r, 14, 10); g.scale(sx, sy, sz); g.translate(x + p[0], y + p[1], z + p[2]); return g; };
+      // legs in a stride (left forward), sandals, greaves
+      fig.push(seg([0.55, 0.05, 0.5], [0.5, 2.3, 0.2], 0.36, 0.42), seg([0.5, 2.3, 0.2], [0.48, 4.3, 0], 0.46, 0.55));
+      fig.push(seg([-0.55, 0.05, -0.7], [-0.5, 2.3, -0.35], 0.36, 0.42), seg([-0.5, 2.3, -0.35], [-0.48, 4.3, 0], 0.46, 0.55));
+      for (const [px, pz] of [[0.55, 0.3], [-0.55, -0.9]]) fig.push(ball([px, 0.12, pz], 0.35, 1, 0.45, 1.6));
+      // the skirt of leather strips (pteruges), flared
+      { const sk = new THREE.CylinderGeometry(1.05, 1.4, 1.7, 16, 1, true); const p = sk.attributes.position; for (let i = 0; i < p.count; i++) { const a = Math.atan2(p.getZ(i), p.getX(i)); const f = 1 + 0.08 * Math.sign(Math.sin(a * 8)); if (p.getY(i) < 0) { p.setX(i, p.getX(i) * f); p.setZ(i, p.getZ(i) * f); } } sk.computeVertexNormals(); sk.translate(x, y + 4.55, z); fig.push(sk); }
+      // the cuirass: a lathe from the waist to the shoulders, the chest modelled forward
+      { const prof = [[0.95, 0], [1.05, 0.5], [1.25, 1.4], [1.35, 2.0], [1.1, 2.6], [0.5, 2.85], [0.4, 2.9]]; const lt = new THREE.LatheGeometry(prof.map(([r, h]) => new THREE.Vector2(r, h)), 20); lt.scale(1.05, 1, 0.82); lt.translate(x, y + 5.3, z); fig.push(lt); }
+      // the cape from the shoulders down his back
+      { const cp = new THREE.CylinderGeometry(1.25, 1.75, 5.0, 14, 4, true, -Math.PI * 0.34, Math.PI * 0.68); const pp = cp.attributes.position; for (let i = 0; i < pp.count; i++) { const a = Math.atan2(pp.getX(i), pp.getZ(i)); pp.setZ(i, pp.getZ(i) * (1 + 0.06 * Math.sin(a * 9))); } cp.computeVertexNormals(); cp.translate(x, y + 5.7, z + 0.2); fig.push(cp); }
+      // neck, head, Greek helmet with cheek guards and the gold crest front to back
+      fig.push(seg([0, 8.1, 0], [0, 8.6, -0.05], 0.36, 0.34));
+      fig.push(ball([0, 9.05, -0.08], 0.58, 0.92, 1.1, 1));
+      fig.push(ball([0, 9.25, 0.02], 0.66, 1, 0.95, 1.08));                               // the helmet bowl
+      for (const sd of [-1, 1]) fig.push(seg([sd * 0.5, 9.1, -0.35], [sd * 0.46, 8.55, -0.45], 0.16, 0.12, 6));   // cheek guards
+      fig.push(seg([0, 9.35, 0.35], [0, 8.85, 0.7], 0.5, 0.25, 8));                       // neck guard
+      { const cr = new THREE.CylinderGeometry(1.0, 1.0, 0.22, 20, 1, false, -Math.PI / 2, Math.PI); cr.rotateZ(Math.PI / 2); cr.scale(1, 1, 1.15); cr.translate(x, y + 9.75, z + 0.05); gold.push(cr); }
+      // right arm raised forward with the sword; left arm with the round shield
+      fig.push(seg([1.25, 7.9, 0], [1.6, 6.7, -1.0], 0.36, 0.3), seg([1.6, 6.7, -1.0], [1.65, 7.3, -2.2], 0.3, 0.26), ball([1.65, 7.35, -2.35], 0.32));
+      fig.push(ball([1.2, 7.95, 0], 0.48), ball([-1.2, 7.95, 0], 0.48));
+      fig.push(seg([-1.25, 7.9, 0], [-1.75, 6.6, -0.2], 0.36, 0.3), seg([-1.75, 6.6, -0.2], [-1.9, 6.1, -1.0], 0.3, 0.26));
+      gold.push(seg([1.66, 7.4, -2.45], [1.75, 10.1, -4.6], 0.13, 0.04, 6));                // the blade (bright)
+      fig.push(seg([1.3, 7.55, -2.5], [2.0, 7.55, -2.5], 0.09, 0.09, 6));                   // the crossguard
+      { const sh = new THREE.CylinderGeometry(1.55, 1.55, 0.22, 28); sh.rotateZ(Math.PI / 2); sh.rotateY(0.35); sh.translate(x - 2.1, y + 6.2, z - 0.7); fig.push(sh); }
+      { const boss = new THREE.SphereGeometry(0.4, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2); boss.rotateZ(Math.PI / 2); boss.rotateY(0.35); boss.translate(x - 2.22, y + 6.2, z - 0.66); gold.push(boss); }
+      const bronze = new THREE.MeshStandardMaterial({ color: 0x9a7444, roughness: 0.38, metalness: 0.75, emissive: 0x3a2610, emissiveIntensity: night ? 1 : 0.2 });
+      const fm = new THREE.Mesh(mergeGeos(THREE, fig.map((g) => paint(g, 0xffffff))), bronze); fm.castShadow = true; root.add(fm);
+      const gm = new THREE.Mesh(mergeGeos(THREE, gold.map((g) => paint(g, 0xffffff))), new THREE.MeshStandardMaterial({ color: 0xffd35a, roughness: 0.25, metalness: 0.9, emissive: 0x8a5a10, emissiveIntensity: night ? 0.9 : 0.3 }));
+      root.add(gm);
+      // gold uplights at the plinth's corners
+      lights([[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => [x + a * 4, 0.4, z + b * 4]), 0xffcc55, night ? 3 : 1);
+      lights([[x, y + 6, z - 1.2]], 0xffc070, night ? 22 : 6).mat.opacity = 0.35;
+    }
+
+    // ---- the halls round the lawn
+    for (const H of U.halls) { hall(H.x0, H.x1, H.z0, H.z1, 0, H.wall, brickMat); cornice(H.x0, H.x1, H.z0, H.z1, H.wall); hipRoof(H.x0, H.x1, H.z0, H.z1, H.wall, H.h); boxX("std", H.x0 - 0.4, H.x1 + 0.4, 0, 1.4, H.z0 - 0.4, H.z1 + 0.4, STONE); }
+    // ---- the giant Trojan helmet on the east lawn (cardinal shell, gold crest), facing the walk
+    {
+      const H = U.helmet, x = H.x, z = H.z, y0 = H.plinth;
+      boxX("std", x - 8, x + 8, 0, y0, z - 8, z + 8, 0x8f8478);
+      const ring = canvasTex(1024, 64, (g, w, h) => { g.fillStyle = "#8f8478"; g.fillRect(0, 0, w, h); g.font = '700 46px "Plex Cond", sans-serif'; g.fillStyle = "#ffcc00"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("FIGHT ON  ·  TROJANS  ·  FIGHT ON", w / 2, h / 2 + 2); });
+      panel(ring, 15.5, 0.9, x - 8.03, y0 / 2, z, -Math.PI / 2, { glow: false });
+      // a Corinthian helmet, 1.12 times longer front to back (x) than across:
+      // the crown is whole; below the brow the face is open, a slot down
+      // the front split by the nose guard (the T of the eyes and mouth)
+      const lathe = (prof, phi0 = 0, phiL = Math.PI * 2) => { const g = new THREE.LatheGeometry(prof.map(([r, h]) => new THREE.Vector2(r, h)), 48, phi0, phiL); g.scale(1.12, 1, 1); g.translate(x, y0 + 0.2, z); return g; };
+      const BROW = 7.2, gap = 0.2, eye = 0.62, E0 = 4.6, E1 = 6.0;  // the mouth slot +-11 degrees round the front (-x), the eye band +-36 degrees
+      const upper = lathe([[5.45, BROW], [4.5, 9.3], [2.7, 11.3], [0.01, 12.3]]);
+      const prof = (h) => (h <= 1.2 ? 6.3 + 0.1 * (h / 1.2) : h <= 4 ? 6.4 - 0.2 * ((h - 1.2) / 2.8) : h <= 6.4 ? 6.2 - 0.5 * ((h - 4) / 2.4) : 5.7 - 0.25 * ((h - 6.4) / 0.8));
+      const band = (h0, h1, g) => lathe([h0, (h0 + h1) / 2, h1].map((h) => [prof(h), h]), 1.5 * Math.PI + g, 2 * Math.PI - 2 * g);
+      const lower = mergeGeos(THREE, [band(0, 1.2, gap), band(1.2, E0, gap), band(E0, E1, eye), band(E1, BROW, 0.001)].map((g) => paint(g, 0xffffff)));
+      const inner = lathe([[5.7, 0.3], [5.8, 1.2], [5.6, 4], [5.1, 6.4], [4.9, BROW], [3.6, 10]]);
+      const nose = new THREE.BoxGeometry(0.8, E1 - E0 + 1.6, 1.3); nose.translate(x - prof(E0) * 1.12 + 0.2, y0 + 0.2 + (E0 + E1) / 2 - 0.4, z);
+      const shell = new THREE.Mesh(mergeGeos(THREE, [upper, lower, nose].map((g) => paint(g, 0xffffff))), new THREE.MeshStandardMaterial({ color: CARD, roughness: 0.3, metalness: 0.45, emissive: 0x3a0000, emissiveIntensity: night ? 1 : 0.2, side: THREE.DoubleSide }));
+      shell.castShadow = true; root.add(shell);
+      add("std", inner, 0x12080a);
+      const goldM = new THREE.MeshStandardMaterial({ color: GOLD, roughness: 0.25, metalness: 0.85, emissive: 0x7a5200, emissiveIntensity: night ? 1 : 0.3 });
+      // gold trim: the rim, the brow band, the edges of the face opening; then the crest,
+      // a fan of gold bristles in an arc front to back over the crown
+      const crest = [];
+      crest.push(new THREE.TorusGeometry(6.35, 0.28, 6, 64).rotateX(Math.PI / 2).scale(1.12, 1, 1).translate(x, y0 + 0.3, z));
+      crest.push(new THREE.TorusGeometry(5.5, 0.26, 6, 64).rotateX(Math.PI / 2).scale(1.12, 1, 1).translate(x, y0 + 0.2 + BROW, z));
+      // gold edging round the eye band
+      for (const h of [E0, E1]) crest.push(new THREE.TorusGeometry(prof(h) + 0.05, 0.16, 5, 24, 2 * eye).rotateX(Math.PI / 2).rotateY(eye - Math.PI).scale(1.12, 1, 1).translate(x, y0 + 0.2 + h, z));
+      const crestCols = crest.map(() => 0xffffff);
+      for (let k = 0; k <= 64; k++) {
+        // rooted on the shell's ridge (an ellipse through the crown and the brow), standing out along its radius
+        const a = -1.2 + (k / 64) * 2.4, cy = y0 + 4.2, Rx = 6.9 * 0.97, Ry = 8.3 * 0.97;
+        const len = 2.0 + 2.6 * Math.cos(a * 0.9) + 0.35 * Math.sin(k * 2.3);
+        const b = new THREE.BoxGeometry(0.34, len, 1.7 - 0.25 * (k % 2)); b.translate(0, len / 2, 0); b.rotateZ(-a); b.translate(x + Math.sin(a) * Rx, cy + Math.cos(a) * Ry, z);
+        crest.push(b); crestCols.push(k % 3 === 0 ? 0xc9970a : 0xffffff);
+      }
+      goldM.vertexColors = true;
+      const cm = new THREE.Mesh(mergeGeos(THREE, crest.map((g, i) => paint(g, crestCols[i]))), goldM); cm.castShadow = true; root.add(cm);
+      lights([[x - 9, 0.4, z - 6], [x - 9, 0.4, z + 6], [x + 9, 0.4, z]], 0xffcc55, night ? 3.5 : 1);
+      lights([[x - 4, 9, z]], 0xff6040, night ? 30 : 8).mat.opacity = 0.25;
+    }
+
+    // ---- palms are palmSpots(); lamps down the walk, bikes in racks
+    {
+      const lamp = [];
+      for (let z = U.z0 + 15; z < U.z1; z += 16) for (const sd of [-1, 1]) {
+        if (Math.abs(z - U.tommy.z) < U.tommy.plaza) continue;
+        const lx = mx + sd * 6.2;
+        boxX("metal", lx - 0.1, lx + 0.1, 0, 4.2, z - 0.1, z + 0.1, 0x2b2b30);
+        add("glow", xf(new THREE.SphereGeometry(0.32, 10, 8), lx, 4.4, z), 0xfff0c8);
+        lamp.push([lx, 4.4, z]);
+      }
+      lights(lamp, 0xffd890, night ? 4.5 : 1.2);
+      // bikes: two wheels, a frame, handlebars; parked in rows by the doors
+      const wheel = new THREE.TorusGeometry(0.34, 0.035, 5, 14);
+      const bikeParts = [wheel.clone().translate(0, 0.37, -0.52), wheel.clone().translate(0, 0.37, 0.52)];
+      const fb = (a, b) => { const d = new THREE.Vector3(...b).sub(new THREE.Vector3(...a)), L = d.length(); const g = new THREE.CylinderGeometry(0.03, 0.03, L, 4); g.translate(0, L / 2, 0); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())); g.translate(...a); return g; };
+      bikeParts.push(fb([0, 0.37, -0.52], [0, 0.85, -0.1]), fb([0, 0.37, 0.52], [0, 0.85, 0.42]), fb([0, 0.85, -0.1], [0, 0.85, 0.42]), fb([0, 0.37, -0.52], [0, 0.4, 0]), fb([0, 0.4, 0], [0, 0.85, -0.1]), fb([-0.28, 0.98, 0.45], [0.28, 0.98, 0.45]), fb([0, 0.85, 0.42], [0, 0.98, 0.45]));
+      const bikeGeo = mergeGeos(THREE, bikeParts.map((g) => paint(g, 0xffffff)));
+      const spots = [];
+      for (const [x0, z0, n, axis] of [[mx - 7.2, 110, 10, "z"], [mx - 7.2, 262, 10, "z"], [mx + 7.2, 196, 8, "z"], [mx + 7.2, 140, 8, "z"]]) for (let k = 0; k < n; k++) spots.push([x0, z0 + k * 0.9]);
+      const bikes = new THREE.InstancedMesh(bikeGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.4 }), spots.length);
+      const bc = [CARD, GOLD, 0x2a2a2e, 0xe8e8e8, 0x2f6fb8, CARD, 0x3a9a5a];
+      spots.forEach(([bx, bz], k) => { Q.setFromAxisAngle(V.set(0, 1, 0), Math.PI / 2 + (rng() - 0.5) * 0.25); bikes.setMatrixAt(k, M4.compose(V.set(bx, 0.12, bz), Q, S.set(1, 1, 1))); bikes.setColorAt(k, new THREE.Color(bc[k % bc.length])); });
+      root.add(bikes);
+      for (const [x0, z0, n] of [[mx - 7.2, 110, 10], [mx - 7.2, 262, 10], [mx + 7.2, 196, 8], [mx + 7.2, 140, 8]]) boxX("metal", x0 - 0.04, x0 + 0.04, 0.12, 0.85, z0 - 0.4, z0 + n * 0.9 - 0.5, 0x9aa0a8);
+    }
+  }
+
+  // ================================================================ Out-N-Back Burger
+  {
+    const B = BURGER, SG = B.sign, A = SG.arrow, RED = 0xd3202a, YEL = 0xffc61a, WHITE = 0xf6f3ec;
+    const cx = (B.x0 + B.x1) / 2, cz = (B.z0 + B.z1) / 2;
+    // the lot: asphalt with white bays, the lane painted with arrows
+    const lot = canvasTex(256, 256, (g, w, h) => { g.fillStyle = "#2a2b30"; g.fillRect(0, 0, w, h); for (let i = 0; i < 500; i++) { const k = Math.random() < 0.5 ? 0 : 255; g.fillStyle = `rgba(${k},${k},${k},0.05)`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); } });
+    lot.wrapS = lot.wrapT = THREE.RepeatWrapping; lot.repeat.set(4, 4);
+    { const m = new THREE.Mesh(new THREE.PlaneGeometry(50, 48), new THREE.MeshStandardMaterial({ map: lot, roughness: 0.95, ...over(4) })); m.rotation.x = -Math.PI / 2; m.position.set(50, 0.12, 288); root.add(m); }
+    for (let z = 278; z <= 292; z += 3.4) boxX("std", 64, 70, 0.13, 0.15, z - 0.08, z + 0.08, 0xe8e8e0);         // parking bays
+    for (let k = 0; k < B.lane.length - 1; k++) {
+      const [ax, az] = B.lane[k], [bx, bz] = B.lane[k + 1];
+      boxX("std", Math.min(ax, bx) - (ax === bx ? 2.6 : 0), Math.max(ax, bx) + (ax === bx ? 2.6 : 0), 0.13, 0.14, Math.min(az, bz) - (az === bz ? 2.6 : 0), Math.max(az, bz) + (az === bz ? 2.6 : 0), 0x3a3a40);
+    }
+    // ---- the stand: white walls, a red stripe under a red roof band, big lit windows
+    boxX("std", B.x0, B.x1, 0, B.h - 1.6, B.z0, B.z1, WHITE);
+    boxX("std", B.x0 - 0.15, B.x1 + 0.15, 3.6, 4.3, B.z0 - 0.15, B.z1 + 0.15, RED);                       // the red stripe
+    boxX("std", B.x0 - 0.6, B.x1 + 0.6, B.h - 1.6, B.h, B.z0 - 0.6, B.z1 + 0.6, RED);                     // the roof band
+    boxX("std", B.x0 - 0.62, B.x1 + 0.62, B.h - 0.25, B.h - 0.05, B.z0 - 0.62, B.z1 + 0.62, WHITE);
+    boxX("std", B.x0 - 0.3, B.x1 + 0.3, B.h - 0.05, B.h, B.z0 - 0.3, B.z1 + 0.3, 0x8a8a8e);
+    const win = canvasTex(256, 64, (g, w, h) => { g.fillStyle = "#ffe7b0"; g.fillRect(0, 0, w, h); g.fillStyle = "rgba(120,70,30,0.35)"; for (let x = 0; x < w; x += 32) g.fillRect(x, 0, 3, h); g.fillStyle = "rgba(255,255,255,0.5)"; g.fillRect(0, 0, w, 6); });
+    for (const [x, z, ry, w] of [[B.x1 + 0.03, cz, Math.PI / 2, 10], [B.x0 - 0.03, cz, -Math.PI / 2, 10], [cx, B.z0 - 0.03, Math.PI, 14], [cx, B.z1 + 0.03, 0, 14]]) panel(win, w, 2.2, x, 2.1, z, ry, { glow: night });
+    // the walk-up window on the avenue side, under a red-and-white striped awning
+    const awn = canvasTex(128, 32, (g, w, h) => { for (let x = 0; x < w; x += 16) { g.fillStyle = (x / 16) % 2 ? "#ffffff" : "#d3202a"; g.fillRect(x, 0, 16, h); } });
+    { const a = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.15, 8), new THREE.MeshStandardMaterial({ map: awn, roughness: 0.7 })); a.position.set(B.x1 + 1.1, 3.4, cz); a.rotation.z = -0.3; root.add(a); }
+    boxX("std", B.x1, B.x1 + 0.9, 1.0, 1.15, cz - 3, cz + 3, 0xbfbfc4);                                     // the counter
+    // the drive-thru window on the north side, with its own little awning
+    { const a = new THREE.Mesh(new THREE.BoxGeometry(5, 0.15, 1.6), new THREE.MeshStandardMaterial({ map: awn, roughness: 0.7 })); a.position.set(cx, 3.2, B.z0 - 0.8); a.rotation.x = 0.3; root.add(a); }
+    // the pad on the flat roof
+    boxX("std", B.pad.x - B.pad.w / 2, B.pad.x + B.pad.w / 2, B.h, B.h + B.pad.t, B.pad.z - B.pad.w / 2, B.pad.z + B.pad.w / 2, 0x2b2d33);
+    for (const sd of [-1, 1]) {
+      boxX("std", B.pad.x - B.pad.w / 2, B.pad.x + B.pad.w / 2, B.h + B.pad.t, B.h + B.pad.t + 0.02, B.pad.z + sd * (B.pad.w / 2 - 0.35) - 0.35, B.pad.z + sd * (B.pad.w / 2 - 0.35) + 0.35, YEL);
+      boxX("std", B.pad.x + sd * (B.pad.w / 2 - 0.35) - 0.35, B.pad.x + sd * (B.pad.w / 2 - 0.35) + 0.35, B.h + B.pad.t, B.h + B.pad.t + 0.02, B.pad.z - B.pad.w / 2, B.pad.z + B.pad.w / 2, YEL);
+    }
+    // the name on the stand's front, over the walk-up window
+    const nameT = canvasTex(1024, 128, (g, w, h) => { g.fillStyle = "#ffffff"; g.fillRect(0, 0, w, h); g.font = 'italic 700 92px "Plex Cond", sans-serif'; g.fillStyle = "#d3202a"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("OUT-N-BACK BURGER", w / 2, h / 2 + 4, w - 40); });
+    panel(nameT, 12, 1.5, B.x1 + 0.62, B.h - 0.8, cz, Math.PI / 2, { glow: night });
+    panel(nameT, 14, 1.5, cx, B.h - 0.8, B.z0 - 0.62, Math.PI, { glow: night });
+    // ---- the giant sign: a pole, the name box, the tilted yellow arrow, chasing bulbs
+    boxX("std", SG.x - 0.3, SG.x + 0.3, 0, SG.pole + 1, SG.z - 0.6, SG.z + 0.6, RED);       // (thinner than the box: hidden inside it)
+    boxX("std", SG.x - 0.4, SG.x + 0.4, SG.pole + 0.4, SG.pole + 1, SG.z - SG.w / 2, SG.z + SG.w / 2, RED);         // the cap rail
+    const signT = canvasTex(1024, 440, (g, w, h) => {
+      g.fillStyle = "#ffffff"; g.fillRect(0, 0, w, h); g.strokeStyle = "#d3202a"; g.lineWidth = 26; g.strokeRect(13, 13, w - 26, h - 26);
+      g.fillStyle = "#d3202a"; g.textAlign = "center"; g.textBaseline = "middle";
+      g.font = 'italic 700 170px "Plex Cond", sans-serif'; g.fillText("OUT-N-BACK", w / 2, h * 0.38, w - 80);
+      g.font = 'italic 700 120px "Plex Cond", sans-serif'; g.fillText("BURGER", w / 2, h * 0.75, w - 200);
+    });
+    for (const sd of [-1, 1]) panel(signT, SG.w - 0.4, SG.pole - SG.y0 - 0.4, SG.x + sd * (SG.t / 2 + 0.02), (SG.y0 + SG.pole) / 2, SG.z, sd * Math.PI / 2);
+    boxX("std", SG.x - SG.t / 2, SG.x + SG.t / 2, SG.y0, SG.pole, SG.z - SG.w / 2, SG.z + SG.w / 2, WHITE);
+    // the arrow: a yellow band running level, then kinking down to a head (in the sign's plane: u along z, v up)
+    // (it runs from the south end and kinks down at the north end: it points at the stand)
+    const arrowPts = [[-8.6, 18.8], [5.6, 18.8], [9.2, 15.6], [9.6, 14.0], [6.0, 14.0], [6.2, 15.2], [4.2, 17.0], [-8.6, 17.0]].map(([u, v]) => [-u * 0.98 + SG.z - 0.4, v]).reverse();
+    const arrowShape = new THREE.Shape(); arrowShape.moveTo(arrowPts[0][0], arrowPts[0][1]); for (const [u, v] of arrowPts.slice(1)) arrowShape.lineTo(u, v);
+    // the arrowhead, a triangle on the end, pointing down and out
+    const tip = arrowPts[4], tail = arrowPts[3];   // (after the reverse: the two points of the arrow's end)
+    const head = new THREE.Shape(); head.moveTo(tip[0] - 1.6, 14.6); head.lineTo(tail[0] + 2.0, 14.6); head.lineTo(tip[0] + 1.2, A.y0); head.closePath();
+    for (const sh of [arrowShape, head]) {
+      const g = new THREE.ExtrudeGeometry(sh, { depth: SG.t - 0.2, bevelEnabled: true, bevelThickness: 0.1, bevelSize: 0.1, bevelSegments: 1 });
+      g.translate(0, 0, -(SG.t - 0.2) / 2); g.rotateY(-Math.PI / 2); g.translate(SG.x, 0, 0);   // shape x -> world z
+      add("glow", g, YEL);
+    }
+    // bulbs round the name box and along the arrow's edges, chasing at night
+    const bulbs = [];
+    for (const sd of [-1, 1]) {
+      const bx = SG.x + sd * (SG.t / 2 + 0.25);
+      for (let u = -SG.w / 2 + 0.4; u <= SG.w / 2 - 0.4; u += 0.7) { bulbs.push([bx, SG.pole - 0.25, SG.z + u]); bulbs.push([bx, SG.y0 + 0.25, SG.z + u]); }
+      for (let v = SG.y0 + 0.9; v < SG.pole - 0.6; v += 0.7) { bulbs.push([bx, v, SG.z - SG.w / 2 + 0.25]); bulbs.push([bx, v, SG.z + SG.w / 2 - 0.25]); }
+      for (let k = 0; k < arrowPts.length; k++) {
+        const [u0, v0] = arrowPts[k], [u1, v1] = arrowPts[(k + 1) % arrowPts.length], L = Math.hypot(u1 - u0, v1 - v0);
+        for (let t = 0; t < L; t += 0.75) bulbs.push([bx, v0 + ((v1 - v0) * t) / L, u0 + ((u1 - u0) * t) / L]);
+      }
+    }
+    const bl = lights(bulbs, 0xffffff, night ? 1.3 : 0.5);
+    const warm = new THREE.Color(0xfff1b8), dim = new THREE.Color(0xb8651c);
+    updaters.push((dt, t) => {
+      for (let i = 0; i < bulbs.length; i++) { const on = Math.floor(t * 6 - i * 0.34) % 3 === 0; const c = on ? warm : dim; bl.col[3 * i] = c.r; bl.col[3 * i + 1] = c.g; bl.col[3 * i + 2] = c.b; }
+      bl.geo.attributes.color.needsUpdate = true;
+    });
+    lights([[SG.x + 3, (SG.y0 + SG.pole) / 2, SG.z], [SG.x - 3, (SG.y0 + SG.pole) / 2, SG.z]], 0xfff3d0, night ? 30 : 8).mat.opacity = 0.2;
+    // ---- the crossed palms (an X on the corner)
+    for (const p of B.palms) {
+      const top = [p.x + p.lean * Math.tan(B.palmLean) * B.palmH, B.palmH, p.z];
+      bar("std", { x: p.x, y: 0, z: p.z }, { x: top[0], y: top[1], z: top[2] }, 0.55, 0x7d6a55, 7);
+      for (let k = 0; k < 14; k++) {
+        const a = (k / 14) * Math.PI * 2, f = new THREE.PlaneGeometry(0.9, PALM_CROWN.r * 1.25).translate(0, PALM_CROWN.r * 0.62, 0);
+        f.rotateX(-Math.PI / 2 + 0.55 + (k % 2) * 0.25); f.rotateY(a); f.translate(top[0], top[1], top[2]);
+        add("std", f, 0x3f6a34);
+      }
+    }
+    // ---- the drive-thru queue: cars inching round the lane, headlights on
+    const path = B.lane.map(([x, z]) => new THREE.Vector3(x, 0.12, z));
+    const segL = path.slice(1).map((p, k) => p.distanceTo(path[k])), total = segL.reduce((a, b) => a + b, 0);
+    const at = (s) => { s = ((s % total) + total) % total; for (let k = 0; k < segL.length; k++) { if (s <= segL[k]) { const u = s / segL[k]; return { p: path[k].clone().lerp(path[k + 1], u), d: path[k + 1].clone().sub(path[k]).normalize() }; } s -= segL[k]; } return { p: path.at(-1).clone(), d: new THREE.Vector3(1, 0, 0) }; };
+    const nQ = low ? 6 : 10, qGeo = mergeGeos(THREE, [paint(new THREE.BoxGeometry(1.9, 0.75, 4.4).translate(0, 0.55, 0), 0xffffff), paint(new THREE.BoxGeometry(1.6, 0.6, 2.1).translate(0, 1.2, -0.2), 0xffffff)]);
+    const qCars = new THREE.InstancedMesh(qGeo, new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.5 }), nQ);
+    const qPal = [0xd8d8d8, 0x222428, 0x8e1b1b, 0x1f3f7a, 0xb0b5ba, 0xe0c24a, 0x2f6b4f];
+    for (let k = 0; k < nQ; k++) qCars.setColorAt(k, new THREE.Color(qPal[(k * 3) % qPal.length]));
+    qCars.frustumCulled = false; root.add(qCars);
+    const qHead = lights(Array.from({ length: nQ }, () => [0, -50, 0]), 0xfff1c8, night ? 2.4 : 1), qTail = lights(Array.from({ length: nQ }, () => [0, -50, 0]), 0xff2a1a, night ? 2 : 1);
+    let qs = 0;
+    updaters.push((dt) => {
+      qs += dt * 1.3;
+      for (let k = 0; k < nQ; k++) {
+        const { p, d } = at(qs + k * 6.4);
+        Q.setFromAxisAngle(V.set(0, 1, 0), Math.atan2(d.x, d.z));
+        qCars.setMatrixAt(k, M4.compose(p, Q, S.set(1, 1, 1)));
+        qHead.geo.attributes.position.setXYZ(k, p.x + d.x * 2.3, 0.75, p.z + d.z * 2.3);
+        qTail.geo.attributes.position.setXYZ(k, p.x - d.x * 2.3, 0.8, p.z - d.z * 2.3);
+      }
+      qCars.instanceMatrix.needsUpdate = true; qHead.geo.attributes.position.needsUpdate = true; qTail.geo.attributes.position.needsUpdate = true;
+    });
+    // a few cars parked in the bays
+    const parked = new THREE.InstancedMesh(qGeo, qCars.material, 3);
+    for (const [k, z] of [279.7, 286.5, 289.9].entries()) { Q.setFromAxisAngle(V.set(0, 1, 0), Math.PI / 2); parked.setMatrixAt(k, M4.compose(V.set(67, 0.12, z), Q, S.set(1, 1, 1))); parked.setColorAt(k, new THREE.Color(qPal[(k * 2 + 1) % qPal.length])); }
+    root.add(parked);
   }
 
   // ---- flush the merged batches

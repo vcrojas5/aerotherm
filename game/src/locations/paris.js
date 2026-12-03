@@ -47,6 +47,11 @@ export const ETOILE = { r: 72 };
 export const INVALIDES = { x: 0, z: 205 };
 export const GRAND_PALAIS = { x: -56, z: -205, w: 72, d: 76 };
 export const PETIT_PALAIS = { x: 50, z: -207, w: 52, d: 68 };
+// the two palaces' fronts on the avenue between them: x of the wall, the way out (+1 east), length, height
+export const palaisColonnades = () => [
+  { kind: "grandpalais", x: GRAND_PALAIS.x + GRAND_PALAIS.w / 2, out: 1, z: GRAND_PALAIS.z, d: GRAND_PALAIS.d, h: 21 },
+  { kind: "petitpalais", x: PETIT_PALAIS.x - PETIT_PALAIS.w / 2, out: -1, z: PETIT_PALAIS.z, d: PETIT_PALAIS.d, h: 18 },
+];
 export const BRIDGES = [
   { name: "Pont d'Iéna", x: -300, w: 35, deck: 8 },
   { name: "Pont Alexandre III", x: 0, w: 40, deck: 8, pylons: true },
@@ -228,6 +233,8 @@ function otherSolids() {
   const P = PETIT_PALAIS;
   out.push({ kind: "petitpalais", x: P.x, z: P.z, w: P.w, d: P.d, h: 18, clearance: 0 });
   out.push({ kind: "petitpalais", x: P.x, z: P.z + P.d / 2 - 12, w: 18, d: 18, h: 31, clearance: 0 });
+  // their colonnades along the avenue between them (the columns stand 0.9 m proud of the walls)
+  for (const c of palaisColonnades()) out.push({ kind: c.kind, x: c.x + (c.out * 0.9) / 2, z: c.z, w: 0.9, d: c.d, h: c.h, clearance: 0 });
   // Pont Alexandre III's four gilded pylons (17 m columns, statues to 22 m)
   for (const sx of [-1, 1]) for (const z of [SEINE.z1 + 4, SEINE.z0 - 4]) out.push({ kind: "pylon", x: sx * 24, z, w: 6, d: 6, h: 22, clearance: 2 });
   // Palais de Chaillot: two wings either side of the Trocadéro terrace
@@ -992,6 +999,27 @@ export function decorateParis({ THREE, root, world, map, rand, night, updaters, 
   {
     const G = GRAND_PALAIS, P = PETIT_PALAIS;
     add(merge([winBlock(G, 21), winBlock(P, 18)]), colMat, { shadow: true });
+    // the colonnades on the avenue: a plinth, paired columns, the entablature and a balustrade
+    {
+      const stoneM = new THREE.MeshStandardMaterial({ color: 0xeee4cf, roughness: 0.8, emissive: night ? 0x5a4630 : 0, emissiveIntensity: night ? 0.5 : 0 });
+      const parts = [], lit = [];
+      for (const c of palaisColonnades()) {
+        const xo = c.x + c.out * 0.45, z0 = c.z - c.d / 2, z1 = c.z + c.d / 2;
+        parts.push(box(0.9, 2, c.d, xo, 0, c.z).toNonIndexed());                                    // plinth
+        parts.push(box(0.9, 1.5, c.d, xo, c.h - 3.1, c.z).toNonIndexed());                         // entablature
+        parts.push(box(1.0, 0.35, c.d + 0.2, xo, c.h - 1.6, c.z).toNonIndexed());                  // cornice
+        for (let z = z0 + 0.5; z <= z1 - 0.5; z += 0.9) parts.push(box(0.3, 1.2, 0.3, xo, c.h - 1.25, z).toNonIndexed());   // balusters
+        parts.push(box(0.9, 0.25, c.d, xo, c.h - 0.25, c.z).toNonIndexed());                       // the rail
+        for (let z = z0 + 2.2; z <= z1 - 2.2; z += 4.2) for (const dz of [-0.75, 0.75]) {
+          const col = new THREE.CylinderGeometry(0.36, 0.42, c.h - 5.1, 12); col.translate(xo, 2 + (c.h - 5.1) / 2, z + dz); parts.push(col.toNonIndexed());
+          parts.push(box(0.9, 0.35, 0.9, xo, c.h - 3.45, z + dz).toNonIndexed());                  // capital
+        }
+        // warm light between the columns at night
+        for (let z = z0 + 4.3; z <= z1 - 4.3; z += 8.4) lit.push([c.x + c.out * 0.6, 3.5, z]);
+      }
+      add(merge(parts), stoneM, { shadow: true });
+      if (night) glows(lit, 0xffc878, 9, 0.35);
+    }
     // the Grand Palais's glass vault (lit from inside), iron ribs
     const ribs = tex(128, 128, (gc, w, h) => { gc.fillStyle = "#bfe0e8"; gc.fillRect(0, 0, w, h); gc.fillStyle = "#29403f"; for (let x = 0; x < w; x += 16) gc.fillRect(x, 0, 2, h); for (let y = 0; y < h; y += 32) gc.fillRect(0, y, w, 3); });
     ribs.repeat.set(6, 8);

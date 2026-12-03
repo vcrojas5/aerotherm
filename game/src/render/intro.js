@@ -142,7 +142,7 @@ export class Intro {
     // 1. Destination: a slow push-in orbit around where the flight ends
     //    (the hospital roof, the finish pad, or a hub level's first stop).
     const stop0 = w.stops?.[0];
-    const dest = w.hub && stop0 ? { x: stop0.x, z: stop0.z, roof: stop0.roof, size: 22 } : { x: w.finish.x, z: w.finish.z, roof: w.finish.roof, size: w.finish.size ?? 46 };
+    const dest = w.hub && stop0 && w.course.courier !== false && (s.mission.delivery?.orders.length ?? 0) > 1 ? { x: stop0.x, z: stop0.z, roof: stop0.roof, size: 22 } : { x: w.finish.x, z: w.finish.z, roof: w.finish.roof, size: w.finish.size ?? 46 };
     const D = new THREE.Vector3(dest.x, dest.roof, dest.z);
     const dLook = D.clone().add(new THREE.Vector3(0, 3, 0));
     const toStart = Math.atan2(P0.z - D.z, P0.x - D.x);
@@ -269,7 +269,7 @@ export class Intro {
     el.className = "intro";
     el.setAttribute("aria-live", "polite");
     const kind = this.race ? `Race${m.laps ? ` · ${m.laps} ${m.laps === 1 ? "lap" : "laps"}` : ""} · ${s.racers.length} drones`
-      : m.delivery ? "Food delivery" : m.prewarm ? "Relay hand-over" : "Delivery";
+      : m.delivery?.orders.length > 1 ? "Food delivery" : m.prewarm ? "Relay hand-over" : "Delivery";
     const meta = [s.map.name, `${Math.round(s.ambient)} °C air`];
     if (s.map.theme?.night) meta.push("Night");
     el.innerHTML = `<div class="intro-bar top"></div><div class="intro-bar bottom"></div>

@@ -15,7 +15,8 @@ import { fileURLToPath } from "node:url";
 import puppeteer from "puppeteer-core";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const DIST = join(ROOT, "dist");
+// AEROTHERM_DIST: test another build folder (default dist/)
+const DIST = process.env.AEROTHERM_DIST ?? join(ROOT, "dist");
 const SUPPORT = join(ROOT, "test-browser", "support");
 
 const CANDIDATES = [
@@ -61,8 +62,10 @@ export async function launch({ headless = true } = {}) {
     // has its own tests (intro.test.js), which pass intro: true.
     // cutscenes: false (the default) likewise skips the "Did you know?"
     // cards on Begin (ui/cutscene.js has its own tests), and howto: false
-    // the "How to play" card on the start line (test-browser/howto.test.js).
-    async page({ width = 1280, height = 800, dpr = 1, storage = null, intro = false, cutscenes = false, howto = false } = {}) {
+    // the "How to play" card on the start line (test-browser/howto.test.js),
+    // and reveal: false the city reveal after a won flight (render/reveal.js;
+    // test-browser/reveal.test.js), so the results follow 2.2 s after the finish.
+    async page({ width = 1280, height = 800, dpr = 1, storage = null, intro = false, cutscenes = false, howto = false, reveal = false } = {}) {
       const page = await browser.newPage();
       await page.setViewport({ width, height, deviceScaleFactor: dpr });
       const errors = [];
@@ -76,6 +79,7 @@ export async function launch({ headless = true } = {}) {
       if (!intro) await page.evaluate(() => window.__aerotherm.setIntros(false));
       if (!cutscenes) await page.evaluate(() => window.__aerotherm.setCutscenes(false));
       if (!howto) await page.evaluate(() => window.__aerotherm.setHowtos(false));
+      if (!reveal) await page.evaluate(() => window.__aerotherm.setReveals?.(false));
       page.errors = errors;
       return page;
     },

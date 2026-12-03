@@ -65,21 +65,33 @@ test("flying into a pyramid face is a wall, not a free ramp; landing on a face w
   assert.equal(d.bumps, 0);
 });
 
-// Every gate course can be flown on the straight line between gates
-// (climbing linearly from the pad): nothing solid within 2 m below it
-// (or 2 m above it, where it passes under a raised solid), checked at
-// the drone's edge too. Rooftop deliveries fly over the city
-// by design and are covered by the playability tests.
-for (const m of FLIGHTS.filter((x) => x.route.gates.length)) {
+// Every gate course can be flown on the straight line between gates:
+// from the take-off pad to the pickup level at the pickup's pad height
+// + 2 m (+ 8 m over a pad on the ground: the test pilot climbs there
+// before it sets off), then straight on through the gates. Nothing solid
+// within 2 m below the line (or 2 m above it, where it passes under a
+// raised solid), checked at the drone's edge too. Left out: the first
+// 60 m of a climb from the take-off pad, the pickup's 6 m winch zone,
+// and, on the legs to and from the pickup, the landmark it stands on (you
+// let down onto its top and take off from it; the line to it is 2 m over
+// its top: the keyboard pilots fly these legs without a bump). Rooftop
+// deliveries fly over the city by design (the playability tests).
+// (Dinner Rush's legs fly over the rooftops: test/location-los-angeles.test.js)
+for (const m of FLIGHTS.filter((x) => x.route.gates.length && !x.route.courier)) {
   test(`${m.id}: the straight gate line is clear of every building`, () => {
     const w = worldOf(m);
-    const pts = [{ x: m.route.start.x, y: 0, z: m.route.start.z }, ...m.route.gates];
+    const up = w.stops[0];
+    const upY = up ? up.roof + (up.roof > 0 ? 2 : 8) : 0;
+    const pts = [{ x: m.route.start.x, y: up ? upY : 0, z: m.route.start.z }, ...(up ? [{ x: up.x, y: upY, z: up.z }] : []), ...m.route.gates];
+    const own = up?.landmark ? w.buildings.filter((b) => b.kind === up.landmark) : [];
+    const wo = { buildings: w.buildings.filter((b) => !own.includes(b)) };
     for (let i = 0; i < pts.length - 1; i++) {
       const a = pts[i], b = pts[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z);
-      for (let d = i === 0 ? 60 : 0; d <= L; d += 2) {
+      for (let d = i === 0 && !up ? 60 : 0; d <= L; d += 2) {
+        if (up && ((i === 0 && L - d < 6) || (i === 1 && d < 6))) continue;
         const t = d / L, x = a.x + t * (b.x - a.x), z = a.z + t * (b.z - a.z), y = a.y + t * (b.y - a.y);
         for (const [ox, oz] of [[0, 0], [DRONE_RADIUS, 0], [-DRONE_RADIUS, 0], [0, DRONE_RADIUS], [0, -DRONE_RADIUS]]) {
-          const top = topOver(w, x + ox, z + oz, y);
+          const top = topOver(up && i <= 1 ? wo : w, x + ox, z + oz, y);
           assert.ok(top < y - 2, `leg ${i}->${i + 1} at (${x.toFixed(0)}, ${z.toFixed(0)}): solid to ${top.toFixed(1)} m, line at ${y.toFixed(1)} m`);
         }
       }
@@ -90,7 +102,7 @@ for (const m of FLIGHTS.filter((x) => x.route.gates.length)) {
 test("every course runs between buildings, not over them: the buildings beside each leg are taller than its gates", () => {
   // First Delivery is a chain of quiz squares one block apart: fewer
   // buildings line it, but those that do are still taller than its gates
-  for (const m of FLIGHTS.filter((x) => x.route.gates.length)) {
+  for (const m of FLIGHTS.filter((x) => x.route.gates.length && !x.route.courier)) {
     const minNear = m.route.quizPlaza ? 5 : 25;
     const w = worldOf(m);
     const pts = [{ ...m.route.start, y: 0 }, ...m.route.gates];

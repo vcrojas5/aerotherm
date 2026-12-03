@@ -32,15 +32,15 @@ const M = Object.fromEntries(MISSIONS.map((m) => [m.id, m]));
 const n = (k) => ["no", "one", "two", "three", "four", "five", "six"][k] ?? String(k);
 export const ROADMAP = [
   { id: "first-delivery", city: "New York", lon: -74.0, lat: 40.7, icon: "liberty", head: [0, 0], label: "below",
-    place: "New York", goal: `Your first job: ${n(M["first-delivery"].quiz.length)} quiz gates through Midtown Manhattan, from the Empire State to Central Park, then down onto the hospital roof. Fly through the right answer.` },
+    place: "New York", goal: `Your first job: pick up medicine at the foot of the Statue of Liberty, fly ${n(M["first-delivery"].quiz.length)} quiz gates through Midtown Manhattan and drop it on the hospital roof by Central Park. Fly through the right answer.` },
   { id: "cool-budget", city: "San Francisco", lon: -122.4, lat: 37.8, icon: "bridge", head: [-52, -40], label: "above",
-    place: "San Francisco", goal: `Take over a drone with hot ESCs on a ${M["cool-budget"].ambient} °C day. Its fans run on a ${Math.round(M["cool-budget"].coolingCharge * 1000)} mWh cooling charge: spend it well or the ESCs cut out.` },
+    place: "San Francisco", goal: `Take over a drone with hot ESCs on a ${M["cool-budget"].ambient} °C day, pick up an insulin cooler and fly it across town under the Golden Gate. Its fans run on a ${Math.round(M["cool-budget"].coolingCharge * 1000)} mWh cooling charge: spend it well or the ESCs cut out.` },
   { id: "dinner-rush", city: "Los Angeles", lon: -118.2, lat: 34.1, icon: "palm", head: [-44, 40], label: "below",
-    place: "Los Angeles", goal: "A warm night and half a battery: tacos, donuts and hot dogs to pick up and drop on the customers' roofs before the 20 % reserve cuts the power." },
+    place: "Los Angeles", goal: "A warm night and half a battery: tacos, burgers for Prof. Penkova at USC, donuts and hot dogs to pick up and drop on the customers' roofs before the 20 % reserve cuts the power." },
   { id: "street-race", city: "Paris", lon: 2.35, lat: 48.9, icon: "eiffel", head: [0, 0], label: "below",
-    place: "Paris", goal: `One lap of Paris on a ${M["street-race"].ambient} °C night, through the Eiffel Tower, against ${n(M["street-race"].rivals.length)} drones. Boost on the straights: the fans can't cool your motors, only easing off does.` },
+    place: "Paris", goal: `Every drone picks up croissants on the Pont Alexandre III, then one lap of Paris on a ${M["street-race"].ambient} °C night, through the Eiffel Tower, against ${n(M["street-race"].rivals.length)} drones. Boost on the straights: the fans can't cool your motors, only easing off does.` },
   { id: "fan-failure", city: "Giza", lon: 31.1, lat: 30.0, icon: "pyramids", head: [0, 0], label: "below",
-    place: "Giza", goal: `Take over a hot drone at ${M["fan-failure"].ambient} °C and race it past the pyramids to the hospital. On the way, its cooling fans will fail.` },
+    place: "Giza", goal: `Take over a hot drone at ${M["fan-failure"].ambient} °C, pick up antivenom on the Sphinx's head and race it past the pyramids to the hospital. On the way, its cooling fans will fail.` },
 ].map((r) => { const [x, y] = project(r.lon, r.lat); return { ...r, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }; });
 
 // Which deliveries can be flown. `starsOf(id)` gives the best stars so
