@@ -182,7 +182,7 @@ function figCube(f) {
 
 // Horizontal bars.
 function figBars(f) {
-  const n = f.rows.length, rowH = Math.min(62, 250 / n), top = 58 + (250 - rowH * n) / 2;
+  const n = f.rows.length, rowH = Math.min(74, 250 / n), top = 58 + (250 - rowH * n) / 2;
   const max = Math.max(...f.rows.map((r) => r.value)) * 1.05 || 1;
   const bx = 184, bw = 300;
   const rows = f.rows.map((r, i) => {

@@ -28,6 +28,8 @@ import { cachedTrial, peekTrial, trialKey } from "../sim/trial.js";
 import { STRATEGY_INFO, fmtClock } from "./hud.js";
 import { mountSinkView } from "./sinkView3d.js";
 import { icon } from "./icons.js";
+import { playDidYouKnow } from "./cutscene.js";
+import { hasDidYouKnow } from "../sim/didyouknow.js";
 
 const FAN_ORDER = ["Passive", "Optimized", "Continuous", "Adaptive"];
 const SERIES = [["esc", "#5fd3f3", "ESC"], ["motor", "#ff8a3d", "Motor"], ["battery", "#b59cff", "Battery"]];
@@ -118,6 +120,7 @@ export function levelSetup(screens, mission, { progress, kicker, ftTag }) {
         <div class="su-kick"><span class="bf-kicker">${kicker}</span>${ftTag}</div>
         <h2>${mission.title}</h2>
       </div>
+      ${hasDidYouKnow(mission) ? `<button class="btn small su-dyk" data-act="dyk" title="Replay this level's Did you know? cards">${icon("book", "ico")}Did you know?</button>` : ""}
     </header>
     <p class="bf-goal">${mission.brief[0] ?? mission.tagline}</p>
     <div class="su-grid">
@@ -392,6 +395,7 @@ export function levelSetup(screens, mission, { progress, kicker, ftTag }) {
     screens.actions.startMission(mission, { strategy, ambient, payload, tutorial, design: dKey() });
   });
   $('[data-act="back"]').addEventListener("click", () => screens.roadmap(mission.id));
+  $('[data-act="dyk"]')?.addEventListener("click", () => playDidYouKnow(screens.root, mission, { force: true, progress, onDone: () => screens.briefing(mission) }));
 
   refreshSink();
   runFans();

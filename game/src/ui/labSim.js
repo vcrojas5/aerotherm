@@ -122,7 +122,7 @@ function plot(cv, o) {
     if (s.endLabel && last && n === pts.length) {
       const p = last;
       g.fillStyle = "#c9d5e0"; g.font = "600 11px 'Plex Cond', sans-serif"; g.textBaseline = "middle";
-      g.fillText(s.endLabel, X(p.t) + 4, Y(s.get(p)) - 8);
+      g.textAlign = "right"; g.fillText(s.endLabel, X(p.t) - 2, Y(s.get(p)) - 9); g.textAlign = "left";   // inside the plot, clear of the limit tags
       g.font = "500 12px 'Plex Cond', sans-serif";
     }
   }
@@ -208,7 +208,7 @@ export function openTestLab(screens, { tabs, mission }) {
         </section>
         <section class="lab-card ls-sink">
           <h3>Heat sink <span class="lab-tag ls-kind">${isBaseline(design) ? "Baseline" : "Custom"}</span></h3>
-          <div class="sink3d"><span class="sink3d-tag" title="Drag to turn it"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 11-2.3-5.7M20 4v4h-4"/></svg>360°</span></div>
+          <div class="sink3d"><span class="sink3d-tag" title="Drag to turn it"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 11-2.3-5.7M20 4v4h-4"/></svg>360°</span><p class="design-bad ls-bad" role="alert" hidden></p></div>
           ${Object.entries(DESIGN_RANGE).map(([k, r]) => slider(r.label, `data-d="${k}"`, r, design[k], fmtD(k, design[k]))).join("")}
           <div class="lab-chips"></div>
         </section>
@@ -283,8 +283,11 @@ export function openTestLab(screens, { tabs, mission }) {
       <span><b>${chk.areaCm2?.toFixed(0) ?? "–"} cm²</b> cooling area</span>
       <span><b>${chk.sinkMassG?.toFixed(1) ?? "–"} g</b> each</span>
       <span class="${chk.valid ? "ok" : "bad"}"><b>Re ${chk.re ? Math.round(chk.re) : "–"}</b> of 2300 max</span>
-      ${p.massTargetG && totalG != null ? `<span class="${totalG <= p.massTargetG + 1e-9 ? "ok" : "bad"} ls-ft05" title="FT-05: all four heat sinks, ${p.massTargetG} g or less"><b>${totalG.toFixed(1)} g</b> of ${p.massTargetG} g</span>` : ""}
-      ${chk.valid ? "" : `<p class="design-bad" role="alert">${esc(chk.reason)}</p>`}`;
+      ${p.massTargetG && totalG != null ? `<span class="${totalG <= p.massTargetG + 1e-9 ? "ok" : "bad"} ls-ft05" title="FT-05: all four heat sinks, ${p.massTargetG} g or less"><b>${totalG.toFixed(1)} g</b> of ${p.massTargetG} g</span>` : ""}`;
+    // the model's refusal sits over the 3D view, so the panel never changes size
+    const bad = $(".ls-bad");
+    bad.hidden = chk.valid;
+    bad.textContent = chk.valid ? "" : chk.reason;
     $(".ls-kind").textContent = isBaseline(design) ? "Baseline" : "Custom";
     const go = $('[data-act="go"]');
     go.disabled = !chk.valid;
@@ -465,7 +468,8 @@ export function openTestLab(screens, { tabs, mission }) {
     // the inputs no longer match the run on screen: show the setup, ready to run
     cancelAnimationFrame(raf); closePop();
     const run = findRun();
-    if (run && sameInputs(run.inputs, inputs())) { if (!play || play.run !== run) { play = { run, cursor: run.result?.durationS ?? 0, done: true }; } }
+    // back to the inputs of a finished run: show it again; a run left half-played is not shown as finished
+    if (run && run.complete && sameInputs(run.inputs, inputs())) play = { run, cursor: run.result?.durationS ?? 0, done: true };
     else play = null;
     draw();
   }
@@ -528,7 +532,7 @@ export function openTestLab(screens, { tabs, mission }) {
     $(".ls-hint").textContent = res && play?.done ? "Click the chart to change the fans from that moment" : "";
     cv.temps.setAttribute("aria-label", res ? `Temperatures over ${fmtClock(T)}: ESC peak ${res.peak.esc.toFixed(1)} °C, motor ${res.peak.motor.toFixed(1)} °C, battery ${res.peak.battery.toFixed(1)} °C` : "Temperatures (not run yet)");
     const ready = $(".ls-ready");
-    if (!run) { ready.hidden = false; ready.innerHTML = `<button class="btn primary" data-act="run2">${PLAY_ICON}Run simulation</button>`; ready.querySelector("button").addEventListener("click", runNow); }
+    if (!run) ready.hidden = true;   // ready to run: the Run button above glows
     else if (!res) { ready.hidden = false; ready.innerHTML = `<p class="ls-err">${icon("warn", "ico")}The model can't simulate this setup: ${esc(run.error)}</p>`; }
     else ready.hidden = true;
 
@@ -658,7 +662,7 @@ export function openTestLab(screens, { tabs, mission }) {
   // ------------------------------------------------ run button
   function runNow() { const run = newRun(); paintRuns(); start(run, 0); }
   $('[data-act="run"]').addEventListener("click", runNow);
-  el.addEventListener("keydown", (e) => { if (e.key === "Escape" && !pop.hidden) { e.stopPropagation(); closePop(); } });
+  el.addEventListener("keydown", (e) => { if (e.key === "Escape" && !pop.hidden) { e.stopPropagation(); pop.querySelector('[data-pop="close"]').click(); } });
 
   // redraw the charts when their size changes (window resize)
   const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => draw()) : null;
@@ -668,7 +672,7 @@ export function openTestLab(screens, { tabs, mission }) {
   paintChips();
   // the run on screen when the lab was left, if it still matches; a first visit shows one at once
   const prev = findRun();
-  if (prev && sameInputs(prev.inputs, inputs())) play = { run: prev, cursor: prev.result?.durationS ?? 0, done: true };
+  if (prev && prev.complete && sameInputs(prev.inputs, inputs())) play = { run: prev, cursor: prev.result?.durationS ?? 0, done: true };
   else if (!store.runs.length) { const run = newRun(); play = { run, cursor: run.result?.durationS ?? 0, done: true }; finish(run); }
   draw();
 

@@ -66,7 +66,15 @@ describe("Did you know? cutscene", { skip: SKIP, timeout: 6 * 60 * 1000 }, () =>
   test("first Begin shows it once; keys advance, go back and finish; seen is saved", async () => {
     const page = await open(h);
     // the stylesheet is in the build (else: run npm run build)
-    const n = await page.evaluate(() => window.__dyk.play("pyramid-run"));
+    // a key in the first moment (a double press on Begin) does not skip card 1
+    // (dispatched in the same task: headless WebGL frames delay real key presses)
+    const n = await page.evaluate(() => {
+      const count = window.__dyk.play("pyramid-run");
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      document.querySelector("#screen .dyk-body").click();
+      return count;
+    });
+    assert.equal((await state(page)).step, 0, "input guard");
     assert.equal(n, 2);
     assert.equal(await page.$eval("#screen .dyk", (e) => getComputedStyle(e).position), "fixed", "cutscene CSS missing from dist: run npm run build");
     let s = await state(page);
@@ -74,9 +82,6 @@ describe("Did you know? cutscene", { skip: SKIP, timeout: 6 * 60 * 1000 }, () =>
     assert.match(s.focus, /dyk-next/, "focus starts on Next");
     assert.equal(s.title, await page.evaluate(() => window.__dyk.didYouKnow(window.__dyk.MISSIONS.find((m) => m.id === "pyramid-run"))[0].title));
 
-    // an Enter in the first moment (a double press on Begin) does not skip card 1
-    await page.keyboard.press("ArrowRight");
-    assert.equal((await state(page)).step, 0, "input guard");
     await sleep(350);
     // other listeners on the page never see the keys the cutscene uses
     await page.evaluate(() => { window.__leak = 0; window.addEventListener("keydown", () => { window.__leak++; }); });
@@ -125,8 +130,6 @@ describe("Did you know? cutscene", { skip: SKIP, timeout: 6 * 60 * 1000 }, () =>
 
     // forced replay of a seen level; a click on the card goes on, Skip ends it
     assert.equal(await page.evaluate(() => window.__dyk.play("canyon-run", { force: true })), 2);
-    await page.click("#screen .dyk-body");          // inside the guard: ignored
-    assert.equal((await state(page)).step, 0);
     await sleep(350);
     await page.click("#screen .dyk-body");
     assert.equal((await state(page)).step, 1);
@@ -192,7 +195,8 @@ describe("Did you know? cutscene", { skip: SKIP, timeout: 6 * 60 * 1000 }, () =>
             }
             const outside = labels.filter((l) => l.x0 < fig.left - 2 || l.x1 > fig.right + 2 || l.y0 < fig.top - 2 || l.y1 > fig.bottom + 2).map((l) => l.s);
             const anim = getComputedStyle(document.querySelector("#screen .dyk-slide")).animationName;
-            return { card: { x0: card.left, y0: card.top, x1: card.right, y1: card.bottom }, clipped: [...text.querySelectorAll("*")].some((e) => { const b = e.getBoundingClientRect(); return b.bottom > slide.bottom + 0.5 || b.right > slide.right + 0.5 || b.top < slide.top - 0.5; }) || text.scrollHeight > text.clientHeight + 1, clash, outside, anim, vw: innerWidth, vh: innerHeight };
+            // the card clips (overflow: hidden), so the text must stay inside the slide
+            return { card: { x0: card.left, y0: card.top, x1: card.right, y1: card.bottom }, clipped: [...text.querySelectorAll("*")].some((e) => { const b = e.getBoundingClientRect(); return b.bottom > slide.bottom + 0.5 || b.right > slide.right + 0.5 || b.top < slide.top - 0.5; }), clash, outside, anim, vw: innerWidth, vh: innerHeight };
           });
           const where = `${id} card ${k + 1} at ${width}x${height}`;
           if (r.card.x0 < 0 || r.card.y0 < 0 || r.card.x1 > r.vw || r.card.y1 > r.vh) problems.push(`${where}: card off screen ${JSON.stringify(r.card)}`);

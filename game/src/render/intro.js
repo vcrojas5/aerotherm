@@ -19,10 +19,8 @@
 
 import * as THREE from "three";
 
-const UP = new THREE.Vector3(0, 1, 0);
 const smooth = (x) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 const easeInOut = (x) => { const t = Math.min(1, Math.max(0, x)); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
-const easeOut = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
 const lerp = (a, b, t) => a + (b - a) * t;
 const hex = (c) => `#${c.toString(16).padStart(6, "0")}`;
 const FAN_TEXT = { Passive: "Fans off", Optimized: "Auto fans", Continuous: "Fans on max", Adaptive: "Fan ramp" };
@@ -77,7 +75,8 @@ function shotFaults(probe, pos, subject) {
 }
 
 export class Intro {
-  // scene: GameScene; session: Session; race: bool; reduced: bool (no camera moves)
+  // scene: GameScene; session: Session; reduced: no camera moves (a still shot);
+  // parent/before: where the overlay goes; onDone: called when it ends (not on stop())
   constructor({ scene, session, reduced = false, parent = document.body, before = null, onDone = () => {} }) {
     this.scene = scene; this.s = session; this.onDone = onDone;
     this.reduced = reduced;
@@ -92,7 +91,7 @@ export class Intro {
     this.hemiBase = scene.hemi.intensity;
     this.fill = session.map.theme?.night ? 1.8 : 1;
     this.baseFov = this.cam.fov;
-    this.v = new THREE.Vector3(); this.l = new THREE.Vector3();
+    this.v = new THREE.Vector3();
     // the follow camera starts settled behind the drone (it may still hold
     // the menu's pose), so the live end pose of the last shot is steady
     const c0 = this.chasePose();

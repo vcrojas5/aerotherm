@@ -467,6 +467,9 @@ svg.board .dirlbl { font-size: 13px; fill: var(--paper); }
 .keys-big kbd { font-size: 0.95em; min-width: 34px; padding: 3px 9px; }
 .big-foot { margin-top: 16px; font-size: clamp(16px, 1.5vw, 19px); color: var(--air); font-weight: 600; }
 #hud.tut-big .prompt { display: none; }
+/* First Delivery opens on a quiz gate: its question waits until the
+   big "How to fly" card is gone (you are up and moving), so they never stack */
+#hud.tut-big .panel.quiz { display: none; }
 
 /* one marker per quiz answer ring, same size, each in its ring's colour */
 .marker.quizmark { display: grid; place-items: center; font-weight: 700; font-size: 15px; text-shadow: 0 1px 2px rgba(0,0,0,0.7); }
@@ -1290,17 +1293,20 @@ h2 .ft-tag { margin: 0 0 0 10px; font-size: 13px; }
 .ls-setup .slider { grid-template-columns: 92px 1fr 62px; gap: 8px; margin: 5px 0; font-size: 14px; }
 .ls-setup .slider > span { color: var(--muted); font-weight: 600; }
 .ls-setup .slider.locked { opacity: 0.55; }
+.ls-pane[data-pane="parts"] .slider { grid-template-columns: 122px 1fr 54px; }
 .ls-setup .slider.locked input { cursor: not-allowed; }
 .ls-cond .lab-fans { margin-top: 8px; }
 .ls-cond .lab-fans .choice { height: 34px; font-size: 15px; }
 .ls-cond .lab-fans .choice:disabled { cursor: not-allowed; opacity: 0.5; }
 .ls-cond .lab-fans .choice[aria-pressed="true"]:disabled { opacity: 0.8; }
 .ls-sink { flex: 1; display: flex; flex-direction: column; }
-.ls-sink .sink3d { flex: 1; min-height: 120px; max-height: 300px; height: auto; margin: 0 0 4px; }
+/* a fixed height (scaled to the window), so moving a slider never makes the 3D view jump */
+.ls-sink .sink3d { flex: none; height: clamp(160px, calc(100vh - 670px), 230px); margin: 0 0 4px; }
 .ls-sink .lab-chips { margin-top: 6px; gap: 5px; }
 .ls-sink .lab-chips span { font-size: 12.5px; padding: 3px 8px; }
 .ls-sink .lab-chips b { font-size: 13.5px; }
 .ls-sink .design-bad { font-size: 13px; padding: 7px 10px; margin-top: 8px; }
+.ls-sink .sink3d .ls-bad { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 2; margin: 0; cursor: default; background: rgba(60,14,12,0.92); }
 .ls-link { background: none; border: 0; padding: 4px 0 0; color: var(--air); font: inherit; font-size: 13px; cursor: pointer; }
 .ls-link:hover { text-decoration: underline; }
 
@@ -1311,7 +1317,9 @@ h2 .ft-tag { margin: 0 0 0 10px; font-size: 13px; }
 .ls-desc { display: block; font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ls-run { display: inline-flex; align-items: center; gap: 8px; padding: 10px 20px; font-size: 17px; white-space: nowrap; }
 .ls-run .ico { width: 18px; height: 18px; }
-.ls-run.ready { box-shadow: 0 0 0 4px rgba(95,211,243,0.2); }
+.ls-run.ready { box-shadow: 0 0 0 4px rgba(95,211,243,0.22); animation: ls-pulse 1.6s ease-in-out infinite; }
+@keyframes ls-pulse { 50% { box-shadow: 0 0 0 7px rgba(95,211,243,0.08); } }
+@media (prefers-reduced-motion: reduce) { .ls-run.ready { animation: none; } }
 .ls-timeline { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; }
 .ls-clock b { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .ls-clock span { font-size: 13.5px; color: var(--muted); margin-left: 4px; font-variant-numeric: tabular-nums; }
@@ -1413,3 +1421,7 @@ h2 .ft-tag { margin: 0 0 0 10px; font-size: 13px; }
 .rp-gap .arr { font-size: 11px; color: var(--muted); }
 .rp-gap i { width: 9px; height: 9px; border-radius: 50%; }
 .rp-gap b { min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* setup: replay the level's Did you know? cards */
+.bf-head .su-dyk { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.bf-head .su-dyk .ico { width: 16px; height: 16px; }

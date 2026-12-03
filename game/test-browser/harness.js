@@ -59,7 +59,9 @@ export async function launch({ headless = true } = {}) {
     // flyover (render/intro.js), so a test that starts a flight gets the
     // start lights straight away, as before the intro existed. The intro
     // has its own tests (intro.test.js), which pass intro: true.
-    async page({ width = 1280, height = 800, dpr = 1, storage = null, intro = false } = {}) {
+    // cutscenes: false (the default) likewise skips the "Did you know?"
+    // cards on Begin (ui/cutscene.js has its own tests).
+    async page({ width = 1280, height = 800, dpr = 1, storage = null, intro = false, cutscenes = false } = {}) {
       const page = await browser.newPage();
       await page.setViewport({ width, height, deviceScaleFactor: dpr });
       const errors = [];
@@ -71,6 +73,7 @@ export async function launch({ headless = true } = {}) {
       await page.goto(url, { waitUntil: "load" });
       await page.waitForFunction(() => window.__aerotherm?.game && document.querySelector("#screen section"), { timeout: 20000 });
       if (!intro) await page.evaluate(() => window.__aerotherm.setIntros(false));
+      if (!cutscenes) await page.evaluate(() => window.__aerotherm.setCutscenes(false));
       page.errors = errors;
       return page;
     },

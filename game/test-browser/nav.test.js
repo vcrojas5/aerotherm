@@ -209,13 +209,16 @@ describe("Navigation, rivals, x-ray labels and fan names", { skip: SKIP, timeout
     const text = await page.$eval("#hud", (e) => e.innerText);
     assert.doesNotMatch(text, /\b(Passive|Continuous|Adaptive)\b/);
     // Test Lab: buttons and the change explanation
-    await startMission(page, "test-lab").catch(() => null);
-    if (await page.evaluate(() => window.__aerotherm.game.session?.mission.free)) {
-      await page.evaluate(() => window.__aerotherm.advance(0.3));
-      assert.deepEqual(await page.$$eval("#hud .lab-fans [data-s]", (bs) => bs.map((b) => b.textContent)), ["Off", "Auto", "Max", "Ramp"]);
-      await page.evaluate(() => { window.__aerotherm.hud.toggleSide("lab"); document.querySelector('#hud .lab-fans [data-s="Continuous"]').click(); window.__aerotherm.advance(0.3); });
-      assert.match(await page.$eval("#hud .lab .effect .what", (e) => e.textContent), /^Cooling \w+ → Max/);
-    }
+    // the Test Lab's test flight (lab screen -> Start test flight)
+    await page.evaluate(() => { window.__aerotherm.toMenu(); window.__aerotherm.screens.roadmap(); });
+    await page.click('#screen .sec-tabs [data-a="lab"]');
+    await page.click('#screen [data-act="go"]');
+    await page.waitForFunction(() => window.__aerotherm.game.state === "play" && window.__aerotherm.game.session.mission.free);
+    await page.evaluate(() => window.__aerotherm.advance(0.3));
+    assert.deepEqual(await page.$$eval("#hud .lab-fans [data-s]", (bs) => bs.map((b) => b.textContent)), ["Off", "Auto", "Max", "Ramp"]);
+    await page.evaluate(() => { window.__aerotherm.hud.toggleSide("lab"); document.querySelector('#hud .lab-fans [data-s="Continuous"]').click(); window.__aerotherm.advance(0.3); });
+    assert.match(await page.$eval("#hud .lab .effect .what", (e) => e.textContent), /^Cooling (Off|Auto|Ramp) → Max/);
+    assert.match(await page.$eval("#hud .hud-objective", (e) => e.textContent), /fans Max/);
     assert.deepEqual(page.errors, []);
     await page.close();
   });

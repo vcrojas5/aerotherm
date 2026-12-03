@@ -356,6 +356,6 @@ function start() {
     const n = Math.round(seconds * 60);
     for (let i = 0; i < n; i++) { virtualNow += 1000 / 60; tick(1 / 60, virtualNow); }
   }
-  window.__aerotherm = { setIntros: (on) => { introsOn = !!on; }, skipIntro, music: () => music, audio, game, scene, hud, input, screens, progress, beginFlight, toMenu, endTest, advance, realtime: () => { manual = false; },
+  window.__aerotherm = { setIntros: (on) => { introsOn = !!on; }, setCutscenes: (on) => { screens.cutscenesOn = !!on; }, skipIntro, music: () => music, audio, game, scene, hud, input, screens, progress, beginFlight, toMenu, endTest, advance, realtime: () => { manual = false; },
     autopilot: (on, opts = { aggression: 0.85, climbStyle: "paced", heatCaution: 8 }) => { autopilot = on ? new AIPilot(opts) : null; } };
 }

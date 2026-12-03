@@ -25,6 +25,7 @@ import { DESIGN_RANGE, BASELINE_DESIGN, checkDesign, isBaseline } from "../sim/d
 import { hoverForecast } from "../sim/forecast.js";
 import { levelSetup } from "./setup.js";
 import { openTestLab } from "./labSim.js";
+import { playDidYouKnow } from "./cutscene.js";
 
 export const progress = new Progress(browserStorage());
 
@@ -256,7 +257,12 @@ export class Screens {
     el.querySelector('[data-a="back"]').addEventListener("click", () => this.menu());
     this.wireToolbar(el, () => this.roadmap(sel.id));
     // Begin opens the level's setup; you start from there
-    el.querySelector('[data-a="begin"]')?.addEventListener("click", () => this.briefing(m));
+    // Begin: the level's "Did you know?" cards the first time (then only
+    // on replay from the setup), then its setup
+    el.querySelector('[data-a="begin"]')?.addEventListener("click", () => {
+      if (this.cutscenesOn === false) return this.briefing(m);
+      playDidYouKnow(this.root, m, { progress, onDone: () => this.briefing(m) });
+    });
     el.querySelector('[data-a="go-next"]')?.addEventListener("click", () => this.roadmap(next.id));
     this.wireTabs(el);
   }
