@@ -1,0 +1,368 @@
+// ============================================================
+// Procedural delivery drone. Every dimension is taken from the
+// parameter set the physics uses (parameters.py), so what you see
+// is the hardware being simulated:
+//   650 mm wheelbase, 15 x 5 in (381 mm) carbon propellers,
+//   MN4014 motors 44.7 mm x 34.5 mm, Tattu 6S battery 177 x 66 x 58 mm,
+//   T-Motor AIR 40A ESC, 40 x 40 mm aluminium heat sink with the
+//   actual fin count / height / thickness, Noctua 40 x 40 x 20 mm fan.
+// Part geometry is shared with the hangar (droneParts.js).
+//
+// Normal view: real materials (carbon, machined aluminium, painted
+// shell); a part only glows when it gets really hot. X-ray (key X and
+// the inset camera): the shell fades and the thermal parts are
+// coloured on the inferno scale by their live simulated temperature.
+// ============================================================
+
+import * as THREE from "three";
+import { inferno, tempToT } from "./thermalColor.js";
+import { glowTexture } from "./environment.js";
+import {
+  layout, boxSide, GROUND_CLEARANCE, ESC_Z, armAngle, frameGeometries, motorGeometry, propGeometry, propDiscGeometry,
+  escGeometry, sinkGeometry, fanFrameGeometry, fanRotorGeometry, createCanopy, payloadGeometry, merge, MATERIALS, THERMAL_LOOK,
+} from "./droneParts.js";
+
+// Props are drawn as a faint motion-blur disc while spinning (a real
+// 6000 rpm prop is invisible to the eye and to a 60 fps frame); the solid
+// blades show only when the prop is stopped or barely turning.
+const VISUAL_MAX_RPM = 380;   // disc / fan rotation drawn slower (avoids strobing)
+const BLADES_BELOW_RPM = 400;
+const ARM_BOTTOM = 0.012;   // just under the 20 mm arm tube
+
+function thermalMaterial(look) {
+  const m = new THREE.MeshStandardMaterial({ color: look.color, roughness: look.roughness, metalness: look.metalness, emissive: 0x000000, vertexColors: true });
+  m.userData.look = look;
+  return m;
+}
+
+function setThermal(mat, tempC, xray) {
+  const t = tempToT(tempC);
+  const [r, g, b] = inferno(t);
+  const look = mat.userData.look;
+  if (xray) {
+    mat.color.setRGB(r * 0.6, g * 0.6, b * 0.6);
+    mat.metalness = 0.1; mat.roughness = 0.6;
+    mat.emissive.setRGB(r, g, b);
+    mat.emissiveIntensity = 0.55 + 0.9 * Math.min(1, Math.max(0, t));
+  } else {
+    mat.color.setHex(look.color);
+    mat.metalness = look.metalness; mat.roughness = look.roughness;
+    mat.emissive.setRGB(r, g * 0.6, b * 0.4);
+    mat.emissiveIntensity = Math.max(0, t - 0.45) * 0.8; // only glows when really hot
+  }
+}
+
+// X-ray "ghost glass": bright at grazing angles (a Fresnel rim), almost
+// clear face-on, additive and depth-free, so the shell's shape reads as an
+// outline you look straight through.
+function ghostMaterial(color = 0x8fdcff, { base = 0.035, strength = 0.85, power = 2.4 } = {}) {
+  return new THREE.ShaderMaterial({
+    uniforms: { color: { value: new THREE.Color(color) }, base: { value: base }, strength: { value: strength }, power: { value: power } },
+    vertexShader: "varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }",
+    fragmentShader: "uniform vec3 color; uniform float base, strength, power; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), power); gl_FragColor = vec4(color * (base + f * strength), 1.0); }",
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+  });
+}
+
+const CORNERS = [[-1, -1, "CW"], [1, -1, "CCW"], [1, 1, "CW"], [-1, 1, "CCW"]]; // diagonal pairs share direction
+
+// rival: { night } for an AI racer: it gets a beacon in its own colour,
+// bigger position lights and a faintly lit shell, so it can be picked out
+// against a busy (or dark) city. The player's drone never gets these.
+export function createDrone({ color = 0xc34b30, accent = 0xf2efe8, params, pod = "parcel", rival = null }) {
+  const P = params;
+  const L = layout(P);
+  const group = new THREE.Group();
+  group.rotation.order = "YXZ";
+  const half = L.half;                                 // 0.325 m centre-to-motor
+  const sink = P.heatsink;
+
+  // ---------------- frame: carbon plates, arms, landing gear + hardware
+  const corners = CORNERS.map(([sx, sz, dir]) => ({ sx, sz, dir }));
+  const frame = frameGeometries(P, corners);
+  const carbonMat = MATERIALS.carbon();
+  group.add(new THREE.Mesh(frame.carbon, carbonMat));
+  group.add(new THREE.Mesh(frame.hardware, MATERIALS.hardware()));
+
+  // ---------------- painted shell (see-through in x-ray mode)
+  const canopy = createCanopy(P, { color, accent });
+  group.add(canopy.group);
+  // its x-ray twin: same geometry, ghost glass
+  const ghostShellMat = ghostMaterial(0x8fdcff);
+  const ghostCanopy = canopy.group.clone();
+  ghostCanopy.traverse((o) => { if (o.isMesh) { o.material = ghostShellMat; o.castShadow = false; } });
+  ghostCanopy.visible = false;
+  group.add(ghostCanopy);
+
+  // Battery under the shell: 177 (along z) x 66 (x) x 58 (y) mm
+  const batteryMat = thermalMaterial(THERMAL_LOOK.battery);
+  const battery = new THREE.Mesh(merge([new THREE.BoxGeometry(P.battery.width, P.battery.height, P.battery.length)]), batteryMat);
+  battery.position.y = L.batteryY;
+  group.add(battery);
+
+  // Payload hanging under the body. A cardboard parcel, or for food
+  // deliveries an insulated pod. Its size follows the live payload mass.
+  const payloadMat = new THREE.MeshStandardMaterial(pod === "food"
+    ? { color: 0x1f8a7a, roughness: 0.45, vertexColors: true, transparent: true }
+    : { color: 0xc49a5e, roughness: 0.92, vertexColors: true, transparent: true });
+  const payload = new THREE.Mesh(payloadGeometry(pod), payloadMat);
+  group.add(payload);
+  const ghostPayload = new THREE.Mesh(payload.geometry, ghostMaterial(0xf2c98a, { base: 0.02, strength: 0.6, power: 2.0 }));
+  ghostPayload.visible = false;
+  payload.add(ghostPayload);
+  const label = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.22), new THREE.MeshStandardMaterial({ color: pod === "food" ? 0xf2c14e : 0xf4f1ea, roughness: 0.8, transparent: true }));
+  label.rotation.y = Math.PI;
+  label.position.set(0.22, 0.04, -0.507);
+  payload.add(label);
+  let shownMass = null;
+  function sizePayload(kg) {
+    if (kg === shownMass) return;
+    shownMass = kg;
+    const side = boxSide(kg);
+    payload.scale.set(side, side, side);
+    payload.position.y = L.podY(kg);
+  }
+  sizePayload(P.system.payload_mass);
+
+  // ---------------- thermal parts, merged across the four arms
+  // (all four motors / ESCs / sinks share one simulated temperature)
+  const motorMat = thermalMaterial(THERMAL_LOOK.motor);
+  const escMat = thermalMaterial(THERMAL_LOOK.esc);
+  const sinkMat = thermalMaterial(THERMAL_LOOK.sink);
+  const motorGeo = motorGeometry(P), escGeo = escGeometry(), sinkGeo = sinkGeometry(P), fanGeo = fanFrameGeometry();
+  const motors = [], escs = [], sinks = [], fans = [];
+  const branches = [];
+  const navLights = [];
+  const blades = { [-1]: propGeometry(P, -1), [1]: propGeometry(P, 1) };
+  const bladeMat = MATERIALS.prop();
+  const discMat = MATERIALS.disc();
+  const discGeo = propDiscGeometry(P);
+  const rotorGeo = fanRotorGeometry(), rotorMat = MATERIALS.fanRotor();
+  const lampCol = [];
+  for (const { sx, sz, dir } of corners) {
+    const b = { dir: dir === "CW" ? -1 : 1 };
+    const ang = armAngle(sx, sz);
+    const m = new THREE.Matrix4().makeRotationY(ang);
+    const place = (geo, y, z) => geo.clone().applyMatrix4(new THREE.Matrix4().makeTranslation(0, y, z).premultiply(m));
+    motors.push(place(motorGeo, L.motorY, half));
+    escs.push(place(escGeo, L.escY, ESC_Z));
+    sinks.push(place(sinkGeo, L.sinkY, ESC_Z));
+    fans.push(place(fanGeo, L.fanY, L.fanZ));
+
+    const arm = new THREE.Group();
+    arm.rotation.y = ang;          // local +z points out along the arm
+    group.add(arm);
+    b.arm = arm;
+
+    // Propeller: blades + motion-blur disc, spinning together
+    b.prop = new THREE.Group();
+    b.prop.position.set(0, L.propY, half);
+    arm.add(b.prop);
+    b.blades = new THREE.Mesh(blades[b.dir], bladeMat);
+    b.prop.add(b.blades);
+    b.disc = new THREE.Mesh(discGeo, discMat);
+    b.disc.position.y = 0.002;
+    b.disc.castShadow = false;
+    b.disc.renderOrder = 2;
+    b.prop.add(b.disc);
+
+    // Fan impeller at the inboard end of the sink, blowing outward
+    b.fanRotor = new THREE.Mesh(rotorGeo, rotorMat);
+    b.fanRotor.position.set(0, L.fanY, L.fanZ - 0.0035);
+    arm.add(b.fanRotor);
+
+    b.propAngle = Math.random() * Math.PI;
+    b.fanAngle = 0;
+    b.local = { escZ: ESC_Z, fanY: L.fanY, armAngle: ang, half };
+    // Navigation light under the arm end: red left (port), green right
+    // (starboard), white strobes at the back, like an aircraft. Front is -z.
+    const navColor = sz < 0 ? (sx < 0 ? 0xff2a2a : 0x2aff6a) : 0xffffff;
+    const lampZ = half - 0.03;
+    lampCol.push({ m, z: lampZ, color: new THREE.Color(navColor) });
+    navLights.push({ arm, color: navColor, strobe: sz > 0, z: lampZ });
+    branches.push(b);
+  }
+  group.add(new THREE.Mesh(merge(motors), motorMat));
+  group.add(new THREE.Mesh(merge(escs), escMat));
+  group.add(new THREE.Mesh(merge(sinks), sinkMat));
+  group.add(new THREE.Mesh(merge(fans), MATERIALS.fanFrame()));
+  for (const g of [...motors, ...escs, ...sinks, ...fans]) g.dispose();
+
+  // nav LEDs: small lenses (one mesh) plus a small glow each
+  const lampGeo = merge(lampCol.map(({ m, z, color }) => {
+    const s = new THREE.SphereGeometry(0.0045, 10, 8);
+    s.translate(0, -ARM_BOTTOM, z).applyMatrix4(m);
+    s.userData.tint = [color.r, color.g, color.b];
+    return s;
+  }));
+  const lamps = new THREE.Mesh(lampGeo, new THREE.MeshBasicMaterial({ vertexColors: true }));
+  group.add(lamps);
+
+  group.traverse((o) => { if (o.isMesh && o.material !== discMat && o !== lamps) o.castShadow = true; });
+  const navGlows = navLights.map((n) => {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: n.color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    sp.scale.setScalar(n.strobe ? 0.065 : 0.055);
+    sp.position.set(0, -ARM_BOTTOM - 0.003, n.z);
+    n.arm.add(sp);
+    return { sp, strobe: n.strobe };
+  });
+  let navT = Math.random() * 2;
+
+  // Rival marker. Real drones flying at night carry an anti-collision
+  // strobe visible for miles (FAA Part 107.29 asks for one visible at
+  // 3 statute miles); here a beacon in the rival's colour on top of the
+  // shell, always lit, with the aviation double flash. The scene sizes it
+  // so it never shrinks below a few pixels (scene.js, rival markers).
+  let beacon = null;
+  if (rival) {
+    // a halo in the rival's colour around a near-white hot core
+    const glow = (c, s) => {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: c, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false }));
+      sp.scale.setScalar(s); sp.renderOrder = 6;
+      return sp;
+    };
+    beacon = glow(new THREE.Color(color), 1);
+    beacon.add(glow(new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.7), 0.38));
+    beacon.position.set(0, L.batteryY + 0.1, 0);
+    beacon.userData.base = 0.32;
+    beacon.userData.local = beacon.position.clone();   // the scene nudges it toward the camera
+    group.add(beacon);
+    // position lights read at a distance (x2.5), the shell faintly lit in its colour
+    for (const g of navGlows) g.sp.scale.multiplyScalar(2.5);
+    canopy.shellMat.emissive.setHex(color);
+    canopy.shellMat.emissiveIntensity = rival.night ? 0.55 : 0.15;
+  }
+
+  // X-ray heat halos: a soft glow on each motor, ESC and the battery,
+  // coloured like the part and growing as it nears its own limit.
+  const halo = (parent, x, y, z, base) => {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending }));
+    sp.position.set(x, y, z); sp.visible = false; sp.renderOrder = 5; sp.userData.base = base;
+    parent.add(sp);
+    return sp;
+  };
+  const halos = {
+    motor: branches.map((b) => halo(b.arm, 0, L.motorY, half, 0.12)),
+    esc: branches.map((b) => halo(b.arm, 0, L.escY, ESC_Z, 0.1)),
+    battery: [halo(group, 0, L.batteryY, 0, 0.22)],
+  };
+  const PART_INDEX = { battery: 0, esc: 1, motor: 2 };
+
+  let xrayOn = false;
+  let lastTemps = null;
+
+  let lastAmbient = 25, lastLimits = { battery: P.battery.temp_limit, esc: P.esc.temp_limit, motor: P.motor.temp_limit };
+  function applyThermal() {
+    if (!lastTemps) return;
+    const [Tb, Te, Tm, Th] = lastTemps;
+    setThermal(batteryMat, Tb, xrayOn);
+    setThermal(motorMat, Tm, xrayOn);
+    setThermal(escMat, Te, xrayOn);
+    setThermal(sinkMat, Th, xrayOn);
+    for (const [part, list] of Object.entries(halos)) {
+      const T = lastTemps[PART_INDEX[part]];
+      const near = Math.min(1, Math.max(0, (T - lastAmbient) / Math.max(1, lastLimits[part] - lastAmbient)));
+      const [r, g, b] = inferno(tempToT(T));
+      for (const sp of list) {
+        sp.visible = xrayOn;
+        sp.material.color.setRGB(r, g, b);
+        sp.material.opacity = 0.25 + 0.75 * near;
+        sp.scale.setScalar(sp.userData.base * (0.8 + 1.4 * near));
+      }
+    }
+  }
+
+  // Materials that fade are created transparent (opacity 1 when solid),
+  // so switching x-ray never needs a shader rebuild (the inset camera
+  // toggles it every frame).
+  function setXray(on) {
+    xrayOn = on;
+    // the painted shell and the parcel give way to ghost-glass twins
+    canopy.group.visible = !on;
+    ghostCanopy.visible = on;
+    payloadMat.visible = !on;
+    label.visible = !on;
+    ghostPayload.visible = on;
+    // the carbon frame picks up a faint blueprint glow so the structure reads
+    carbonMat.emissive?.setHex(on ? 0x12324a : 0x000000);
+    applyThermal();
+  }
+
+  function setColors(c, a) { canopy.shellMat.color.set(c); if (a !== undefined) canopy.accentMat.color.set(a); }
+
+  // Apply simulated state to the model.
+  function update(sim, dt) {
+    navT += dt;
+    // a battery cut takes the power: the nav lights go out
+    for (const g of navGlows) g.sp.material.opacity = sim.powerLost ? 0 : g.strobe ? (navT % 1.2 < 0.08 || (navT % 1.2 > 0.2 && navT % 1.2 < 0.28) ? 1 : 0.05) : 0.8;
+    if (beacon) {
+      // steady glow, double flash every 1.2 s, half a beat after the white strobes
+      const ph = (navT + 0.6) % 1.2, flash = !sim.powerLost && (ph < 0.07 || (ph > 0.16 && ph < 0.23));
+      beacon.material.opacity = sim.powerLost ? 0 : flash ? 1 : 0.8;
+      beacon.children[0].material.opacity = beacon.material.opacity;
+      beacon.userData.flash = flash ? 1.5 : 1;
+    }
+    const pos = sim.flight.pos;
+    group.position.set(pos.x, pos.y + GROUND_CLEARANCE, pos.z);
+    sizePayload(sim.P.system.payload_mass);
+    const T = sim.flight.thrust;
+    const sin = Math.sin(sim.flight.yaw), cos = Math.cos(sim.flight.yaw);
+    let pitch = 0, roll = 0;
+    if (T.y > 0) {
+      const fwd = -sin * T.x - cos * T.z;
+      const right = cos * T.x - sin * T.z;
+      pitch = -Math.atan2(fwd, T.y);
+      roll = -Math.atan2(right, T.y);
+    }
+    // after a cut-out it tumbles as it falls, then lies tilted where it hit
+    if (sim.falling) { pitch = sim.fallTime * 2.4; roll = sim.fallTime * 1.3; }
+    else if (sim.crash && sim.crash.height > 0.5) { pitch = 0.3; roll = 0.45; }
+    group.rotation.set(pitch, sim.flight.yaw, roll);
+
+    lastTemps = sim.temps;
+    lastAmbient = sim.ambient ?? lastAmbient;
+    applyThermal();
+    const r = sim.lastRates;
+    const rpm = r ? r.rpm : 0;
+    const fan = r ? r.fan_speed : 0;
+    // disc fades in as the prop spools up; blades show only when (nearly) stopped
+    const spin = Math.min(1, rpm / 1500);
+    discMat.opacity = spin * (0.7 + 0.3 * Math.min(1, rpm / 6700));
+    const showBlades = rpm < BLADES_BELOW_RPM;
+    for (const b of branches) {
+      const vis = Math.min(rpm, VISUAL_MAX_RPM);
+      b.propAngle += b.dir * (vis / 60) * Math.PI * 2 * dt;
+      b.prop.rotation.y = b.propAngle;
+      b.blades.visible = showBlades;
+      b.disc.visible = spin > 0;
+      b.fanAngle += (fan * 5000 > 0 ? Math.min(fan * 5000, VISUAL_MAX_RPM) : 0) / 60 * Math.PI * 2 * dt;
+      b.fanRotor.rotation.z = b.fanAngle;
+    }
+  }
+
+  // World positions used by the airflow particle systems.
+  function anchors() {
+    group.updateMatrixWorld(true);
+    return branches.map((b) => {
+      const prop = new THREE.Vector3(0, L.propY, b.local.half);
+      const fanOut = new THREE.Vector3(0, b.local.fanY, b.local.escZ - sink.length / 2);
+      const m = new THREE.Matrix4().makeRotationY(b.local.armAngle);
+      prop.applyMatrix4(m).applyMatrix4(group.matrixWorld);
+      fanOut.applyMatrix4(m).applyMatrix4(group.matrixWorld);
+      const along = new THREE.Vector3(0, 0, 1).applyMatrix4(m).transformDirection(group.matrixWorld);
+      return { prop, fanOut, along };
+    });
+  }
+
+  // World positions for the x-ray part tags: a front motor, a front ESC
+  // (on the other arm, so tags don't overlap) and the battery.
+  function partAnchors() {
+    group.updateMatrixWorld(true);
+    const at = (obj) => obj.getWorldPosition(new THREE.Vector3());
+    return { motor: at(halos.motor[1]), esc: at(halos.esc[0]), battery: at(halos.battery[0]) };
+  }
+
+  setXray(false);
+  return { group, update, setXray, setColors, anchors, partAnchors, beacon, get xray() { return xrayOn; } };
+}
+

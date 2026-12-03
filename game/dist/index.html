@@ -1,0 +1,11 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>AeroTherm</title>
+<script>
+try {
+  const site = new URLSearchParams(location.search).get("streamlitUrl");
+  if (site && parent !== window) parent.postMessage({ isStreamlitMessage: true, type: "streamlit:componentReady", apiVersion: 1 }, new URL(site).origin);
+} catch (e) { /* not embedded */ }
+location.replace("aerotherm-game.html" + location.search + location.hash);
+</script>
+<a href="aerotherm-game.html">Open the game</a>

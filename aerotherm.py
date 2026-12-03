@@ -9,6 +9,15 @@ Experimental UAV Thermodynamics Laboratory
 
 import time
 
+import json
+import math
+import os
+import re
+import tempfile
+import threading
+import unicodedata
+
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -25,13 +34,17 @@ from live_engine import FlightTest
 # 1. APPLICATION CONFIGURATION
 # ============================================================
 
+# A direct link to the game: http://localhost:8501/?page=game
+GAME_PAGE = "05 / FLIGHT GAME"
+OPEN_GAME = st.query_params.get("page") == "game"
+
 st.set_page_config(
 
     page_title="UAV Thermal Management Laboratory",
 
     layout="wide",
 
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="collapsed" if OPEN_GAME else "expanded"
 )
 
 ROOT = Path(__file__).resolve().parent
@@ -167,6 +180,55 @@ st.markdown(
         letter-spacing: -0.08em;
         line-height: 1.2;
         color: #EAE5D8;
+    }
+
+    /* "Play the flight game" panel: same look as the instrument panel */
+    .st-key-game_callout {
+        background: #242622;
+        border-left: 6px solid #C34B30;
+        padding: 18px 22px;
+        margin: 6px 0 14px 0;
+    }
+
+    .game-callout-label {
+        color: #CBC5B6;
+        font-family: 'IBM Plex Mono', monospace;
+        font-size: 11px;
+        letter-spacing: 0.15em;
+    }
+
+    .game-callout-title {
+        color: #EAE5D8;
+        font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+        font-size: 34px;
+        font-weight: 700;
+        line-height: 1.1;
+        margin-top: 4px;
+    }
+
+    .game-callout-sub {
+        color: #CBC5B6;
+        font-family: 'Source Serif 4', Georgia, serif;
+        font-size: 16px;
+        margin-top: 4px;
+    }
+
+    .st-key-game_callout button[kind="primary"] {
+        min-height: 52px;
+        font-family: 'IBM Plex Mono', monospace;
+        letter-spacing: 0.08em;
+        font-weight: 600;
+    }
+
+    .st-key-game_callout button[kind="primary"]:hover {
+        background-color: #A53A25;
+        color: #EAE5D8;
+    }
+
+    /* the game's tab stands out from the other four */
+    .st-key-nav [role="radiogroup"] > :last-child [data-testid="stMarkdownContainer"] p {
+        color: #C34B30;
+        font-weight: 700;
     }
 
     .section-label {
@@ -2978,6 +3040,45 @@ def flight_console():
 # 12. APPLICATION NAVIGATION
 # ============================================================
 
+if "nav" not in ss:
+
+    ss.nav = GAME_PAGE if OPEN_GAME else "01 / FLIGHT TEST"
+
+
+def open_game():
+
+    ss.nav = GAME_PAGE
+
+
+# The game is easy to miss as the last of five small tabs, so every
+# other page shows a panel with one button that opens it.
+if ss.nav != GAME_PAGE:
+
+    with st.container(key="game_callout"):
+
+        text_col, button_col = st.columns([3, 1], vertical_alignment="center")
+
+        with text_col:
+
+            st.html("""
+            <div class="game-callout-text">
+                <div class="game-callout-label">05 / FLIGHT GAME</div>
+                <div class="game-callout-title">Fly the drone yourself.</div>
+                <div class="game-callout-sub">Missions, races and quiz gates
+                on this same thermal model, with a see-through drone.</div>
+            </div>
+            """)
+
+        with button_col:
+
+            st.button(
+                "PLAY THE FLIGHT GAME",
+                on_click=open_game,
+                type="primary",
+                use_container_width=True,
+                key="play_game"
+            )
+
 page = st.radio(
 
     "Laboratory navigation",
@@ -2990,13 +3091,26 @@ page = st.radio(
 
         "03 / RESEARCH ARCHIVE",
 
-        "04 / FIELD MANUAL"
+        "04 / FIELD MANUAL",
+
+        GAME_PAGE
     ],
 
     horizontal=True,
 
-    label_visibility="collapsed"
+    label_visibility="collapsed",
+
+    key="nav"
 )
+
+# Keep the address bar in step, so the game page can be bookmarked
+if page == GAME_PAGE:
+
+    st.query_params["page"] = "game"
+
+elif "page" in st.query_params:
+
+    del st.query_params["page"]
 
 
 # ============================================================
@@ -3438,6 +3552,467 @@ if page == "04 / FIELD MANUAL":
         loading is not coupled to aircraft
         dynamics.
         """
+    )
+
+
+# ============================================================
+# 16B. FLIGHT GAME PAGE
+# ============================================================
+
+# The game is a self-contained HTML file built from game/src
+# (npm run build). It runs the same thermal model as model.py,
+# ported to JavaScript and checked against it by game/test.
+
+GAME_FILE = Path(__file__).parent / "game" / "dist" / "aerotherm-game.html"
+GAME_DIR = GAME_FILE.parent
+
+
+# ------------------------------------------------------------
+# CLASS LEADERBOARD
+# ------------------------------------------------------------
+# The game runs as a Streamlit custom component: Streamlit serves
+# game/dist (its index.html opens aerotherm-game.html in the same
+# frame), and the game and this page talk through postMessage. When
+# a player saves a score, the game sends it here; it is checked and
+# kept in game_scores.json next to this file, and every open copy of
+# the game gets the shared boards back. The game falls back to its
+# own per-browser boards when it isn't embedded this way.
+#
+# On Streamlit Community Cloud files written by the app are not kept:
+# the class board starts empty again whenever the app restarts or is
+# redeployed. A Google Sheet or a small hosted database would keep it.
+
+SCORES_FILE = Path(
+    os.environ.get("AEROTHERM_SCORES_FILE") or ROOT / "game_scores.json"
+)
+
+# Missions with a leaderboard, in the game's order
+# (game/src/sim/missions.js; a browser test checks they match).
+GAME_MISSIONS = {
+    "first-delivery": "First Delivery",
+    "cool-budget": "Cool on a Budget",
+    "dinner-rush": "Dinner Rush",
+    "street-race": "Street Race",
+    "canyon-run": "Canyon Run",
+    "pyramid-run": "Pyramid Run",
+    "fan-failure": "Fan Failure",
+}
+
+GAME_STRATEGIES = {"Passive", "Optimized", "Continuous", "Adaptive", "Manual"}
+
+GAME_KEY = "flight_game"
+SCORES_KEPT = 25      # per mission, in the file
+SCORES_SENT = 8       # per mission, to the game (its board length)
+SCORES_SHOWN = 5      # per mission, in the table on this page
+SUBMIT_LIMIT = 10     # scores per minute from one browser tab
+BOARD_REFRESH_S = 15  # how often an open game page picks up new scores
+
+
+@st.cache_resource
+def scores_lock():
+
+    # One lock shared by every session (sessions are threads of one
+    # server process), held for each read and read-modify-write.
+    return threading.Lock()
+
+
+def clean_text(value, limit):
+
+    # Printable text only: control, format (e.g. right-to-left
+    # override), private-use and unassigned characters are dropped.
+    if not isinstance(value, str):
+
+        return ""
+
+    kept = "".join(
+        " " if unicodedata.category(ch).startswith("C") else ch
+        for ch in value
+    )
+
+    return " ".join(kept.split())[:limit].strip()
+
+
+def finite(value, low, high):
+
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+
+        return None
+
+    if not math.isfinite(value) or not low <= value <= high:
+
+        return None
+
+    return value
+
+
+def clean_entry(raw, new=False):
+
+    """One leaderboard row, or None if it isn't a plausible score."""
+
+    if not isinstance(raw, dict):
+
+        return None
+
+    total = finite(raw.get("total"), 0, 100_000)
+    seconds = finite(raw.get("time"), 0, 7_200)
+    stars = finite(raw.get("stars", 0), 0, 5)
+    grade = raw.get("grade")
+
+    if grade is not None:
+
+        grade = finite(grade, 0, 100)
+
+        if grade is None:
+
+            return None
+
+    if total is None or not seconds or stars is None:
+
+        return None
+
+    strategy = raw.get("strategy")
+
+    if strategy not in GAME_STRATEGIES:
+
+        strategy = "Other"
+
+    # The game marks your own row by name, score and date; a new
+    # score keeps the game's (UTC) date if it is within a day.
+    today = datetime.now(timezone.utc).date()
+
+    try:
+
+        day = datetime.strptime(str(raw.get("date")), "%Y-%m-%d").date()
+
+    except ValueError:
+
+        day = None
+
+    if day is None or (new and abs((day - today).days) > 1):
+
+        day = today
+
+    return {
+        "name": clean_text(raw.get("name"), 14) or "Pilot",
+        "total": int(round(total)),
+        "time": round(float(seconds), 2),
+        "stars": int(stars),
+        "strategy": strategy,
+        "grade": None if grade is None else int(round(grade)),
+        "date": day.isoformat(),
+    }
+
+
+def rank(entry):
+
+    return (-entry["total"], entry["time"])
+
+
+def load_boards():
+
+    """{mission id: [row, ...]} best first. Hold scores_lock()."""
+
+    try:
+
+        raw = SCORES_FILE.read_text(encoding="utf-8")
+
+    except FileNotFoundError:
+
+        return {}
+
+    try:
+
+        boards = json.loads(raw)["boards"]
+
+        if not isinstance(boards, dict):
+
+            raise TypeError("boards is not an object")
+
+    except (ValueError, KeyError, TypeError):
+
+        # Keep a damaged file for inspection rather than overwrite it.
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        SCORES_FILE.replace(
+            SCORES_FILE.with_name(f"{SCORES_FILE.stem}.damaged-{stamp}.json")
+        )
+
+        return {}
+
+    clean = {}
+
+    for mission_id, rows in boards.items():
+
+        if mission_id in GAME_MISSIONS and isinstance(rows, list):
+
+            rows = [r for r in map(clean_entry, rows) if r]
+            clean[mission_id] = sorted(rows, key=rank)[:SCORES_KEPT]
+
+    return clean
+
+
+def save_boards(boards):
+
+    """Atomic write: a temporary file in the same folder, then rename,
+    so a reader never sees half a file. Hold scores_lock()."""
+
+    SCORES_FILE.parent.mkdir(parents=True, exist_ok=True)
+
+    handle, tmp = tempfile.mkstemp(
+        prefix=f".{SCORES_FILE.name}.", suffix=".tmp", dir=SCORES_FILE.parent
+    )
+
+    try:
+
+        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as f:
+
+            json.dump(
+                {"version": 1, "boards": boards}, f,
+                ensure_ascii=False, indent=1
+            )
+            f.flush()
+            os.fsync(f.fileno())
+
+        os.replace(tmp, SCORES_FILE)
+
+    except BaseException:
+
+        try:
+
+            os.unlink(tmp)
+
+        except OSError:
+
+            pass
+
+        raise
+
+
+def class_boards():
+
+    try:
+
+        with scores_lock():
+
+            return load_boards()
+
+    except OSError:
+
+        return {}
+
+
+def take_scores(value):
+
+    """Store the scores the game sent ({submissions: [{nonce,
+    missionId, entry}]}). The game sends a score again until it sees
+    its nonce in `results`, so each nonce is handled once per tab."""
+
+    done = st.session_state.setdefault("class_board_done", {})
+    times = st.session_state.setdefault("class_board_times", [])
+
+    if not isinstance(value, dict) or not isinstance(value.get("submissions"), list):
+
+        return
+
+    fresh = []
+
+    for sub in value["submissions"][:20]:
+
+        if not isinstance(sub, dict):
+
+            continue
+
+        nonce = sub.get("nonce")
+
+        if not isinstance(nonce, str) or not re.fullmatch(r"[A-Za-z0-9-]{8,64}", nonce):
+
+            continue
+
+        if nonce in done or any(nonce == n for n, _, _ in fresh):
+
+            continue
+
+        mission_id = sub.get("missionId")
+        entry = clean_entry(sub.get("entry"), new=True) if mission_id in GAME_MISSIONS else None
+
+        now = time.time()
+        times[:] = [t for t in times if now - t < 60]
+
+        if entry is None or len(times) >= SUBMIT_LIMIT:
+
+            done[nonce] = "rejected"
+
+            continue
+
+        times.append(now)
+        fresh.append((nonce, mission_id, entry))
+
+    if fresh:
+
+        try:
+
+            with scores_lock():
+
+                boards = load_boards()
+
+                for _, mission_id, entry in fresh:
+
+                    rows = boards.get(mission_id, []) + [entry]
+                    boards[mission_id] = sorted(rows, key=rank)[:SCORES_KEPT]
+
+                save_boards(boards)
+
+            status = "ok"
+
+        except OSError:
+
+            status = "error"
+
+        for nonce, _, _ in fresh:
+
+            done[nonce] = status
+
+    while len(done) > 50:
+
+        done.pop(next(iter(done)))
+
+
+def class_board_table(boards):
+
+    rows = []
+
+    for mission_id, title in GAME_MISSIONS.items():
+
+        for place, e in enumerate(boards.get(mission_id, [])[:SCORES_SHOWN], 1):
+
+            seconds = int(e["time"])
+
+            rows.append({
+                "Mission": title,
+                "#": place,
+                "Pilot": e["name"],
+                "Score": e["total"],
+                "Time": f"{seconds // 60}:{seconds % 60:02d}",
+                "Eng. score": e["grade"],
+                "Cooling": e["strategy"],
+                "Date": e["date"],
+            })
+
+    return pd.DataFrame(rows)
+
+
+# Reruns of this part alone (a saved score, or the timer) leave the
+# rest of the page, and the game's frame, as they are.
+fragment = getattr(st, "fragment", None) or (lambda **_: lambda f: f)
+
+
+@fragment(run_every=BOARD_REFRESH_S)
+def flight_game_with_class_board():
+
+    import streamlit.components.v1 as components
+
+    game = components.declare_component("flight_game", path=str(GAME_DIR))
+
+    # The game's last message is in session state before the call,
+    # so the boards sent with this run already include it.
+    take_scores(st.session_state.get(GAME_KEY))
+
+    boards = class_boards()
+
+    game(
+        boards={m: rows[:SCORES_SENT] for m, rows in boards.items()},
+        results=dict(st.session_state.get("class_board_done", {})),
+        height=820,
+        key=GAME_KEY,
+        default=None,
+    )
+
+    st.subheader("Class leaderboard")
+
+    table = class_board_table(boards)
+
+    if table.empty:
+
+        st.caption(
+            "No class scores yet. Finish a mission in the game and "
+            "save your score to start the board."
+        )
+
+    else:
+
+        st.caption(
+            f"Top {SCORES_SHOWN} saved scores for each mission, from "
+            "everyone playing on this site."
+        )
+
+        st.dataframe(table, hide_index=True)
+
+
+if page == GAME_PAGE:
+
+    # The Flight Test controls in the sidebar don't affect the game and
+    # cover it on narrow screens.
+    st.html("""
+    <style>
+    section[data-testid="stSidebar"],
+    div[data-testid="stSidebarCollapsedControl"],
+    button[data-testid="stExpandSidebarButton"] { display: none; }
+    </style>
+    """)
+
+    st.header("Flight game")
+
+    st.markdown(
+        "Four sections: **Learn** (Flight School lessons with live "
+        "figures), **Build** (assemble the drone in the Hangar), "
+        "**Test** (fly and change the air, payload and fans live, try "
+        "a different heat sink and thermal pad in the Design Lab, then "
+        "compare runs) and **Challenge** (races, a heavy lift, food "
+        "deliveries, quiz gates and a fan failure on three maps, with "
+        "badges and a leaderboard). Click inside the game before using "
+        "the keyboard. Press **F** for full screen. After each flight "
+        "you can download its data as a CSV file. On an older computer, "
+        "set Graphics to Low in the game menu."
+    )
+
+    if not GAME_FILE.exists():
+
+        st.error(
+            "The game file is missing. Build it with "
+            "`npm install` and `npm run build` in the game folder."
+        )
+
+    elif (GAME_DIR / "index.html").exists():
+
+        # Custom component: a same-origin iframe like st.iframe
+        # (keys, saved progress, downloads and full screen work) that
+        # can also send scores to the class leaderboard.
+        flight_game_with_class_board()
+
+    elif hasattr(st, "iframe"):
+
+        # Same-origin iframe: keyboard input and saved scores work.
+        st.iframe(
+            GAME_FILE,
+            height=820,
+            alt="AeroTherm flight game"
+        )
+
+    else:
+
+        # Older Streamlit: sandboxed iframe, scores are not saved.
+        import streamlit.components.v1 as components
+
+        components.html(
+            GAME_FILE.read_text(encoding="utf-8"),
+            height=820
+        )
+
+    st.caption(
+        "Physics: Victoria's lumped thermal model (battery, ESC, "
+        "motor, heat sink) with manufacturer data, plus a flight "
+        "model using rotor momentum theory. Temperatures match "
+        "model.py to within 0.0001 °C, and the engineering score "
+        "matches this site's Flight Test page, in the automated tests."
     )
 
 

@@ -1,0 +1,19 @@
+{
+  "name": "aerotherm-game",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test \"test/**/*.test.js\"",
+    "test:browser": "node --test --test-concurrency=1 \"test-browser/**/*.test.js\"",
+    "perf": "node test-browser/perf.mjs"
+  },
+  "dependencies": {
+    "@fontsource/ibm-plex-sans-condensed": "5.1.0",
+    "three": "0.170.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.24.0",
+    "puppeteer-core": "25.19.0"
+  }
+}

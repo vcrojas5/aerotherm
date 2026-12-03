@@ -3,3 +3,7 @@ __pycache__/
 .venv/
 node_modules/
 game/dist/*.map
+# class leaderboard data written by the running site
+game_scores.json
+game_scores.damaged-*.json
+.game_scores.json.*.tmp

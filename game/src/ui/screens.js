@@ -1,0 +1,682 @@
+// ============================================================
+// Menu and full-screen pages: the four sections the professor
+// asked for (Learn, Build, Test, Challenge), plus badges, paint
+// shop, briefings, pause and results.
+// ============================================================
+
+import { MISSIONS, TEST_RANGE } from "../sim/missions.js";
+import { MAPS } from "../sim/maps.js";
+import { makeParams, aircraftMass } from "../physics/params.js";
+import { hoverThrottle } from "../physics/flight.js";
+import { PAYLOAD_RANGE, AMBIENT_RANGE } from "../sim/session.js";
+import { STRATEGY_INFO, fmtClock, cutoutTitle } from "./hud.js";
+import { tempToCss } from "../render/thermalColor.js";
+import { Progress, browserStorage } from "../sim/progress.js";
+import { BADGES, SKINS, badgeById, badgesForFlight, badgesFromProgress, skinUnlocked, skinById } from "../sim/badges.js";
+import { LESSONS } from "../sim/lessons.js";
+import { mountWidget, widgetNote } from "./widgets.js";
+import { mountHangar3D } from "./hangar3d.js";
+import { mountSinkView } from "./sinkView3d.js";
+import { ROADMAP, MAP_SVG, unlockedIds } from "./roadmap.js";
+import { icon, medallion, ICON_PATHS } from "./icons.js";
+import { flightCsv, csvFilename } from "../sim/export.js";
+import * as classboard from "../net/classboard.js";
+import { DESIGN_RANGE, BASELINE_DESIGN, checkDesign, isBaseline } from "../sim/design.js";
+import { hoverForecast } from "../sim/forecast.js";
+import { levelSetup } from "./setup.js";
+import { openTestLab } from "./labSim.js";
+
+export const progress = new Progress(browserStorage());
+
+const mwh = (wh) => { const x = wh * 1000; return x === 0 ? "0" : x < 0.1 ? x.toFixed(3) : x < 10 ? x.toFixed(2) : x.toFixed(1); };
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const starsHtml = (n, of = 3) => `<span class="stars" aria-label="${n} of ${of} stars">${"★".repeat(n)}<span class="off">${"★".repeat(Math.max(0, of - n))}</span></span>`;
+
+export const CONTROLS = [
+  ["<kbd>W</kbd> <kbd>S</kbd>", "Fly forward / back"],
+  ["<kbd>A</kbd> <kbd>D</kbd>", "Slide left / right"],
+  ["<kbd>←</kbd> <kbd>→</kbd> or <kbd>Q</kbd> <kbd>E</kbd>", "Turn"],
+  ["<kbd>Space</kbd> / <kbd>Shift</kbd>", "Climb / descend (hold Space to take off)"],
+  ["<kbd>1</kbd> – <kbd>4</kbd>", "Fans: off, auto, max, ramp"],
+  ["<kbd>I</kbd>", "Engineer view: every instrument"],
+  ["<kbd>X</kbd>", "X-ray: see inside the drone"],
+  ["<kbd>T</kbd>", "Telemetry: every live reading from the model"],
+  ["<kbd>H</kbd>", "Live energy balance for every part"],
+  ["<kbd>G</kbd>", "Chart: temperatures, power and heat, battery"],
+  ["<kbd>C</kbd>", "Camera distance"],
+  ["<kbd>R</kbd>", "Radar on / off"],
+  ["<kbd>M</kbd>", "Sound on / off"],
+  ["<kbd>F</kbd>", "Full screen"],
+  ["<kbd>L</kbd> / <kbd>Enter</kbd>", "Test Lab: change conditions / end the test"],
+  ["<kbd>P</kbd> or <kbd>Esc</kbd>", "Pause"],
+];
+
+function badgeCards(ids) {
+  if (ids.length > 3) {
+    // many at once: a compact row of medallions (details on the Badges page)
+    return `<div class="badge-chips">${ids.map((id) => { const b = badgeById(id); return `<div class="badge-chip" title="${b.teaches}">${medallion(b.icon, true)}<span>${b.name}</span></div>`; }).join("")}</div>`;
+  }
+  return ids.map((id) => { const b = badgeById(id); return `<div class="badge-new">${medallion(b.icon, true)}<div><b>${b.name}</b><span>${b.teaches}</span></div></div>`; }).join("");
+}
+
+// Top-right icon buttons (the usual game corner): each has a label for
+// screen readers and a hover tooltip. `pill` is a small count badge.
+function iconBtn(go, ico, label, pill = "") {
+  return `<button class="icon-btn" data-go="${go}" aria-label="${label}" data-tip="${label}">${icon(ico, "ico")}${pill ? `<span class="pill">${pill}</span>` : ""}</button>`;
+}
+// The four sections the course asked for: Learn, Build, Test, Challenge.
+// One tab bar on every hub screen, so the structure is always visible.
+const SECTIONS = [["learn", "Learn", "cap"], ["build", "Build", "build"], ["lab", "Test", "flask"], ["challenge", "Challenge", "challenge"]];
+function sectionTabs(active) {
+  return `<nav class="sec-tabs" aria-label="Sections">${SECTIONS.map(([k, label, ic]) =>
+    `<button class="sec-tab" data-a="${k}" ${k === active ? 'aria-current="page"' : ""}>${icon(ic, "ico")}<span>${label}</span></button>`).join("")}</nav>`;
+}
+
+// "From the project website": the Flight Test this level is built on
+const placeOf = (m) => MAPS[m.map].name;
+const ftTag = (m) => (m.victoria ? `<span class="ft-tag" title="Built on this flight test from the project website's Flight Test page">${m.victoria.code} · ${m.victoria.name}</span>` : "");
+
+function toolbarHtml({ paint = false } = {}) {
+  const fs = !!document.fullscreenElement;
+  return `<div class="toolbar">
+    ${paint ? iconBtn("paint", "palette", "Paint the drone") : ""}
+    ${iconBtn("badges", "trophy", "Badges", `${Object.keys(progress.badges()).length}/${BADGES.length}`)}
+    ${iconBtn("settings", "sliders", "Settings")}
+    ${iconBtn("fullscreen", fs ? "minimize" : "maximize", fs ? "Exit full screen" : "Full screen")}
+  </div>`;
+}
+
+// Two-tone paint swatches; locked ones show how many badges they need.
+export function paintSwatches(nBadges, current) {
+  const hex = (c) => `#${c.toString(16).padStart(6, "0")}`;
+  return `<div class="swatches" role="radiogroup" aria-label="Paint">${SKINS.map((sk) => {
+    const open = skinUnlocked(sk, nBadges);
+    return `<button class="swatch-btn" role="radio" data-skin="${sk.id}" aria-checked="${sk.id === current}" aria-disabled="${!open}" title="${open ? sk.name : `${sk.need} badges to unlock`}">
+      <span class="sw2" style="--a:${hex(sk.color)};--b:${hex(sk.accent)}">${open ? "" : icon("lock", "ico")}</span>
+      <span class="sw-name">${sk.name}</span>${open ? "" : `<span class="sw-need">${sk.need} badges</span>`}
+    </button>`;
+  }).join("")}</div>`;
+}
+
+export class Screens {
+  constructor(root, actions) {
+    this.root = root;
+    this.actions = actions; // { startMission, menu, resume, restart, endTest, setSkin }
+    this.cleanup = null;
+  }
+
+  clear() { this.cleanup?.(); this.cleanup = null; this.root.innerHTML = ""; }
+
+  show(html, cls = "") {
+    this.cleanup?.(); this.cleanup = null;
+    this.root.innerHTML = `<section class="sheet ${cls}">${html}</section>`;
+    const first = this.root.querySelector("[autofocus]") ?? this.root.querySelector("button");
+    first?.focus({ preventScroll: true });
+    this.root.firstElementChild.scrollTop = 0;
+    return this.root.firstElementChild;
+  }
+
+  // Award anything the saved progress now qualifies for. Returns html.
+  awardFromProgress() {
+    const fresh = progress.award(badgesFromProgress(progress));
+    return fresh.length ? `<h3>Badges earned</h3><div class="badge-row">${badgeCards(fresh)}</div>${this.skinNotice(fresh.length)}` : "";
+  }
+
+  skinNotice(nFresh) {
+    const n = Object.keys(progress.badges()).length;
+    const unlocked = SKINS.filter((s) => s.need > n - nFresh && s.need <= n);
+    return unlocked.length ? `<p class="unlock">New paint unlocked: ${unlocked.map((s) => `<b>${s.name}</b>`).join(", ")}. Open the paint shop from the menu.</p>` : "";
+  }
+
+  // ------------------------------------------------------------ start
+  // One clear thing to do: Start, which always opens the hangar to build
+  // the drone (a returning player can skip from there). Settings, badges
+  // and full screen are corner icons.
+  menu() {
+    const el = this.show(`
+      ${toolbarHtml()}
+      <div class="start">
+        <div class="start-kicker">AME 310 · USC Viterbi · Fall 2026</div>
+        <h1 class="start-title">UAV Thermal<br>Management</h1>
+        <p class="start-sub">Build a delivery drone, then fly it before its motors, electronics and battery overheat.</p>
+        <div class="start-actions">
+          <button class="btn primary start-go" data-go="go" autofocus>Start</button>
+        </div>
+      </div>`, "start-sheet");
+    this.wireToolbar(el, () => this.menu());
+    el.querySelector('[data-go="go"]').addEventListener("click", () => this.hangar());
+  }
+
+  // corner buttons, wherever a toolbar is shown; `back` reopens the screen
+  wireTabs(el) {
+    const go = { learn: () => this.learn(), build: () => this.hangar(), lab: () => this.briefing(TEST_RANGE), challenge: () => this.roadmap() };
+    el.querySelectorAll(".sec-tabs [data-a]").forEach((b) => b.addEventListener("click", () => { if (b.getAttribute("aria-current") !== "page") go[b.dataset.a](); }));
+  }
+
+  wireToolbar(el, back) {
+    const go = {
+      badges: () => this.badges(back),
+      settings: () => this.settings(back),
+      paint: () => this.paint(back),
+      fullscreen: () => { this.actions.fullscreen(); setTimeout(back, 250); },
+    };
+    el.querySelectorAll(".toolbar [data-go]").forEach((b) => b.addEventListener("click", () => go[b.dataset.go]()));
+  }
+
+  // ------------------------------------------------------------ settings
+  settings(back = () => this.menu()) {
+    const muted = this.actions.isMuted?.() ?? false;
+    const keys = [
+      ["W S", "Forward and back"], ["A D", "Slide sideways"], ["Q E or ← →", "Turn"],
+      ["Space", "Climb (hold to take off)"], ["Shift", "Descend"],
+      ["1 2 3", "Fans: off, auto, max"], ["I", "Engineer view: every instrument"], ["X", "X-ray: see inside the drone"],
+      ["C", "Camera"], ["M", "Sound on or off"], ["F", "Full screen"], ["P or Esc", "Pause"],
+    ];
+    const el = this.show(`
+      <div class="sheet-head"><h2>Settings</h2><button class="icon-btn small" data-a="close" aria-label="Close">${icon("close", "ico")}</button></div>
+      <div class="set-row">
+        <div><b>Sound</b><span>Motor, fans, wind and alerts.</span></div>
+        <button class="switch" role="switch" aria-checked="${!muted}" data-a="sound"><span></span></button>
+      </div>
+      <div class="set-row">
+        <div><b>Unlock every delivery</b><span>Skip the map order, for presenting or grading.</span></div>
+        <button class="switch" role="switch" aria-checked="${progress.unlockAll()}" data-a="unlock"><span></span></button>
+      </div>
+      <h3>Controls</h3>
+      <div class="keymap">${keys.map(([k, d]) => `<div>${k.split(" ").map((x) => (x === "or" ? `<i>or</i>` : `<kbd>${x}</kbd>`)).join(" ")}</div><div>${d}</div>`).join("")}</div>
+      <p class="muted" style="margin-top:12px">A gamepad works too: left stick to fly, right stick to turn and climb.</p>`, "settings-sheet");
+    el.querySelector('[data-a="sound"]').addEventListener("click", () => { this.actions.toggleSound?.(); this.settings(back); });
+    el.querySelector('[data-a="unlock"]').addEventListener("click", () => { progress.setUnlockAll(!progress.unlockAll()); this.settings(back); });
+    el.querySelector('[data-a="close"]').addEventListener("click", back);
+  }
+
+  // ------------------------------------------------------------ roadmap
+  // Every delivery is a pin on one drawn map. Click a pin: one card.
+  roadmap(selectId) {
+    const stars = (id) => progress.best(id)?.stars ?? 0;
+    const open = unlockedIds(stars, progress.unlockAll());
+    // the next stop: the first open delivery not yet delivered
+    const next = ROADMAP.find((r) => open.has(r.id) && stars(r.id) === 0) ?? ROADMAP[0];
+    const sel = ROADMAP.find((r) => r.id === selectId) ?? next;
+    // the route is lit as far as you have travelled, dim beyond
+    const reach = ROADMAP.reduce((n, r, i) => (open.has(r.id) ? i : n), 0);
+    const lit = ROADMAP.slice(0, reach + 1).map((r) => `${r.x},${r.y}`).join(" ");
+    const dim = ROADMAP.slice(reach).map((r) => `${r.x},${r.y}`).join(" ");
+    const pins = ROADMAP.map((r, i) => {
+      const st = stars(r.id), done = st > 0, locked = !open.has(r.id);
+      return `<g class="rm-pin ${done ? "done" : ""} ${locked ? "locked" : ""} ${r === next ? "next" : ""} ${r === sel ? "sel" : ""}" data-id="${r.id}" tabindex="0" role="button" aria-label="${i + 1}. ${MISSIONS.find((m) => m.id === r.id).title}, ${locked ? "locked" : `${st} of 3 stars`}">
+        ${r === next ? `<circle class="rm-pulse" cx="${r.x}" cy="${r.y}" r="30"/>` : ""}
+        <circle cx="${r.x}" cy="${r.y}" r="22"/>
+        ${locked ? `<path class="rm-lock" transform="translate(${r.x - 12} ${r.y - 12})" d="${ICON_PATHS.lock}"/>` : `<text x="${r.x}" y="${r.y + 7}" class="rm-num">${i + 1}</text>`}
+        ${locked ? "" : `<text x="${r.x}" y="${r.y + 46}" class="rm-stars">${[0, 1, 2].map((k) => `<tspan class="${k < st ? "on" : ""}">★</tspan>`).join("")}</text>`}
+      </g>`;
+    }).join("");
+    const m = MISSIONS.find((x) => x.id === sel.id);
+    const selLocked = !open.has(sel.id);
+    const before = ROADMAP[ROADMAP.indexOf(sel) - 1];
+    const total = progress.totalStars();
+    const el = this.show(`
+      <div class="rm-top">
+        <button class="icon-btn" data-a="back" aria-label="Back to start" data-tip="Back">${icon("back", "ico")}</button>
+        ${sectionTabs("challenge")}
+        <div class="rm-total" aria-label="${total} of ${MISSIONS.length * 3} stars">★ ${total}<span>/${MISSIONS.length * 3}</span></div>
+        ${toolbarHtml({ paint: true })}
+      </div>
+      <div class="rm-body">
+        <svg class="rm-map" viewBox="0 0 1000 600" role="group" aria-label="Delivery map">
+          ${MAP_SVG}
+          <polyline points="${dim}" class="rm-route ahead"/>
+          <polyline points="${lit}" class="rm-route"/>
+          ${pins}
+        </svg>
+        <div class="rm-card">
+          <div class="rm-kicker">Delivery ${ROADMAP.indexOf(sel) + 1} · ${placeOf(m)}</div>${ftTag(m)}
+          <h2>${sel.place}</h2>
+          <p class="rm-goal">${sel.goal}</p>
+          <div class="rm-chips">
+            <span class="chipx ${m.ambient >= 35 ? "hot" : ""}">${icon("flame", "ico")} ${m.ambient} °C</span>
+            <span class="chipx">${icon("box", "ico")} ${m.payload.toFixed(1)} kg</span>
+            ${m.endurance ? `<span class="chipx">Battery is the limit</span>` : ""}
+            ${m.rivals.length ? `<span class="chipx">${icon("flame", "ico")} vs ${m.rivals.length} drone${m.rivals.length > 1 ? "s" : ""}</span>` : ""}
+            ${m.quiz.length ? `<span class="chipx">${m.quiz.length} quiz gates</span>` : ""}
+          </div>
+          <ul class="rm-goals">${m.stars.map((g, k) => `<li class="${k < stars(m.id) ? "got" : ""}"><span class="st">★</span>${g.label}</li>`).join("")}</ul>
+          ${selLocked
+            ? `<div class="rm-locked">${icon("lock", "ico")}<span>Deliver to <b>${before.place}</b> first to unlock this one.</span></div>
+          <button class="btn primary rm-fly" data-a="go-next" autofocus>Go to delivery ${ROADMAP.indexOf(next) + 1}</button>`
+            : `<button class="btn primary rm-fly" data-a="begin" autofocus>Begin</button>`}
+        </div>
+      </div>
+`, "roadmap-sheet");
+    el.querySelectorAll(".rm-pin").forEach((g) => {
+      const pick = () => this.roadmap(g.dataset.id);
+      g.addEventListener("click", pick);
+      g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
+    });
+    el.querySelector('[data-a="back"]').addEventListener("click", () => this.menu());
+    this.wireToolbar(el, () => this.roadmap(sel.id));
+    // Begin opens the level's setup; you start from there
+    el.querySelector('[data-a="begin"]')?.addEventListener("click", () => this.briefing(m));
+    el.querySelector('[data-a="go-next"]')?.addEventListener("click", () => this.roadmap(next.id));
+    this.wireTabs(el);
+  }
+
+  // ------------------------------------------------------------ learn
+  learn() {
+    const done = progress.lessonsDone();
+    const el = this.show(`
+      <div class="sec-head">${sectionTabs("learn")}</div>
+      <h2>Flight School</h2>
+      <p class="lede">Each lesson is a few short steps with a live figure computed by the same model that flies the drone, then one check question.</p>
+      <div class="list">${LESSONS.map((l, i) => `<button class="item" data-l="${l.id}"><span class="name">${i + 1}. ${l.title}</span><span class="meta">${done[l.id] ? `${icon("check")} done` : `${l.steps.length} steps`}</span><span class="sub">${l.summary}</span></button>`).join("")}</div>
+      <div class="actions"><button class="btn" data-a="back">Back</button></div>`);
+    el.querySelectorAll("[data-l]").forEach((b) => b.addEventListener("click", () => this.lesson(b.dataset.l)));
+    el.querySelector('[data-a="back"]').addEventListener("click", () => this.roadmap());
+    this.wireTabs(el);
+  }
+
+  lesson(id, stepIndex = 0) {
+    const L = LESSONS.find((l) => l.id === id);
+    const idx = LESSONS.indexOf(L);
+    const nSteps = L.steps.length;
+    const isCheck = stepIndex >= nSteps;
+    const step = L.steps[Math.min(stepIndex, nSteps - 1)];
+    const dots = [...L.steps.map((_, i) => `<span class="${i === stepIndex ? "on" : i < stepIndex ? "past" : ""}"></span>`), `<span class="${isCheck ? "on" : ""}"></span>`].join("");
+    const left = isCheck
+      ? `<h3>Check</h3><p class="q">${L.check.prompt}</p>
+         <div class="answers">${L.check.options.map((o, i) => `<button class="answer" data-i="${i}"><span class="chip ${"abc"[i]}">${"ABC"[i]}</span>${o}</button>`).join("")}</div>
+         <div class="feedback" aria-live="polite"></div>`
+      : `<h3>${step.heading}</h3><p>${step.body}</p>`;
+    const widgetName = isCheck ? L.steps.map((s) => s.widget).filter(Boolean).pop() : step.widget;
+    const el = this.show(`
+      <div class="lesson">
+        <div class="l-text">
+          <div class="l-crumb">Flight School · lesson ${idx + 1} of ${LESSONS.length}</div>
+          <h2>${L.title}</h2>
+          <div class="dots">${dots}</div>
+          ${left}
+          <div class="actions">
+            ${stepIndex > 0 ? `<button class="btn" data-a="prev">Back</button>` : `<button class="btn" data-a="list">All lessons</button>`}
+            ${isCheck ? "" : `<button class="btn primary" data-a="next" autofocus>${stepIndex === nSteps - 1 ? "Check question" : "Next"}</button>`}
+          </div>
+        </div>
+        <div class="l-figure">${widgetName ? `<div class="widget"></div><p class="muted fig-note">${widgetNote(widgetName)}</p>` : `<div class="myth">${icon("wave", "ico huge")}</div>`}</div>
+      </div>`, "wide");
+    let widget = null;
+    if (widgetName) widget = mountWidget(widgetName, el.querySelector(".widget"));
+    this.cleanup = () => widget?.destroy();
+    el.querySelector('[data-a="prev"]')?.addEventListener("click", () => this.lesson(id, stepIndex - 1));
+    el.querySelector('[data-a="list"]')?.addEventListener("click", () => this.learn());
+    el.querySelector('[data-a="next"]')?.addEventListener("click", () => this.lesson(id, stepIndex + 1));
+    el.querySelectorAll(".answer").forEach((b) => b.addEventListener("click", () => {
+      const i = Number(b.dataset.i);
+      const fb = el.querySelector(".feedback");
+      el.querySelectorAll(".answer").forEach((x) => x.classList.remove("right", "wrong"));
+      if (i === L.check.answer) {
+        b.classList.add("right");
+        const first = !progress.lessonsDone()[L.id];
+        progress.completeLesson(L.id);
+        const earned = this.awardFromProgress();
+        const next = LESSONS[idx + 1];
+        fb.innerHTML = `<p class="good">Correct. ${L.check.explain}</p>${first ? "<p>Lesson complete.</p>" : ""}${earned}
+          <div class="actions">${next ? `<button class="btn primary" data-a="nextl">Next lesson: ${next.title}</button>` : ""}<button class="btn" data-a="list">All lessons</button></div>`;
+        fb.querySelector('[data-a="nextl"]')?.addEventListener("click", () => this.lesson(next.id));
+        fb.querySelector('[data-a="list"]').addEventListener("click", () => this.learn());
+        (fb.querySelector('[data-a="nextl"]') ?? fb.querySelector('[data-a="list"]')).focus({ preventScroll: true });
+      } else {
+        b.classList.add("wrong");
+        fb.innerHTML = `<p class="bad">Not quite. Look at the figure again and try another answer.</p>`;
+      }
+    }));
+  }
+
+  // ------------------------------------------------------------ build
+  hangar() {
+    this.clear();
+    this.actions.setOverlay?.(true);
+    const h = mountHangar3D(document.body, {
+      onFinish: (mistakes) => {
+        progress.completeHangar(mistakes);
+        const fresh = progress.award(badgesFromProgress(progress));
+        return fresh.length ? badgeCards(fresh) : "";
+      },
+      onDone: () => this.roadmap(),
+      onExit: () => this.menu(),
+      // after the build: paint the drone you just made
+      paint: {
+        html: () => paintSwatches(Object.keys(progress.badges()).length, progress.skin()),
+        current: () => skinById(progress.skin()),
+        pick: (id) => { progress.setSkin(id); const sk = skinById(id); this.actions.setSkin(sk); return sk; },
+      },
+    });
+    this.hangarView = h;
+    // a returning player has built it before: let them go straight on
+    let skip = null;
+    if (progress.hangar().done) {
+      skip = document.createElement("button");
+      skip.className = "btn ghost hg-skip";
+      skip.dataset.a = "skip";
+      skip.textContent = "Skip to deliveries";
+      skip.addEventListener("click", () => this.roadmap());
+      document.body.appendChild(skip);
+    }
+    this.cleanup = () => { skip?.remove(); h.dispose(); this.hangarView = null; this.actions.setOverlay?.(false); };
+  }
+
+  // ------------------------------------------------------------ challenge
+  // the mission list is now the delivery map
+  challenge() { this.roadmap(); }
+
+  // ------------------------------------------------------------ test lab
+  // The project website's Flight Test (presets FT-01..FT-05, every input,
+  // the run as charts, verdict, score, interventions, compare runs) and
+  // the 3D test flight of the same setup. All of it: src/ui/labSim.js.
+  testLab() {
+    openTestLab(this, { tabs: sectionTabs("lab"), mission: TEST_RANGE });
+  }
+
+  // ------------------------------------------------------------ level setup
+  // What "Begin" opens: the job, your setup (fans, heat sinks) with the
+  // trade-offs of each choice on this level, and a test flight
+  // (src/ui/setup.js). The Test Lab has its own setup.
+  briefing(mission) {
+    if (mission.free) return this.testLab();
+    const stop = ROADMAP.find((r) => r.id === mission.id);
+    const num = stop ? ROADMAP.indexOf(stop) + 1 : null;
+    return levelSetup(this, mission, { progress, kicker: `${num ? `Delivery ${num} · ` : ""}${placeOf(mission)}`, ftTag: ftTag(mission) });
+  }
+
+  pause(session) {
+    const free = session?.mission.free;
+    const el = this.show(`<h2>Paused</h2>
+      <div class="controls-grid">${CONTROLS.filter(([, d]) => free || !d.startsWith("Test Lab")).map(([k, d]) => `<span class="keys">${k}</span><span>${d}</span>`).join("")}</div>
+      <div class="actions"><button class="btn primary" data-a="resume" autofocus>Resume</button>
+        ${free ? `<button class="btn" data-a="end">End test and see results</button>` : ""}
+        <button class="btn" data-a="restart">Restart</button><button class="btn" data-a="menu">Quit to menu</button></div>`);
+    el.querySelector('[data-a="resume"]').addEventListener("click", () => this.actions.resume());
+    el.querySelector('[data-a="end"]')?.addEventListener("click", () => this.actions.endTest());
+    el.querySelector('[data-a="restart"]').addEventListener("click", () => this.actions.restart());
+    el.querySelector('[data-a="menu"]').addEventListener("click", () => this.actions.menu());
+  }
+
+  // ------------------------------------------------------------ results
+  results(session) {
+    const r = session.result;
+    const m = session.mission;
+    progress.record(m.id, r);
+    progress.recordQuiz(r.answers.filter((a) => a.correct).map((a) => a.question));
+    let runs = null;
+    if (m.free && r.completed) {
+      const p = session.player;
+      const series = p.history.filter((_, i) => i % 2 === 0).map((h) => [Math.round(h.t), Math.round(h.temps[2] * 10) / 10, Math.round(h.temps[1] * 10) / 10]);
+      runs = progress.addTestRun({
+        date: new Date().toISOString().slice(0, 16).replace("T", " "), ambient: r.ambient, payload: r.payload, endAmbient: p.ambient, endPayload: p.payload,
+        strategy: r.strategy, labChanges: r.labChanges, time: r.time, peaks: r.peakMargins.map((x) => x.peak), grade: r.grade.score, series, design: r.design,
+      });
+    }
+    const fresh = progress.award(badgesForFlight({ mission: m, result: r, progress }));
+
+    const earned = r.stars.filter((s) => s.earned).length;
+    const verdict = r.delivered
+      ? `${m.delivery ? `All ${r.orders.length} orders delivered, back at the hub in` : "Delivered in"} ${fmtClock(r.time)}${m.rivals.length ? `, ${["first", "second", "third", "fourth"][r.place - 1]} place` : ""}.`
+      : r.failure ? whatHappened(session) : m.free ? `Test flight ended by the pilot after ${fmtClock(r.time)}.` : "Time ran out before the delivery.";
+    const partsLabels = { delivery: "Delivery", onTime: "On-time orders", speed: "Speed bonus", thermal: "Thermal margin", cooling: "Cooling energy saved", quiz: "Quiz gates", bumps: "Wall bumps" };
+    const scoreRows = Object.entries(r.parts).filter(([k, v]) => v !== 0 || ["delivery", "quiz"].includes(k)).map(([k, v]) => `<tr><td>${partsLabels[k]}</td><td>${v > 0 ? "+" : ""}${v}</td></tr>`).join("");
+    const margins = r.peakMargins.map((x) => `<tr><td>${x.label} peak</td><td><span class="swatch" style="background:${tempToCss(x.peak)}"></span>${x.peak.toFixed(1)} °C <span class="muted">/ ${x.limit}</span></td></tr>`).join("");
+    const g = r.grade;
+    const gradeHtml = `<h3>Engineering score</h3>
+      <div class="grade"><div class="g-num ${g.score >= 80 ? "good" : g.score === 0 ? "bad" : ""}">${g.score}<small>/100</small></div>
+      <table class="score-table"><tr><td>Thermal margin ${(Math.abs(r.minMargin) < 0.05 ? 0 : r.minMargin).toFixed(1)} °C <span class="muted">(full points at 15 °C)</span></td><td>${g.thermal.toFixed(1)}/50</td></tr>
+      <tr><td>Battery left ${(r.soc * 100).toFixed(0)} % <span class="muted">(0 at 20 %, full at 50 %)</span></td><td>${g.reserve.toFixed(1)}/30</td></tr>
+      <tr><td>Fan energy saved vs fans always on</td><td>${g.cooling.toFixed(1)}/20</td></tr></table></div>
+      <p class="muted">Same formula as the website's Flight Test page. Any broken limit, or a flight that didn't finish, scores zero.${r.relay ? ` It grades the drone's whole flight: the earlier ${Math.round(r.relay.seconds / 60)}-minute leg is included in the battery and fan energy.` : ""}</p>`;
+    const race = m.rivals.length ? `<h3>Race</h3><table class="board">${r.racers.map((x, i) => `<tr class="${x.isPlayer ? "me" : ""}"><td>${x.time !== null ? i + 1 : "–"}</td><td>${x.name}</td><td>${STRATEGY_INFO[x.strategy]?.short ?? x.strategy}</td>
+      <td class="n">${x.time !== null ? fmtClock(x.time) : x.failure ? cutoutTitle(x.failure) : x.status}</td><td class="n">motor ${x.peakMotor.toFixed(1)} °C</td></tr>`).join("")}</table>` : "";
+    const orders = r.orders.length ? `<h3>Orders</h3><table class="board"><tr><th>Order</th><th class="n">Pickup → drop</th><th class="n">On time</th></tr>${r.orders.map((o) => `<tr><td>${o.item} <span class="muted">+${o.mass} kg</span></td><td class="n">${o.dropT !== null ? `${(o.dropT - o.pickupT).toFixed(0)} s` : o.pickupT !== null ? "aboard" : "–"}</td><td class="n">${o.dropT !== null ? (o.onTime ? "yes" : "late") : "–"}</td></tr>`).join("")}</table>` : "";
+    const quiz = r.answers.length ? `<h3>Quiz gates: ${r.quizCorrect} of ${r.quizTotal}</h3>${r.answers.map((a) => {
+      const q = session.questions.find((x) => x.id === a.question);
+      return `<div class="qa"><div class="q">${q.prompt}</div><div class="r ${a.correct ? "good" : "bad"}">${a.correct ? "Correct" : `You chose ${"ABC"[a.chosen]}: ${q.options[a.chosen]}`}. Answer: ${"ABC"[q.answer]}, ${q.options[q.answer]}.</div><div class="e">${q.explain}</div></div>`;
+    }).join("")}` : "";
+    const anyDesign = runs?.some((x) => x.design);
+    const compare = runs ? `<h3>Compare test runs</h3>
+      <div class="seg" role="group" aria-label="Temperature to compare"><button class="btn small" data-cmp="1" aria-pressed="${!!anyDesign}">ESC</button><button class="btn small" data-cmp="0" aria-pressed="${!anyDesign}">Motor</button></div>
+      <canvas class="compare-chart" style="width:100%;height:170px"></canvas>
+      <table class="board compare"><tr><th>#</th><th>Air</th><th>Load</th><th>Cooling</th>${anyDesign ? "<th>Heat sink</th>" : ""}<th>Changes</th><th class="n">Time</th><th class="n">Motor peak</th><th class="n">ESC peak</th><th class="n">Score</th></tr>
+      ${runs.map((x, i) => `<tr class="${i === runs.length - 1 ? "me" : ""}"><td><span class="swatch" style="background:${RUN_COLORS[i % RUN_COLORS.length]}"></span>${i + 1}</td><td>${x.ambient}${x.endAmbient !== x.ambient ? `→${x.endAmbient}` : ""} °C</td><td>${x.payload.toFixed(1)}${x.endPayload !== x.payload ? `→${x.endPayload.toFixed(1)}` : ""} kg</td><td>${x.strategy}</td>${anyDesign ? `<td>${x.design ? `${x.design.n_fins}×${x.design.fin_height_mm} / ${x.design.pad_thickness_mm.toFixed(1)}` : "baseline"}</td>` : ""}<td>${x.labChanges}</td><td class="n">${fmtClock(x.time)}</td><td class="n">${x.peaks[2].toFixed(1)} °C</td><td class="n">${x.peaks[1].toFixed(1)} °C</td><td class="n">${x.grade}</td></tr>`).join("")}</table>${anyDesign ? `<p class="muted">Heat sink: fin count × fin height (mm) / thermal pad (mm). Baseline is ${BASELINE_DESIGN.n_fins}×${BASELINE_DESIGN.fin_height_mm} / ${BASELINE_DESIGN.pad_thickness_mm.toFixed(1)}. A bigger sink also adds mass, which the motors feel.</p>` : ""}` : "";
+    // the class board when the game is embedded in the website, else this browser's
+    const shared = classboard.boardFor(m.id);
+    const board = shared ?? progress.board(m.id);
+    let mine = null;
+    const badgeHtml = fresh.length ? `<h3>Badges earned</h3><div class="badge-row">${badgeCards(fresh)}</div>${this.skinNotice(fresh.length)}` : "";
+    const el = this.show(`
+      <div class="results">
+        <div>
+          <h2>${m.free ? "Test flight" : r.delivered ? "Mission complete" : r.failure ? cutoutTitle(r.failure) : "Mission failed"}</h2>
+          <p class="verdict ${r.delivered || (m.free && r.feasible) ? "" : "bad"}">${verdict}</p>
+          ${r.stars.length ? `<div>${starsHtml(earned, r.stars.length)}</div><ul class="star-list">${r.stars.map((s) => `<li class="${s.earned ? "earned" : ""}">${s.label}</li>`).join("")}</ul>` : ""}
+          <h3>Temperatures</h3>
+          <canvas class="flight-chart" style="width:100%;height:170px"></canvas>
+          <table class="score-table">${margins}<tr><td>Fan energy used${r.relay ? " (whole flight)" : ""}</td><td>${mwh(r.coolingWh)} mWh <span class="muted">(fans always on: ${mwh(r.alwaysOnWh)} mWh)</span></td></tr>${r.charge ? `<tr><td>Cooling charge left</td><td>${mwh(r.charge.leftWh)} of ${mwh(r.charge.wh)} mWh${r.charge.emptyAt !== null ? ` <span class="muted">(empty at ${fmtClock(r.charge.emptyAt)})</span>` : ""}</td></tr>` : ""}</table>
+          ${gradeHtml}
+          ${race}${orders}
+        </div>
+        <div>
+          ${badgeHtml}
+          ${m.free ? compare : `<h3>Score</h3><table class="score-table">${scoreRows}<tr class="total"><td>Total</td><td>${r.total}</td></tr></table>${r.fansDead && r.delivered ? `<p class="muted">No cooling points: the fans were broken, so there was no cooling choice to make.</p>` : ""}`}
+          ${r.delivered && !m.free ? `<h3>${shared ? "Class leaderboard" : "Leaderboard"}</h3><div class="lb">${boardHtml(board)}</div>
+            <div class="save-row"><input maxlength="14" placeholder="Your name" aria-label="Name for the leaderboard"><button class="btn" data-a="save">Save score</button></div>` : ""}
+          ${quiz}
+        </div>
+      </div>
+      <div class="actions"><button class="btn primary" data-a="retry" autofocus>Fly again</button><button class="btn" data-a="menu">${m.free ? "Menu" : "Missions"}</button><button class="btn" data-a="csv" title="One row per second, same columns as the website's Flight Test export">Download flight data (CSV)</button></div>`, "wide");
+    drawFlightChart(el.querySelector(".flight-chart"), session);
+    if (r.stars.length && earned === r.stars.length) confetti(this.root);
+    if (runs) {
+      const cv = el.querySelector(".compare-chart");
+      const draw = (which) => { drawCompareChart(cv, runs, which, session.player.P); el.querySelectorAll("[data-cmp]").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.cmp) === which))); };
+      el.querySelectorAll("[data-cmp]").forEach((b) => b.addEventListener("click", () => draw(Number(b.dataset.cmp))));
+      draw(anyDesign ? 1 : 0);
+    }
+    el.querySelector('[data-a="csv"]').addEventListener("click", () => {
+      const csv = flightCsv(session.player, { mission: m.title, strategy: r.strategy });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+      a.download = csvFilename(m.id);
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    });
+    el.querySelector('[data-a="retry"]').addEventListener("click", () => this.actions.restart());
+    el.querySelector('[data-a="menu"]').addEventListener("click", () => (m.free ? this.actions.menu() : (this.actions.menu(), this.challenge())));
+    this.cleanup = classboard.onChange(() => {
+      const lb = el.querySelector(".lb"), list = classboard.boardFor(m.id);
+      if (lb && list) lb.innerHTML = boardHtml(list, mine);
+    });
+    const saveBtn = el.querySelector('[data-a="save"]');
+    if (saveBtn) {
+      saveBtn.addEventListener("click", () => {
+        const name = el.querySelector(".save-row input").value.trim() || "Pilot";
+        const entry = { name, total: r.total, time: r.time, stars: earned, strategy: r.strategy, grade: r.grade.score, date: new Date().toISOString().slice(0, 10) };
+        const list = progress.addToBoard(m.id, entry);
+        mine = entry;
+        classboard.submit(m.id, entry);
+        const sharedNow = classboard.boardFor(m.id);
+        el.querySelector(".lb").innerHTML = sharedNow ? boardHtml(sharedNow, entry) : list ? boardHtml(list, entry) : `<p class="muted">This browser blocks saved data, so the leaderboard can't be stored.</p>`;
+        el.querySelector(".save-row").remove();
+      });
+    }
+  }
+
+  // ------------------------------------------------------------ badges
+  badges(back = () => this.menu()) {
+    const have = progress.badges();
+    const n = Object.keys(have).length;
+    const el = this.show(`
+      <div class="sheet-head"><h2>Badges</h2><button class="icon-btn small" data-a="close" aria-label="Close">${icon("close", "ico")}</button></div>
+      <div class="bg-progress"><div class="bar"><i style="width:${(100 * n) / BADGES.length}%"></i></div><span><b>${n}</b> of ${BADGES.length}</span></div>
+      <div class="bg-grid">${BADGES.map((b) => {
+        const got = !!have[b.id];
+        return `<div class="bg-card ${got ? "got" : ""}" tabindex="0" title="${got ? b.teaches : b.how}">
+          <div class="bg-medal">${medallion(b.icon, got)}${got ? "" : `<span class="bg-lock">${icon("lock", "ico")}</span>`}</div>
+          <div class="bg-name">${b.name}</div>
+          <div class="bg-how">${got ? b.teaches : b.how}</div>
+        </div>`;
+      }).join("")}</div>`, "wide badges-sheet");
+    el.querySelector('[data-a="close"]').addEventListener("click", back);
+  }
+  paint(back = () => this.roadmap()) {
+    const n = Object.keys(progress.badges()).length;
+    const current = progress.skin();
+    const el = this.show(`
+      <div class="sheet-head"><h2>Paint</h2><button class="icon-btn small" data-a="close" aria-label="Close">${icon("close", "ico")}</button></div>
+      <p class="muted">Paint only: every colour flies the same simulated drone. Badges unlock more.</p>
+      ${paintSwatches(n, current)}`, "paint");
+    el.querySelectorAll("[data-skin]").forEach((b) => b.addEventListener("click", () => {
+      if (b.getAttribute("aria-disabled") === "true") return;
+      progress.setSkin(b.dataset.skin);
+      this.actions.setSkin(skinById(b.dataset.skin));
+      this.paint(back);
+    }));
+    el.querySelector('[data-a="close"]').addEventListener("click", back);
+  }
+
+}
+
+// A short burst of confetti (CSS only) for a perfect run.
+function confetti(root) {
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  const box = document.createElement("div");
+  box.className = "confetti";
+  const cols = ["#f2c14e", "#5fd3f3", "#7fdc9a", "#b59cff", "#ff7a6b"];
+  for (let i = 0; i < 90; i++) {
+    const c = document.createElement("i");
+    c.style.left = `${Math.random() * 100}%`;
+    c.style.background = cols[i % cols.length];
+    c.style.animationDelay = `${Math.random() * 0.6}s`;
+    c.style.animationDuration = `${2.2 + Math.random() * 1.6}s`;
+    c.style.setProperty("--dx", `${(Math.random() - 0.5) * 220}px`);
+    c.style.setProperty("--r", `${(Math.random() - 0.5) * 1440}deg`);
+    box.append(c);
+  }
+  root.append(box);
+  setTimeout(() => box.remove(), 4500);
+}
+
+const RUN_COLORS = ["#b59cff", "#5fd3f3", "#7fdc9a", "#f2c14e", "#f98e09", "#ff4d3d"];
+
+function boardHtml(list, mine = null) {
+  if (!list.length) return `<p class="muted">No saved scores yet. Save yours to start the board.</p>`;
+  return `<table class="board"><tr><th>#</th><th>Pilot</th><th>Time</th><th>Cooling</th><th class="n">Eng.</th><th class="n">Score</th></tr>${list.map((e, i) =>
+    `<tr class="${e === mine || (mine && e.name === mine.name && e.total === mine.total && e.date === mine.date) ? "me" : ""}"><td>${i + 1}</td><td>${esc(e.name)}</td><td>${fmtClock(e.time)}</td><td>${esc(e.strategy)}</td><td class="n">${e.grade ?? "–"}</td><td class="n">${e.total}</td></tr>`).join("")}</table>`;
+}
+
+// Plain-language account of a failure, from the model state at that moment.
+function whatHappened(session) {
+  const p = session.player;
+  const f = p.failure;
+  const r = f.rates;   // the model's rates when it tripped
+  const fell = p.crash && p.crash.height > 0.5 ? ` and the drone fell ${Math.round(p.crash.height)} m` : "";
+  if (f.kind === "battery") return `Battery cut-off at the ${Math.round(f.limit * 100)} % reserve, ${fmtClock(f.t)} into the flight: the power was cut${fell}.`;
+  const what = f.component === "Battery" ? "the battery management cut the power" : "the motors stopped";
+  const base = `${cutoutTitle(f)} at ${f.limit} °C, ${fmtClock(f.t)} into the flight: ${what}${fell}.`;
+  if (f.component === "Motor") {
+    const v = f.vel;
+    const speed = Math.hypot(v.x, v.z);
+    const advice = v.y > 0.8 ? "Fans can't cool a motor. A gentler climb needs less power."
+      : speed < 4 ? "Fans can't cool a motor. Hovering is the most power-hungry way to fly; moving forward would have needed less power."
+        : "Fans can't cool a motor. A lighter payload or a cooler day lowers the power it needs.";
+    return `${base} At that moment each motor was turning ${r.motor_heat_W.toFixed(0)} W into heat at ${Math.round(r.throttle * 100)} % throttle, and the propeller wash removed ${r.motor_rejection_W.toFixed(0)} W. ${advice}`;
+  }
+  if (f.component === "ESC") {
+    const advice = p.fanHealthAt(f.t) < 1 ? "With the fans broken, only less power (fast, level flight) keeps the ESCs cooler."
+      : p.chargeEmpty ? `The cooling charge ran out at ${fmtClock(p.chargeEmptyAt)} and the fans stopped. Auto runs them at half speed or less, which uses at least 8 times less charge than Max.`
+        : r.fan_speed < 0.05 ? "The fans were off. Turning them on moves more heat off the heat sink."
+          : "Fast, level flight needs less power, so the ESCs make less heat.";
+    return `${base} Each ESC made ${r.esc_heat_W.toFixed(1)} W while its heat sink shed ${r.sink_rejection_W.toFixed(1)} W with the fans at ${Math.round(r.fan_speed * 100)} %. ${advice}`;
+  }
+  return `${base} Battery I²R heating was ${r.battery_heat_W.toFixed(1)} W at ${r.battery_current_A.toFixed(0)} A.`;
+}
+
+// Size a canvas to its on-screen box (crisp at any pixel ratio).
+function prep(cv) {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const W = cv.clientWidth || 420, H = cv.clientHeight || 170;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  const g = cv.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.font = "500 12px 'Plex Cond', sans-serif";
+  return { g, W, H };
+}
+
+// Axes shared by the results charts: °C on the left, time along the bottom.
+function tempAxes(g, W, H, lo, hi, T, box) {
+  const { l, r, t, b } = box;
+  const X = (x) => l + (x / T) * (W - l - r);
+  const Y = (v) => H - b - ((v - lo) / (hi - lo)) * (H - t - b);
+  g.textBaseline = "middle"; g.textAlign = "right"; g.fillStyle = "#a5b6c6";
+  const step = hi - lo > 60 ? 20 : 10;
+  for (let v = lo; v <= hi + 1e-9; v += step) {
+    g.fillText(`${v} °C`, l - 6, Y(v));
+    g.strokeStyle = "rgba(160,190,215,0.14)"; g.lineWidth = 1; g.beginPath(); g.moveTo(l, Y(v)); g.lineTo(W - r, Y(v)); g.stroke();
+  }
+  g.textBaseline = "alphabetic"; g.textAlign = "left"; g.fillText("0:00", l, H - 3);
+  g.textAlign = "right"; g.fillText(fmtClock(T), W - r, H - 3);
+  g.textAlign = "center"; g.fillText(fmtClock(T / 2), (l + W - r) / 2, H - 3);
+  g.textAlign = "left";
+  return { X, Y };
+}
+
+function drawFlightChart(cv, session) {
+  const { g, W, H } = prep(cv);
+  const p = session.player;
+  const h = p.history;
+  const T = Math.max(10, p.t);
+  const lo = Math.floor(Math.min(...h.map((x) => Math.min(...x.temps.slice(0, 3))), session.ambient, p.ambient) / 10) * 10;
+  const hi = 100;
+  const box = { l: 46, r: 62, t: 8, b: 20 };
+  const { X, Y } = tempAxes(g, W, H, lo, hi, T, box);
+  // payload changes (pickups / drops / lab) as faint markers
+  let lastLoad = h[0]?.payload, lastLabelX = -Infinity;
+  for (const x of h) {
+    if (x.payload === lastLoad) continue;
+    const dm = x.payload - lastLoad, px = X(x.t);
+    lastLoad = x.payload;
+    g.strokeStyle = "rgba(242,193,78,0.7)"; g.setLineDash([3, 4]); g.lineWidth = 1;
+    g.beginPath(); g.moveTo(px, box.t + 12); g.lineTo(px, H - box.b); g.stroke(); g.setLineDash([]);
+    if (px - lastLabelX > 44) { g.fillStyle = "#f2c14e"; g.textAlign = "center"; g.fillText(`${dm > 0 ? "+" : "−"}${Math.abs(dm).toFixed(1)} kg`, px, box.t + 9); g.textAlign = "left"; lastLabelX = px; }
+  }
+  const series = [[2, tempToCss(85), p.P.motor.temp_limit, "Motor"], [1, "#5fd3f3", p.P.esc.temp_limit, "ESC"], [0, "#b59cff", p.P.battery.temp_limit, "Battery"]];
+  for (const [i, c, lim] of series) {
+    if (lim <= hi) { g.strokeStyle = c; g.globalAlpha = 0.55; g.setLineDash([6, 5]); g.lineWidth = 1.2; g.beginPath(); g.moveTo(box.l, Y(lim)); g.lineTo(W - box.r, Y(lim)); g.stroke(); }
+    g.setLineDash([]); g.globalAlpha = 1; g.lineWidth = 2.2;
+    g.beginPath(); h.forEach((x, k) => (k ? g.lineTo(X(x.t), Y(x.temps[i])) : g.moveTo(X(x.t), Y(x.temps[i])))); g.stroke();
+  }
+  // End labels in the right margin, spread so they never overlap
+  const last = h[h.length - 1];
+  if (last) {
+    const labels = series.map(([i, c, , name]) => ({ c, name, y: Y(last.temps[i]) })).sort((a, b) => a.y - b.y);
+    for (let k = 1; k < labels.length; k++) labels[k].y = Math.max(labels[k].y, labels[k - 1].y + 14);
+    g.textBaseline = "middle";
+    for (const l of labels) { g.fillStyle = l.c; g.fillText(l.name, W - box.r + 6, Math.min(H - box.b, l.y)); }
+    g.textBaseline = "alphabetic";
+  }
+}
+
+// which: 0 = motor, 1 = ESC (runs saved before the Design Lab have motor only)
+function drawCompareChart(cv, runs, which = 0, P) {
+  const { g, W, H } = prep(cv);
+  const col = which === 1 ? 2 : 1;
+  const limit = which === 1 ? P.esc.temp_limit : P.motor.temp_limit;
+  runs = runs.map((r) => ({ ...r, series: r.series.filter((x) => Number.isFinite(x[col])).map((x) => [x[0], x[col]]) }));
+  const T = Math.max(10, ...runs.map((r) => r.time));
+  const all = runs.flatMap((r) => r.series.map((x) => x[1]));
+  const lo = Math.floor(Math.min(...all, 20) / 10) * 10, hi = Math.max(90, Math.ceil(Math.max(...all) / 10) * 10);
+  const box = { l: 46, r: 34, t: 8, b: 20 };
+  const { X, Y } = tempAxes(g, W, H, lo, hi, T, box);
+  g.strokeStyle = "#ff4d3d"; g.setLineDash([6, 5]); g.lineWidth = 1.2; g.beginPath(); g.moveTo(box.l, Y(limit)); g.lineTo(W - box.r, Y(limit)); g.stroke(); g.setLineDash([]);
+  g.fillStyle = "#ff4d3d"; g.fillText("limit", W - box.r + 4, Y(limit) + 4);
+  runs.forEach((r, i) => {
+    g.strokeStyle = RUN_COLORS[i % RUN_COLORS.length]; g.lineWidth = i === runs.length - 1 ? 3 : 1.8; g.globalAlpha = i === runs.length - 1 ? 1 : 0.8;
+    g.beginPath(); r.series.forEach(([t, v], k) => (k ? g.lineTo(X(t), Y(v)) : g.moveTo(X(t), Y(v)))); g.stroke();
+  });
+  g.globalAlpha = 1;
+}

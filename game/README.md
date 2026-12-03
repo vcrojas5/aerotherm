@@ -1,0 +1,266 @@
+# AeroTherm flight game
+
+A 3D engineering game built on Victoria's thermodynamic drone model. It is
+page **05 / FLIGHT GAME** in the Streamlit app (`aerotherm.py`); the rest of
+the website is unchanged. The game is one self-contained file,
+`dist/aerotherm-game.html`, which also opens directly in a browser and works
+offline.
+
+## What's in it
+
+**Flow:** Start → build the drone in a 3D hangar → paint it → the delivery map → fly.
+
+- **Start screen:** the project title and one button, Start, which always opens the hangar (a returning player can skip to the deliveries from there). Corner icons for badges, settings (sound, controls) and full screen.
+- **3D hangar:** drag real parts (modelled to `parameters.py`) onto the frame, motors first. Spots glow while you hold a part. Wrong spots explain why, for example a prop on a motor that spins the other way. The side panel gives each part's job and heat at hover, from the model. You finish by painting the drone.
+- **Delivery map:** 7 deliveries on one drawn map. You travel it in order: each delivery unlocks once the one before it is delivered, and the route lights up as you go. Settings has an "Unlock every delivery" switch for presenting or grading. Pick a pin for a one-card brief (goal, heat, load, the three star goals) and fly. Free flight lab and Flight school are tiles under the map.
+
+**Flight screen:** the job and timer, the objective and radar, and one status bar:
+- the part closest to its limit, with an overheat countdown when near;
+- fans Off / Auto / Max (keys 1–3, or click them), and the cooling charge left on a level that has one;
+- battery, speed and height.
+
+Every flight starts in the Engineer view: every instrument, the thermal gauge, the live chart and the readouts. **I** switches to the simple view for the current flight. Near a limit the HUD says what to do (see "Fans, cooling charge and cut-outs" below).
+
+**Missions**, seven, each a short flight through a dense, themed district (Victoria's flight tests are FT-xx on the website's Flight Test page):
+
+| # | Mission | Map | What makes it hard |
+|---|---|---|---|
+| 1 | First Delivery | Downtown | Learn to fly (optional tutorial); four quiz gates in four squares; about 2.5 minutes |
+| 2 | Cool on a Budget | Mesa Heights | The research question as a resource: a relay drone with hot ESCs (11 minutes already flown at 35 °C with the fans off) and a 25 mWh cooling charge for its fans. One lap of the town, about 3 min 50 s; three quiz gates about the fans |
+| 3 | Dinner Rush | Harbor at Night | Rooftop pickups and drops change the mass in flight |
+| 4 | Street Race | Downtown, at night | Two laps against Blaze and Frost; boost (B) to 24 m/s, drag power grows ~v³ and cooks the motors |
+| 5 | Canyon Run | Midtown | Skyscraper streets 20 m wide; brake for corners, finish on a 60 m rooftop |
+| 6 | Pyramid Run | Pyramid Valley | 42 °C and 3.5 kg; out through the river town's lanes, then a gate over a pyramid's tip, 82 m up; three quiz gates |
+| 7 | Fan Failure (FT-03) | Mesa Heights, late afternoon | A hot relay drone; the fans die 10 s after lift-off |
+
+Earlier missions were cut so every level that stays is dense and worth flying; their quiz questions moved to the missions above, so all ten are still in the game. The features only they used (cruise autopilot, the timed delivery shift with combo tips, the heat-sink picker) were removed with them.
+
+**Maps:** every map is a compact district (about 1 km across) on a street grid: avenues and streets, each block cut into lots that stand wall to wall (`buildWorld` in `src/sim/world.js`, settings in `src/sim/maps.js`). Buildings beside a route are taller than its gates, so you fly down streets, turn at intersections and thread between buildings, never over them; `test/maps.test.js` checks it. Quiz gates stand in squares, because the three A/B/C rings need the room. Streets have shopfronts with signs (lit after dark), awnings, parked and moving cars, street trees and lamps; roofs have parapets, water tanks, plant and masts.
+- **Downtown:** mid-rise brick, stone and office blocks (26–52 m by the route) with glass towers and squares; the hospital helipad. Street Race flies it at night.
+- **Mesa Heights:** a sandstone desert town (28–44 m by the route) with domed roofs and palms, ringed by mesas. Fan Failure flies it at the hottest hour, with a low sun.
+- **Harbor at Night:** brick warehouses and row houses (12–24 m, lower than the rooftop delivery legs), lit windows, water tanks, a waterfront with piers, cranes and a lighthouse.
+- **Midtown:** a street canyon at sunset. It uses Manhattan's grid proportions (30 m avenues, cross streets 20 m where the real ones are 18 m), lots wall to wall, and setback towers. Some towers rise above the 120 m flight ceiling. The lane is cleared exactly, so towers stand at the kerb.
+- **Pyramid Valley:** a river town of narrow lanes with palms and sailboats, then open desert. The three pyramids are sized like the Giza three (bases 230, 215 and 105 m; heights 139, 136 and 62 m). The two big ones are taller than the ceiling, so you fly between them. There are also obelisks and rows of mastaba tombs. Pyramid faces are solid: you bump off a slope and can land on it.
+
+Also included:
+- **Badges:** 22.
+- **Paint:** 6 skins that badges unlock.
+- **Leaderboards.**
+- **Engineering score:** the website's formula.
+- **Telemetry (T) and energy balance (H).**
+- **CSV export** of every flight.
+
+## Fans, cooling charge and cut-outs
+
+Each fan draws about 0.47 W at full speed against about 500 W to fly, so the fans can't honestly drain the flight battery. The fan "resource" is a mission setting instead:
+
+- **Cooling charge** (`coolingCharge`, Wh): the fan energy budget for the flight, the project's research question ("least cooling energy, electronics safe") as a resource. The fans draw it down by exactly the cooling energy the model already integrates (`y[6]`). At zero they stop for the rest of the flight through the same fan-health input a fan failure uses (`env.fanHealth = 0`), so the physics is unchanged: an empty charge is exactly "fans off". The HUD shows a bar and "mWh left" next to the fan control in both views; when it runs out a "Cooling charge empty" banner flashes for 3 s, then shrinks into the meter, and the fan buttons grey out.
+- **Warnings that ask for action.** When the closest part is within 8 °C of its limit (where the heat beep starts) one short prompt above the status bar says what to do: "ESCs hot: turn the fans up (2 Auto, 3 Max)" when the fans are off, "Fly fast and level" when they can't help any more, "Motors hot: stop climbing / stop boosting / don't hover" (fans don't cool motors). With the fans on it only shows when the forecast says the part reaches its limit within 4 minutes at this power, or under 4 °C of margin, so steady flight is not nagged. On Max with under 35 % of a charge left it says "Charge low: switch to Auto".
+- **Cut-outs instead of a quiet fail.** Crossing a limit trips the real protection: an ESC or motor thermal cut-out stops the motors; a battery over-temperature, or the 20 % reserve, makes the battery management cut the power (fans and nav lights too). The drone then falls under gravity and the same drag as in flight (assumptions F1 and F4), tumbling, until it hits whatever is below; the thermal state is left as it was at the cut-out. On screen: a red flash, an alarm, camera shake and the reason ("ESC thermal cut-out, 85 °C: the motors stopped"), smoke, and the impact; a battery cut instead dims the screen and the HUD panels flicker out. The results follow about 3 s after the impact. Rivals cut out and fall the same way.
+
+**Cool on a Budget** is tuned around this (`test/playability.test.js`, quick and sloppy keyboard pilots, three seeds each): fans off the whole way cut out at about 2:15; Max empties the 25 mWh in 48 s and cuts out at about 3:05; Auto (at most half fan speed, so at most 1/8 of Max's power) lands at about 3:50 with about 15 mWh left, ESC peak about 78 °C; a pilot who flies with the fans off and switches to Auto at the heat beep also earns every star, while switching to Max at the beep runs the charge out and cuts out. Sloppy flying on Auto lands but runs the ESCs hotter and loses the 6 °C star. The motors stay at least 8 °C under their limit for a quick pilot, so the fans are the whole story. Street Race and Pyramid Run were measured and left alone: their ESCs peak 16–26 °C under the limit even with the fans off (the motors, which fans don't cool, are what limits them), so a charge there would be decoration.
+
+## Fan Failure (relay scenario)
+
+Without fans the ESC heats with a time constant of about 12 minutes, so a fan failure on a cold drone only matters on very long flights. The mission is therefore a relay. You take over a drone that has already flown 15 minutes of cruise at 43 °C, with working fans. 10 s after you lift off, both fans fail for good. You get an alarm banner (it shrinks into a red "Fans failed" tag on the fan control after 3 s), smoke and sparks from the fans, and the fan control greys out.
+
+- **Nothing is invented.** The hand-over state is computed by flying that earlier leg in the model, and it is shown in the briefing. The energy balance still closes to 10⁻⁶ of the energy used.
+- **Waiting is a real option.** A drone that has flown keeps cooling on the pad and the mission clock runs. Each minute on the pad buys about 1.5 °C of ESC margin and costs the time star.
+- **Tuned by play-testing** (`test/playability.test.js`): good keyboard flying earns all three stars (about 2 min 20 s, ESC peak about 82.5 °C); sloppy flying runs the ESCs to within 1.5 °C of the limit and loses a star; hovering without fans overheats them; a minute's wait on the pad cools them. The motor is never the binding part.
+- **Scoring.** The website's engineering score grades the whole flight, earlier leg included. There are no "cooling saved" game points once the fans have failed.
+
+## Design Lab
+
+Test Lab flights can use any heat-sink design the website's Flight Test page offers: fin count 4–12 (step 2), fin height 5–25 mm (step 5) and thermal pad 0.3–1.2 mm. Missions always fly the validated baseline (8 fins × 15 mm, 0.6 mm pad), so this is a comparison tool, not an upgrade.
+
+- **The laminar check.** The heat-sink model uses a laminar channel correlation, and `model.py` refuses a channel Reynolds number of 2300 or more. Re depends only on fan speed and geometry, so a design is checked at full fan speed. 9 of the 25 slider designs fail (every 5 mm design, 4 fins below 25 mm, and 6 fins × 10 mm); the briefing explains why and won't start them.
+- **Heat-sink mass counts.** A bigger sink adds take-off mass (about +80 g for 12 × 25 mm). That warms the motors slightly, a real trade-off the run comparison shows. Python's `aircraft_mass()` does the same when given the heat sink.
+- **Parity.** `test/parity.test.js` checks all 25 designs against Python (validity, Re, the full heat-sink result, geometry, mass, hover throttle) and re-flies 5 website flight tests with design overrides: same temperatures to 0.01 °C and the same scores.
+
+## Look, sound and game feel
+
+**The drone** (`src/render/droneParts.js`, shared by flight and the hangar) is built to the real 650-class layout (Holybro X650 uses the same MN4014 motors and 15-inch props). It has carbon plates and 20 mm arm tubes, splayed landing gear on skids, turned aluminium motor bells, and props with the twist of a 5-inch pitch, handed for each spin direction. Spinning props show a subtle blur disc in place of the blades. Nav lights are small LEDs. The see-through view (X) is opt-in; the start screen shows the solid drone.
+
+The scenery is render-only and never touches the physics or collisions. Props stay out of building footprints, landing pads and flight corridors. Every repeated prop is one instanced mesh, so a whole map draws in 75 to 150 calls.
+
+**Cities**
+- A road network laid between the buildings, with traffic (headlights at night).
+- Street lights, parks with trees, paved plazas.
+- Rooftop AC units, water tanks, and antennas with blinking aviation lights.
+- Glass towers downtown, reflecting the sky through an environment map.
+
+**Skies and maps**
+- Sky: sun or moon, drifting clouds, and stars at night.
+- Harbor: animated water, piers with container stacks, gantry cranes, and a lighthouse sweeping its beam.
+- Mesa: cacti, boulders, and wind turbines on the mesas.
+- Delivery drones crossing high above every map.
+
+**Game elements**
+- **Gates:** the next gate spins a dashed inner ring and streams air through itself in the travel direction, and passing it sets off a burst.
+- **Guide chevrons:** they lead to the objective, and on quiz gates they vanish in the last 150 m so they can't give the answer away.
+- **Landing assist:** a ground marker and drop line, green when you are over the pad, plus chasing lights around every pad.
+- **Heat vignette:** it grows as the hottest part nears its limit and pulses under 3 °C of margin.
+- **Radar and popups:** a heading-up radar (R), speed streaks, and score popups.
+- **Races:** a 3-2-1-GO countdown (everyone is held until GO), a live position badge, and split times against the rivals at every gate.
+- **Drones:** aircraft-style nav lights (red left, green right, white strobes).
+- **Menu:** an attract mode that cycles the maps with the drone hovering for real.
+
+**Graphics:** one setup for every computer: real shadows, up to 1.5× the screen's pixel ratio, and no bloom. There used to be a High / Low setting; a side-by-side render of the same frame showed High's bloom washing the daytime sky to white, so it was removed.
+
+**X-ray (X, or the eye button by the timer):** the camera moves in close and the world dims around the drone. The shell becomes outlined glass (a Fresnel rim) and the parcel an outline. The battery, ESCs and motors glow on the same colour scale as the thermal gauge, each with a halo that grows as it nears its own limit. Rotor downwash (momentum theory, contracting to r/√2) and the fan air through the fins are drawn as glowing streams. Callouts give each part's live temperature against its limit and turn red within 8 °C.
+
+**Sound** (procedural WebAudio, M to mute)
+- The motor hum's pitch is the simulated blade-pass frequency (rpm / 60 × 2), with brightness and level following the throttle.
+- There is propeller wash, wind that rises with speed, and the fans whine at their simulated speed.
+- Cues mark gates, quiz answers, pickups, warnings, the countdown, a fan failure, an empty cooling charge, a cut-out (an alarm; a battery cut powers down instead) and the impact.
+- **The mix is measured** (`test-browser/audio.test.js` renders the real audio graph offline). The continuous sounds dip 6 dB while a cue plays (ducking). Every cue peaks at least 8 dB above a full-throttle motor, and the worst case (every cue at once at full throttle) peaks below −1 dBFS. Before this check, warnings sat about 11 dB under the motor. The same test confirms the hum's pitch is the blade-pass frequency (within 3 % at three rotor speeds) and that every cue's envelope ramps in and out with no one-sample steps. That check found, and the fix removed, a click on the quiz chime: a new gain node starts at 1, so a note could sound for one frame before its envelope began.
+
+Performance, measured in the browser:
+- 0.7–1.2 ms per frame for simulation, scene update and draw submission on every level (headless Chrome, 1440×900; the budget at 60 fps is 16.7 ms). Collisions use a spatial grid, so the 600–1,800 buildings of a map cost almost nothing per step.
+- Real frame rate (`npm run perf`, a visible Chrome window, Retina-class screen, the computer pilot flying): 120 fps on all seven levels, which is the display's refresh cap (75–150 draw calls, 230k–630k triangles). 95th-percentile frame time 9 ms, and no frame slower than 1/30 s. Measured on an Apple M4 Pro; slower machines were not tested.
+- GPU memory flat across repeated level loads (a browser test checks it).
+
+## What the class asked for, and where it is
+
+**From the professor** (meeting of 1 December):
+
+| Ask | In the game |
+|---|---|
+| Missions and challenges with objectives; the user changes the numbers and watches the result | 7 deliveries, each with 3 star goals; the fan setting in every flight; Test Lab |
+| Explain what happens when you change something | Test Lab forecast (5 min of hover, from the model); lab-panel explanations in flight; one-line action prompts as parts heat up |
+| See the flight: take off, fly, land | Every level: take-off pad, flight, rooftop or pad landing |
+| Graphs drawn over time | Live temperature, power and battery charts (Engineer view); results charts |
+| Make the drone transparent to see the components | X-ray (X): glass shell, parts coloured by temperature, live callouts |
+| Scoring, achievements, a prize, a leaderboard | Stars, the website's engineering score, 22 badges, paint unlocks, a class leaderboard shared through the website |
+| Two or three drones competing | Rivals Blaze and Frost in Street Race, Canyon Run, Pyramid Run |
+| Bernoulli, with examples | Flight school lesson "Bernoulli and the rotor" (garden hose, pressure jump at the disc, the "longer path" myth); quiz gates |
+| Sections: Learn, Build (puzzle), Test (run and compare), Challenge | The Learn / Build / Test / Challenge tabs; the 3D drag-and-drop hangar; Test Lab with run comparison; the delivery map |
+| Keep everything already built | The website's pages 01–04 are unchanged; the game is page 05 |
+
+**From the project website** (Victoria's Flight Test and Design trials pages):
+
+| Website | In the game |
+|---|---|
+| FT-01 Nominal conditions | First Delivery (tagged FT-01) |
+| FT-02 Into the heat (fans off, step in) | Cool on a Budget (tagged FT-02): a hot hand-over with the fans off, a limited cooling charge |
+| FT-03 Loss of cooling | Fan Failure (tagged FT-03): the fans die in flight |
+| FT-04 Endurance limit | Partly: in every flight, reaching the 20 % battery reserve cuts the power and the drone falls. No level is built around the battery yet. |
+| FT-05 Every gram counts | Partly: Test Lab designs any heat sink the site allows (with its mass); the 95 g target is not a goal in the game yet |
+| Design trials | Test Lab (tagged Design trials): the same inputs and ranges, a 3D heat sink and the forecast |
+| Engineering score | The same formula on every results screen (parity-tested against the website) |
+| Research questions, cooling strategies | The four fan settings (the website's Passive, Optimized, Continuous, Adaptive) and the cooling charge |
+
+## Physics: what comes from where
+
+| Part | Source | How it's checked |
+|---|---|---|
+| Thermal model (battery, ESC, motor, heat sink; fans; steady-flow air; battery energy) | Direct port of `model.py` / `parameters.py` | `test/parity.test.js` runs both on 160 states and 12 full flights. Worst temperature difference: 0.00005 °C. |
+| Engineering score | Port of `live_engine.FlightTest.evaluate()` | `test/grade.test.js` re-flies 6 website flight tests in JS and gets the same scores, including Python's round-half-to-even. |
+| Flight dynamics (stick inputs to thrust, drag, tilt limit) | New; assumptions F1–F6 and F3b in `src/physics/flight.js` | `test/flight.test.js` |
+| Climb and forward-flight power (rotor momentum theory, Glauert) | New; assumption F7, citing S16 | `test/flight.test.js`, `test/game.test.js` |
+| Quiz, lesson and explanation numbers | Computed at run time from the same functions | `test/game.test.js`, `test/features.test.js` check every claim. |
+
+One flight-only assumption is worth knowing (F3b). Below the lowest motor test point (50 % throttle), the flight dynamics may reduce thrust along a straight-line extension of the published curve down to 30 % throttle, so the drone can brake and descend like a real multirotor. Without it, releasing climb at 2 kg left the drone rising about 7 m. The thermal model never sees this: those moments are computed at the 50 % data point, which slightly over-predicts heat.
+
+Rules the game never breaks:
+
+- Throttle stays inside the published motor data (0.50–1.00) with no extrapolation, the same rule `model.py` uses.
+- Game rewards never change the physics. Missions only set inputs the model already has: air temperature, payload, cooling strategy, fan health (a fan failure, or an empty cooling charge).
+- No component upgrades.
+
+Notes on the newer features:
+
+- **Payload changes (food delivery, Test Lab).** Mass enters the model only through the thrust needed, so a pickup is a step change in throttle, power and heat.
+- **Lightest payload.** The model can't fly a payload under 1.4 kg: at 50 % throttle (the lowest test point) the motors already lift more than the drone weighs. The delivery pod is 1.6 kg so the drone can still descend.
+- **Air temperature changes (Test Lab).** Every heat-loss term uses the current air temperature. The energy balance keeps the start temperature as its reference, so it still closes. The tests check this to better than 10⁻⁹ of the energy used.
+
+Things the model taught us (all tested):
+
+- **Fan speed barely matters past "on".** In laminar, fully developed flow (Shah–London) the heat-transfer coefficient h is the same at any fan speed. Fans help only because more air warms less. A heat sink at 60 °C sheds 2.1 W with the fans off, 3.7 W at 10 % speed, 4.8 W at 50 % and 5.0 W at 100 %.
+- **Hovering is the hottest way to fly.** Level cruise near 12 m/s needs about 68 % of hover power.
+- **The heaviest load overheats in a hover on a hot day.** At 40 °C, a 4.0 kg load hovering in place reaches the motor's 80 °C limit in 2 min 12 s.
+
+## Commands
+
+```bash
+npm install            # once
+npm test               # 142 tests: parity with model.py and live_engine.py, flight, maps, missions, delivery, lessons, hangar, badges, Design Lab, cooling charge and cut-outs, gamepad, keyboard playability
+npm run build          # writes dist/aerotherm-game.html
+npm run test:browser   # 52 tests in real Chrome (needs the build; 2 run only against the website); see below
+npm run perf           # real frame rate in a visible Chrome window
+```
+
+**Browser tests** (`test-browser/`) drive the installed Google Chrome with `puppeteer-core`, so nothing is downloaded. Set `CHROME_PATH` if Chrome is somewhere unusual; without Chrome the tests are skipped. They cover:
+- the page loads with WebGL2 and no console errors, and every menu screen and lesson opens;
+- all 7 missions played to the results screen by the keyboard pilot (`test-browser/support/kbpilot.browser.js`, real key events);
+- the tutorial, with no overlap between the coach and quiz cards;
+- HUD panels never overlap at 1024×768, 1280×720, 1440×900 and 1920×1080, with each side panel open;
+- GPU memory, the CSV download, the Hangar, the sound mix, and a Design Lab run recorded and compared against a baseline run (ended with the real Enter key);
+- the HUD's fan buttons and view switch take real mouse clicks;
+- the cooling charge meter drains on Max, the "charge low" and "empty" moments, the banner collapsing into the meter and the fans greying out;
+- the "turn the fans up" prompt (and that it covers no panel), then an ESC cut-out, the fall and the results; the Fan Failure banner collapsing into its "Fans failed" tag; a battery cut-off with the HUD lights going out.
+
+`test-browser/streamlit.test.js` also checks the game inside the website: start the site, then run with `STREAMLIT_URL=http://localhost:8501`.
+
+If you change `model.py`, `parameters.py` or `live_engine.py`, regenerate the
+reference from the `aerotherm/` folder, then run the tests:
+
+```bash
+python game/test/make_reference.py
+```
+
+## Controls
+
+| Key | Action |
+|---|---|
+| W / S | Forward and back |
+| A / D | Slide sideways |
+| Arrows or Q / E | Turn |
+| Space | Climb; hold it to take off |
+| Shift | Descend |
+| 1–4 | Fans: off, auto, max, ramp |
+| T | Telemetry |
+| H | Energy balance |
+| G | Chart mode |
+| X | X-ray: see inside the drone |
+| C | Camera |
+| R | Radar on / off |
+| M | Sound on / off |
+| L | Test Lab panel |
+| Enter | End the test |
+| P / Esc | Pause |
+| F | Full screen |
+
+A gamepad also works, using the standard mapping: the left stick flies (forward and slide), the right stick turns and climbs. Each stick has a scaled radial dead zone (0.15), so rest noise reads zero and diagonals aren't snapped to the axes. `test/input.test.js` checks it with a mocked `navigator.getGamepads`.
+
+## Playability testing
+
+`test/playability.test.js` flies every mission with a keyboard-only pilot (`test/support/kbpilot.js`). The pilot holds or releases the same keys a player would, through the game's own 0.18 s key ramp, and re-decides every 0.15–0.35 s like a person. Every map is a street grid, so the pilot brakes before corners (to 8 m/s; 6 m/s in Midtown) and lines up with the street, and in a quiz square it flies the middle of the street until the square, then picks its ring. Quick and sloppy styles must finish every mission; the quick one must never touch a building (a sloppy one may graze a wall in the narrow streets). The stars must separate them: quick flying earns them, sloppy flying loses at least one. `test/maps.test.js` also checks that every course is clear along its straight gate line and that the buildings beside it are taller than its gates.
+
+This testing led to several tuning changes:
+- the Mesa race climbs were flattened (ordinary flying overheated about half the time);
+- Blaze now carries speed through the gates (it was too easy to beat);
+- Dinner Rush stars were tightened (everyone got three);
+- quiz questions now show for the whole leg;
+- a "missed gate" message and a "hit a building" message were added;
+- Canyon Run was re-routed: a diagonal ended at a sharp turn that aimed every overshoot at a building corner;
+- Pyramid Run went to 3.5 kg, because at 2.5 kg every pilot style kept the motors cool, so its heat star meant nothing;
+- the dense rebuild (seven levels): the gate after the pyramid's tip is now dead ahead, because a turn over the tip made pilots settle onto its face; the take-off yard runs 60 m up the first leg so rivals starting side by side don't clip the narrow lanes; Mesa streets were widened from 15 to 18 m; Street Race went to two laps and Fan Failure to a 15-minute relay leg with the fans failing at 10 s, so each lasts 2 to 4 minutes and its stars still separate quick from sloppy flying.
+- Cool on a Budget was rebuilt around the cooling charge. Two laps at 30 °C (7.5 minutes) let every fan setting finish, so the choice only moved a star. A first retune at 40 °C put the motors within 4 °C of their limit, so the "motors hot" prompt (which fans can't fix) kept showing; at 35 °C with an 11-minute fans-off relay leg the motors stay 8 °C clear and only the fans decide the flight.
+
+## Play-testing hooks
+
+The browser console exposes `window.__aerotherm`:
+
+- `advance(seconds)` runs the real per-frame code at 60 Hz.
+- `autopilot(true)` lets the computer pilot fly the player's drone.
+- `screens` gives access to every page.
+
+These hooks were used to play every mission end to end in the browser and inside Streamlit.
+
+## Not verified / not built
+
+- **Gamepad:** the mapping and dead zone are tested with a mocked controller, not a real one.
+- **Sound:** levels, ducking, clipping, pitch and clicks are measured; whether it *sounds* good has not been judged by ear.
+- **Frame rate:** measured on one fast machine (Apple M4 Pro). Older laptops and integrated graphics are untested.
+- **Keyboard pilot:** the browser pilot plays with synthetic key events. Trusted, OS-level key presses are used in the tutorial and Streamlit tests.

@@ -1,0 +1,361 @@
+// ============================================================
+// AeroTherm: game entry point and main loop.
+// Physics runs at a fixed 60 Hz step (independent of frame rate);
+// rendering runs once per animation frame.
+// ============================================================
+
+import { Music } from "./ui/music.js";
+import * as THREE from "three";
+import { GameScene } from "./render/scene.js";
+import { Hud } from "./ui/hud.js";
+import { Screens, progress } from "./ui/screens.js";
+import { skinById } from "./sim/badges.js";
+import { Input } from "./ui/input.js";
+import { Session, DT } from "./sim/session.js";
+import { TEST_RANGE, ROUTE_HARBOR_DELIVERY, ROUTE_MESA_TOUR } from "./sim/missions.js";
+import { AIPilot } from "./sim/ai.js";
+import { GameAudio } from "./ui/audio.js";
+import { Tutorial } from "./ui/tutorial.js";
+import { Intro } from "./render/intro.js";
+
+const canvas = document.getElementById("view");
+const hudRoot = document.getElementById("hud");
+const screenRoot = document.getElementById("screen");
+
+function webglAvailable() {
+  try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); } catch { return false; }
+}
+
+if (!webglAvailable()) {
+  document.getElementById("webgl-error").hidden = false;
+} else {
+  start();
+}
+
+function start() {
+  const scene = new GameScene(canvas);
+  const hud = new Hud(hudRoot, { onLabFocusDone: () => canvas.focus(), onEndTest: () => endTest(), onPause: () => pause(), onXray: () => toggleXray() });
+  // Every flight starts in the Engineer view (all instruments). I hides
+  // them for the current flight only; it is not remembered.
+  hud.engineer = true;
+  scene.skin = skinById(progress.skin());
+  const audio = new GameAudio(progress);
+  // Browsers allow sound only after a real gesture
+  // Music needs the AudioContext, which exists only after a user gesture.
+  // It plays through the bed bus, so cues duck it and mute silences it.
+  let music = null;
+  for (const ev of ["keydown", "pointerdown"]) window.addEventListener(ev, (e) => {
+    if (!e.isTrusted) return;
+    audio.unlock();
+    if (audio.ctx && !music) { music = new Music(audio.ctx, audio.bed); music.setEnabled(!audio.muted); }
+  }, { capture: true });
+  const input = new Input(window);
+
+  let manual = false; // set by the play-test hook: frames are driven by advance()
+  let autopilot = null; // play-test hook: a computer pilot flies the player's drone
+  const game = {
+    state: "menu",       // menu | intro | play | paused | results
+    session: null,
+    setup: null,         // { mission, opts } for restart
+    accumulator: 0,
+    finishedAt: null,
+  };
+
+  const screens = new Screens(screenRoot, {
+    startMission: (mission, opts) => beginFlight(mission, opts),
+    menu: () => toMenu(),
+    resume: () => resume(),
+    // a restart skips the flyover (already seen) but keeps the start lights
+    restart: () => beginFlight(game.setup.mission, game.setup.opts, { replay: true }),
+    endTest: () => endTest(),
+    setSkin: (skin) => scene.setSkin(skin),
+    fullscreen: () => toggleFullscreen(),
+    // a full-screen view (the 3D hangar) covers the game: stop drawing it
+    setOverlay: (on) => { game.overlay = !!on; },
+    toggleSound: () => { const m = audio.toggleMute(); music?.setEnabled(!m); return m; },
+    isMuted: () => audio.muted,
+  });
+
+  // Full screen (also works inside the Streamlit page: its iframes allow it)
+  function toggleFullscreen() {
+    const d = document;
+    if (d.fullscreenElement) d.exitFullscreen?.();
+    else d.documentElement.requestFullscreen?.().catch(() => hud.toast?.("Full screen isn't available here", "", "warn", 3));
+  }
+
+  // Test Lab: the pilot ends the flight and goes straight to the results.
+  function endTest() {
+    const s = game.session;
+    if (!s || !s.mission.free || s.done || !["play", "paused"].includes(game.state)) return;
+    s.endTest();
+    for (const e of s.events.splice(0)) hud.handleEvent(e);
+    game.state = "results";
+    hudRoot.hidden = true;
+    screens.results(s);
+  }
+
+  // Menu background: the city with a parked drone, slowly orbited.
+  // Menu backdrop ("attract mode"): each visit shows a different map, with
+  // the drone hovering for real (props spin from the simulated rpm).
+  const MENU_SCENES = [
+    { map: "downtown", route: TEST_RANGE.route, ambient: 25 },
+    { map: "harbor", route: ROUTE_HARBOR_DELIVERY, ambient: 18 },
+    { map: "mesa", route: ROUTE_MESA_TOUR, ambient: 35 },
+  ];
+  let menuScene = -1;
+  function toMenu() {
+    endIntro();
+    game.countdown = null;
+    game.state = "menu";
+    menuScene = (menuScene + 1) % MENU_SCENES.length;
+    const ms = MENU_SCENES[menuScene];
+    game.session = new Session({ ...TEST_RANGE, map: ms.map, route: ms.route, ambient: ms.ambient }, { ambient: ms.ambient });
+    for (let i = 0; i < 60 * 2.2; i++) game.session.step({ climb: 1 });   // lift off to a hover
+    for (let i = 0; i < 60 * 1.5; i++) game.session.step({});
+    game.accumulator = 0;
+    scene.load(game.session);
+    hudRoot.hidden = true;
+    screens.menu();
+  }
+
+  // Level intro (render/intro.js) and start lights. While the intro plays
+  // the game is in the "intro" state: nothing is simulated, and any key
+  // or click skips it. Test Lab flights have neither.
+  let introsOn = true;
+  const reducedMotion = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  function endIntro() { game.intro?.stop(); game.intro = null; }
+  function skipIntro() { if (game.state === "intro") game.intro?.skip(); }
+  // Start lights: three lights a beat apart, then GO. Races take a full
+  // second a light; other flights a quicker 0.6 s. Every drone is held
+  // (the physics clock does not run) until GO.
+  function startLights() {
+    game.intro = null;
+    game.state = "play";
+    hudRoot.hidden = false;
+    input.reset();
+    game.beat = game.session.mission.rivals.length ? 1 : 0.6;
+    game.countdown = 3 * game.beat;
+    game.lightStage = 4;            // the first frame lights lamp 1 (and beeps)
+    hud.setCountdown(game.countdown, game.beat);
+    canvas.focus();
+  }
+
+  function beginFlight(mission, opts, { replay = false } = {}) {
+    endIntro();
+    game.setup = { mission, opts };
+    game.session = new Session(mission, opts);
+    scene.load(game.session);
+    scene.setXray(false);
+    hud.engineer = true;
+    hud.build(game.session);
+    game.tutorial = mission.id === "first-delivery" && opts?.tutorial
+      ? new Tutorial(hudRoot, { hud, session: game.session, scene, onDone: () => progress.setTutorialDone() })
+      : null;
+    hudRoot.hidden = false;
+    screens.clear();
+    input.reset();
+    game.accumulator = 0;
+    game.finishedAt = null;
+    game.countdown = null;
+    hud.setCountdown(null);
+    game.resumeTo = null;
+    if (mission.free) { game.state = "play"; canvas.focus(); return; }
+    if (introsOn && !replay) {
+      game.state = "intro";
+      hudRoot.hidden = true;
+      try {
+        game.intro = new Intro({ scene, session: game.session, reduced: reducedMotion(), parent: document.body, before: screenRoot, onDone: startLights });
+      } catch (err) {
+        // never strand a flight behind a broken intro: go straight to the lights
+        console.warn("Level intro failed; starting without it.", err);
+        scene.cameraOverride = null;
+        document.querySelectorAll(".intro").forEach((e) => e.remove());
+        startLights();
+        return;
+      }
+      canvas.focus();
+    } else startLights();
+  }
+
+  function pause() {
+    if (game.state !== "play" && game.state !== "intro") return;
+    game.resumeTo = game.state;   // a paused intro carries on where it was
+    game.state = "paused";
+    screens.pause(game.session);
+  }
+  function resume() {
+    if (game.state !== "paused") return;
+    screens.clear();
+    input.reset();
+    game.state = game.resumeTo === "intro" && game.intro ? "intro" : "play";
+    game.resumeTo = null;
+    canvas.focus();
+  }
+
+  // Key bindings
+  const strategies = { Digit1: "Passive", Digit2: "Optimized", Digit3: "Continuous", Digit4: "Adaptive" };
+  for (const [code, name] of Object.entries(strategies)) {
+    input.on(code, () => {
+      if (game.state !== "play") return;
+      hud.setFans(name);
+    });
+  }
+  input.on("KeyH", () => { if (game.state === "play") hud.toggleSide("balance"); });
+  input.on("KeyT", () => { if (game.state === "play") hud.toggleSide("telemetry"); });
+  input.on("KeyL", () => { if (game.state === "play") hud.toggleSide("lab"); });
+  input.on("KeyG", () => { if (game.state === "play") hud.cycleChart(); });
+  // X-ray: the drone goes see-through, parts coloured by temperature
+  function toggleXray() { if (game.state !== "play") return; scene.setXray(!scene.player.xray); hud.setXrayState(scene.player.xray); }
+  input.on("KeyX", () => toggleXray());
+  input.on("KeyI", () => { if (game.state === "play" || game.state === "paused") hud.setEngineer(!hud.engineer); });
+  input.on("KeyF", () => toggleFullscreen());
+  input.on("KeyM", () => { const m = audio.toggleMute(); music?.setEnabled(!m); if (game.state === "play") hud.toast(m ? "Sound off" : "Sound on", "Press M to toggle.", "", 2); });
+  input.on("KeyR", () => { if (game.state === "play") hud.radar.classList.toggle("off"); });
+  // preventDefault: otherwise the same key press goes on to "click" the
+  // results screen's focused Fly again button and starts a new flight
+  input.on("Enter", (e) => { if (game.state === "play" && game.session?.mission.free) { e.preventDefault?.(); endTest(); } });
+  input.on("KeyC", () => { if (game.state === "play") scene.cameraMode = (scene.cameraMode + 1) % 3; });
+  input.on("KeyP", () => (game.state === "play" ? pause() : game.state === "paused" ? resume() : null));
+  input.on("Escape", () => (game.state === "play" ? pause() : game.state === "paused" ? resume() : null));
+  // Skip the intro: any key (except M sound and F full screen, which keep
+  // their jobs) or a click. The key is used up, so it doesn't also act in
+  // flight (X would turn on x-ray, Esc would pause).
+  const KEEP = new Set(["KeyM", "KeyF", "ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight", "AltLeft", "AltRight", "MetaLeft", "MetaRight", "Tab"]);
+  window.addEventListener("keydown", (e) => {
+    if (game.state !== "intro" || KEEP.has(e.code) || e.target instanceof HTMLInputElement) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (!e.repeat) skipIntro();
+  }, { capture: true });
+  window.addEventListener("pointerdown", (e) => { if (game.state === "intro" && e.button === 0) { e.preventDefault(); skipIntro(); } }, { capture: true });
+  document.addEventListener("visibilitychange", () => { if (document.hidden && !manual) pause(); });
+  // Esc in full screen only leaves full screen (the browser keeps that key),
+  // so leaving full screen pauses; so does the game losing focus (a click
+  // outside it on the website, another window).
+  document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && !manual) pause(); });
+  window.addEventListener("blur", () => { if (!manual) pause(); });
+
+  // Screen-space projection for the gate marker
+  const v3 = new THREE.Vector3();
+  function project(p) {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    v3.set(p.x, p.y, p.z).project(scene.camera);
+    const behind = v3.z > 1;
+    let x = (v3.x * 0.5 + 0.5) * w, y = (-v3.y * 0.5 + 0.5) * h;
+    if (behind) { x = w - x; y = h - y; }
+    const margin = 40;
+    const onScreen = !behind && x > margin && x < w - margin && y > margin && y < h - margin;
+    if (onScreen) return { onScreen, x, y };
+    const cx = w / 2, cy = h / 2;
+    let dx = x - cx, dy = y - cy;
+    if (behind && Math.abs(dx) < 1 && Math.abs(dy) < 1) dy = 1;
+    const sx = (w / 2 - margin) / Math.abs(dx || 1e-6), sy = (h / 2 - margin) / Math.abs(dy || 1e-6);
+    const k = Math.min(sx, sy);
+    return { onScreen: false, x: cx + dx * k, y: cy + dy * k, angle: Math.atan2(dy, dx) + Math.PI / 2 };
+  }
+
+  function resize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    scene.resize(w, h);
+  }
+  window.addEventListener("resize", resize);
+  resize();
+
+  let last = performance.now();
+  let menuOrbit = 0;
+  function frame(now) {
+    const dtReal = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    if (!manual) tick(dtReal, now);
+    requestAnimationFrame(frame);
+  }
+
+  // One frame of the game: input -> fixed-step physics -> HUD -> render.
+  function tick(dtReal, now) {
+    const s = game.session;
+
+    if (game.state === "intro" && s) game.intro?.update(dtReal);
+
+    if (game.state === "play" && s) {
+      let stick = input.update(dtReal);
+      if (autopilot) { const g = s.guidance(); stick = autopilot.input(s.player, g.target, g.landing); }
+      let simDt = dtReal;
+      if (game.countdown !== null) {
+        const before = game.countdown;
+        game.countdown -= dtReal;
+        const stage = game.countdown > 0 ? Math.min(3, Math.ceil(game.countdown / game.beat - 1e-9)) : 0;
+        if (stage !== game.lightStage && game.lightStage > 0) audio.countdown(stage === 0);
+        game.lightStage = stage;
+        hud.setCountdown(game.countdown, game.beat);
+        // the clock starts exactly at GO (only the part of this frame after it)
+        simDt = game.countdown > 0 ? 0 : before > 0 ? -game.countdown : dtReal;
+        if (game.countdown < -0.8) { game.countdown = null; hud.setCountdown(null); }
+      }
+      game.accumulator += simDt;
+      let steps = 0;
+      while (game.accumulator >= DT && steps < 8) {
+        s.step(stick);
+        game.accumulator -= DT;
+        steps++;
+      }
+      for (const e of s.events.splice(0)) { hud.handleEvent(e); scene.handleEvent(e); audio.handleEvent(e); }
+      game.tutorial?.update(now);
+      {
+        const r = s.player.lastRates, v = s.player.flight.vel;
+        // a drone falling after a cut-out still has wind noise; the beep stops (the alarm has sounded)
+        const p = s.player;
+        audio.update({ rpm: r?.rpm ?? 0, throttle: r?.throttle ?? 0, fan: p.powerLost ? 0 : r?.fan_speed ?? 0, speed: Math.hypot(v.x, v.y, v.z), running: !p.finished || p.falling, margin: p.status === "parked" || p.finished ? Infinity : hud.heatMargin ?? Infinity });
+        music?.setIntensity(Math.min(1, Math.max(0, (8 - (hud.heatMargin ?? Infinity)) / 8)));
+      }
+      if (s.done && game.finishedAt === null) game.finishedAt = now;
+      // a cut-out holds its red screen a little longer before the results
+      if (game.finishedAt !== null && now - game.finishedAt > (s.result?.failure ? 3000 : 2200)) {
+        game.state = "results";
+        hudRoot.hidden = true;
+        screens.results(s);
+      }
+    }
+
+    if (game.state !== "play") audio.silence();
+    music?.play(game.state === "play" || game.state === "paused" || game.state === "intro" ? "flight" : "menu");
+    if (s) {
+      scene.update(dtReal);
+      if (game.state === "menu") {
+        // keep the menu drone hovering in place (real physics, fixed step)
+        game.accumulator = Math.min(game.accumulator + dtReal, 0.25);
+        while (game.accumulator >= DT) { s.step({}); game.accumulator -= DT; }
+        menuOrbit += dtReal * 0.1;
+        const d = scene.player.group.position;
+        const r = 1.6 + Math.sin(menuOrbit * 0.7) * 0.2;
+        const cx = Math.sin(menuOrbit), cz = Math.cos(menuOrbit);
+        scene.camera.position.set(d.x + cx * r, d.y + 0.38 + Math.sin(menuOrbit * 0.5) * 0.18, d.z + cz * r);
+        // aim left of the drone along the camera's own right vector, so the
+        // drone stays on the right of the screen (clear of the title) at
+        // every point of the orbit
+        const k = 0.34 * r;
+        scene.camera.lookAt(d.x - cz * k, d.y + 0.02, d.z + cx * k);
+      }
+      let inset = null;
+      if (game.state === "play" || game.state === "paused") {
+        hud.update(project, now);
+        const r = hud.insetRect();
+        if (r) inset = { x: canvas.clientWidth - r.right - r.w, y: r.bottom, w: r.w, h: r.h };
+      }
+      if (!game.overlay) scene.render(inset);
+    }
+  }
+
+  toMenu();
+  requestAnimationFrame(frame);
+
+  // Play-test hook: run the real per-frame code for `seconds` of game
+  // time at 60 frames per second, independent of the display.
+  let virtualNow = 0;
+  function advance(seconds) {
+    manual = true;
+    if (!virtualNow) virtualNow = performance.now();
+    const n = Math.round(seconds * 60);
+    for (let i = 0; i < n; i++) { virtualNow += 1000 / 60; tick(1 / 60, virtualNow); }
+  }
+  window.__aerotherm = { setIntros: (on) => { introsOn = !!on; }, skipIntro, music: () => music, audio, game, scene, hud, input, screens, progress, beginFlight, toMenu, endTest, advance, realtime: () => { manual = false; },
+    autopilot: (on, opts = { aggression: 0.85, climbStyle: "paced", heatCaution: 8 }) => { autopilot = on ? new AIPilot(opts) : null; } };
+}
