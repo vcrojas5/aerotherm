@@ -140,22 +140,25 @@ test("Dubai's sea: land 2 m up, the lagoon 7 m, the Gulf 12 m, Atlantis 40 m dow
   assert.equal(at(D.PAD.x, D.PAD.z), D.LAND_Y);
   for (const f of D.FRONDS) assert.equal(at(f.root.x + f.dir.x * f.L * 0.6, f.root.z + f.dir.z * f.L * 0.6), D.LAND_Y, "frond tops are flat land");
   assert.ok(Math.abs(at(0, -100) + D.LAGOON_DEPTH) < 1, `lagoon ${at(0, -100)}`);
-  assert.ok(Math.abs(at(D.DIVE.x, D.DIVE.z) + D.GULF_DEPTH) < 1, `dive ${at(D.DIVE.x, D.DIVE.z)}`);
-  assert.ok(Math.abs(at(100, -440) - D.TRENCH_FLOOR) < 2.5 && Math.abs(at(200, -560) - D.TRENCH_FLOOR) < 2.5, "Atlantis lies on the trench floor");
+  assert.ok(Math.abs(at(-300, -300) + D.GULF_DEPTH) < 1 && Math.abs(at(300, -250) + D.GULF_DEPTH) < 1, "the open Gulf beside the trench");
+  assert.ok(Math.abs(at(D.DIVE.x, D.DIVE.z) + D.DIVE.depth) < 1, `dive ${at(D.DIVE.x, D.DIVE.z)}`);
+  assert.ok(Math.abs(at(100, -400) - D.TRENCH_FLOOR) < 2.5 && Math.abs(at(180, -420) - D.TRENCH_FLOOR) < 2.5, "Atlantis lies on the trench floor");
+  // the trench's south wall: the crescent's beach drops to 40 m within 70 m (Atlantis right off the Palm)
+  assert.ok(at(D.TEMPLE.x, -212) > -2 && at(D.TEMPLE.x, -280) < -38, `${at(D.TEMPLE.x, -212)} ${at(D.TEMPLE.x, -280)}`);
   assert.equal(world.seabedAt, world.floorAt);
   // depth and under water
-  const p = { x: 100, y: -30, z: -440 };
+  const p = { x: 100, y: -30, z: -400 };
   assert.ok(world.isUnderwater(p));
   assert.equal(world.depthAt(p), 30);
-  assert.ok(Math.abs(world.waterDepthAt(100, -440) + at(100, -440)) < 1e-9);
-  assert.ok(!world.isUnderwater({ x: 100, y: 0.5, z: -440 }) && world.depthAt({ x: 100, y: 0.5, z: -440 }) === 0);
+  assert.ok(Math.abs(world.waterDepthAt(100, -400) + at(100, -400)) < 1e-9);
+  assert.ok(!world.isUnderwater({ x: 100, y: 0.5, z: -400 }) && world.depthAt({ x: 100, y: 0.5, z: -400 }) === 0);
   assert.ok(!world.isUnderwater({ x: D.PAD.x, y: -1, z: D.PAD.z }), "inside the land is not 'under water'");
   assert.equal(world.waterDepthAt(D.PAD.x, D.PAD.z), 0);
   // ground: the seabed under the water (the drone lands on it), roofs and
   // stone tops where they are, the rock's surface in the cave
-  assert.equal(world.groundHeight(100, -440, -20), at(100, -440));
+  assert.equal(world.groundHeight(100, -400, -20), at(100, -400));
   assert.equal(world.groundHeight(D.TEMPLE.x, D.TEMPLE.z, -36), D.TEMPLE.stylobate, "the temple's floor");
-  assert.ok(world.solidAt(100, at(100, -440) - 0.5, -440) && !world.solidAt(100, at(100, -440) + 1, -440));
+  assert.ok(world.solidAt(100, at(100, -400) - 0.5, -400) && !world.solidAt(100, at(100, -400) + 1, -400));
   const ch = D.CAVE.chamber;
   const floor = world.groundHeight(ch.x, ch.z, ch.y);
   assert.ok(floor > ch.y - ch.r - 2 && floor < ch.y - 5, `the chamber's floor ${floor}`);
@@ -281,7 +284,8 @@ test("the cave: a passage at least 6 m wide and tall all along the exported cent
     }
   }
   assert.ok(Math.abs(len - D.CAVE.length) < 1e-6);
-  assert.ok(len > 250 && len < 420, `${len.toFixed(0)} m`);
+  // short (the compact map): 41 m from the portal to the chamber, 41 m on to the shaft, 27 m up it
+  assert.ok(len > 100 && len < 160, `${len.toFixed(0)} m`);
   // it really is a cave: rock overhead for most of the way, and it opens to the sky at the end
   let roofed = 0, n = 0;
   for (let i = 1; i < line.length - 3; i++) { const p = line[i]; n++; if (world.groundHeight(p.x, p.z) > p.y + 6) roofed++; }
@@ -324,7 +328,7 @@ test("the cave's walls stop a drone; its floor holds one; a drone rising under a
 
 // ---------------------------------------------------------------- the mission's data
 test("the pad, the dive, Atlantis, the breach and the landing are where the mission needs them", () => {
-  // the pad: on the Palm's head, open sky over it, the drone starts on it
+  // the pad: on the Palm's crescent, open sky over it, the drone starts on it
   const P = D.PAD;
   assert.equal(world.floorAt(P.x, P.z), P.y);
   for (let a = 0; a < 6.28; a += 0.4) for (let r = 0; r <= 22; r += 2) for (let y = P.y + 0.5; y < 60; y += 2) assert.ok(!world.solidAt(P.x + Math.cos(a) * r, y, P.z + Math.sin(a) * r), "something over the pad");
@@ -384,7 +388,7 @@ test("the drawing builds every part, and the life moves (fish and rays) without 
   root.traverse((o) => { if (o.name) names.add(o.name); });
   for (const n of ["villas", "roofs", "crescent-hotels", "yacht", "sail-wings", "sail-fabric", "marina", "burj", "downtown", "columns", "atlantis-marble", "atlantis-walls", "atlantis-statues", "mount"]) assert.ok(names.has(n), n);
   const cam = new THREE.PerspectiveCamera();
-  cam.position.set(60, -20, -470);
+  cam.position.set(D.TEMPLE.x + 20, -20, D.TEMPLE.z);
   for (let t = 0; t < 3; t += 0.5) for (const u of updaters) u(0.5, t, cam);
   // the deep parts are shown only under water, the Palm only above it
   const groups = Object.fromEntries(root.children.map((g) => [g.name, g]));

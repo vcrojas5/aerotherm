@@ -542,7 +542,8 @@ function drawPlateauProps(G, add) {
   for (const [x0, x1, z0, z1] of LEDGES)
     add("sphinx", G.frustum(x0, x1, z0, z1, 0, 4, 0.4, 0.4, 0.4, 0.4), 0xc9ac80, 8);
   // basalt pavement of Khufu's mortuary temple, Khafre's temple walls
-  add("sand", G.box(KHUFU.x - 22, KHUFU.x + 22, 0, 1.2, KHUFU.z + KHUFU.w / 2 + 2, KHUFU.z + KHUFU.w / 2 + 20), 0x3d3a38, 6);
+  // (dark grey: the sand texture darkens the tint, and a darker one read as a black hole in the ground)
+  add("sand", G.box(KHUFU.x - 22, KHUFU.x + 22, 0, 1.2, KHUFU.z + KHUFU.w / 2 + 2, KHUFU.z + KHUFU.w / 2 + 20), 0x77716a, 6);
   // mastabas: flat-topped tombs with sloping walls
   for (const m of mastabas()) add("sand", G.frustum(m.x - m.w / 2, m.x + m.w / 2, m.z - m.d / 2, m.z + m.d / 2, 0, m.h, 0.7, 0.7, 0.7, 0.7), 0xd4b98e, 6);
 }

@@ -275,6 +275,14 @@ function padTexture(letter, ring) {
   });
 }
 
+// The chase camera keeps this far (m) above or below a sea's surface
+// (see GameScene.waterSide): more than its near plane's reach (0.25 m out,
+// corners about 0.38 m away at 62 degrees).
+export const WATERLINE_BAND = 0.5;
+// the follow camera's clearance probes (armFree): the point and four round it, ARM_PAD out
+// (one constant list, not five new arrays per probe step: it runs hundreds of times a frame)
+const ARM_PAD = 0.3, ARM_PROBES = [0, 0, ARM_PAD, 0, -ARM_PAD, 0, 0, ARM_PAD, 0, -ARM_PAD];
+
 export class GameScene {
   constructor(canvas) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -360,7 +368,14 @@ export class GameScene {
       side: THREE.BackSide, depthWrite: false, fog: false,
       uniforms: { top: { value: skyTop }, low: { value: skyLow } },
       vertexShader: "varying vec3 vP; void main(){ vP = (modelMatrix*vec4(position,1.)).xyz; gl_Position = projectionMatrix*viewMatrix*vec4(vP,1.); }",
-      fragmentShader: "uniform vec3 top; uniform vec3 low; varying vec3 vP; void main(){ float h = clamp(normalize(vP).y*2.2,0.,1.); gl_FragColor = vec4(mix(low, top, h),1.); }",
+      // The gradient goes by the view direction (the dome follows the camera;
+      // measured from the world origin, a high camera saw the sky's blue
+      // below the horizon). At the horizon it fades into the haze: the fog
+      // reaches the screen as `low` in the output colour space (three.js
+      // converts the fog colour), while this gradient is written as it is,
+      // darker; without the fade the hazy ground and the far city ended in
+      // a hard line under a darker sky.
+      fragmentShader: "uniform vec3 top; uniform vec3 low; varying vec3 vP; void main(){ float h = clamp(normalize(vP - cameraPosition).y*2.2,0.,1.); vec3 haze = linearToOutputTexel(vec4(low, 1.)).rgb; gl_FragColor = vec4(mix(haze, mix(low, top, h), smoothstep(0., 0.35, h)),1.); }",
     });
     this.sky = new THREE.Mesh(skyGeo, skyMat);
     this.scene.add(this.sky);
@@ -382,9 +397,12 @@ export class GameScene {
     }
 
     // Ground
+    // 16 km across: its edge stays beyond the camera's far plane (4 km) and
+    // deep in the haze even from the city reveal's high shot (a 6 km plane
+    // showed a hard edge across the horizon from there)
     const groundTex = groundTexture(theme);
-    groundTex.repeat.set(6000 / 40, 6000 / 40);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.95 }));
+    groundTex.repeat.set(16000 / 40, 16000 / 40);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(16000, 16000), new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.95 }));
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     if (session.world.sea) disposeTree(ground); else this.scene.add(ground);   // a sea map draws its own ground (render/underwater.js)
@@ -555,6 +573,16 @@ export class GameScene {
     this.fx = new GameFx(this.scene, session, this.gateMeshes);
 
     this.buildParticles();
+    // Every material's shaders compiled (and linked: getUniforms waits for
+    // the driver) now, while the level loads, not on the intro's first frame
+    // (a 0.1-0.2 s freeze as the flyover starts). The water level's
+    // underwater look also compiles its own fog variants (render/underwater.js precompile).
+    this.camUnder = false;
+    if (this.underwater) this.underwater.precompile();
+    else {
+      this.renderer.compile(this.scene, this.camera);
+      for (const p of this.renderer.info.programs) p.getUniforms();
+    }
   }
 
   // A restaurant or home: building, roof pad with pictogram, name sign,
@@ -857,7 +885,7 @@ export class GameScene {
       // drawn at the interpolated state (see interpolate)
       const f = racer.drone.flight, v = d.view, g = d.model.group;
       g.position.x += v.x - f.pos.x; g.position.y += v.y - f.pos.y; g.position.z += v.z - f.pos.z;
-      g.rotation.y = v.yaw;
+      d.model.setYaw(v.yaw);   // (under water the heading composes with the swim attitude: droneModel.js)
       if (d.tag) {
         d.tag.position.set(v.x, v.y + 0.55, v.z);
         d.tag.material.opacity = racer.drone.finished && racer.drone.status !== "delivered" ? 0.45 : 1;
@@ -939,6 +967,19 @@ export class GameScene {
     this.armLen = Math.min(full, free < this.armLen ? free : this.armLen + (free - this.armLen) * (1 - Math.exp(-dt * 2.5)));
     desired.copy(target).addScaledVector(arm, this.armLen);
     desired.y = Math.max(desired.y, s.world.groundHeight(desired.x, desired.z, desired.y) + 0.4);
+    // The sea: the camera is on the drone's side of the water surface and
+    // never in a band of WATERLINE_BAND either side of it (its near plane,
+    // 0.25 m out and ±0.3 m wide, would cut the surface: half the picture
+    // above water, half below, flickering with every bob and every frame of
+    // shake). The drone's side has hysteresis: under once it is 0.6 m
+    // down, above again when it is within 0.25 m of the surface (floating).
+    const sea = s.world.sea;
+    if (sea) {
+      const L = sea.level;
+      if (this.camUnder) { if (fp.y > L - 0.25) this.camUnder = false; }
+      else if (fp.y < L - 0.6 && s.world.floorAt(fp.x, fp.z) < L) this.camUnder = true;
+      desired.y = this.waterSide(desired, desired.y, true);
+    }
     // x-ray follows tightly (less lag at speed) so the drone stays big in frame
     const k = 1 - Math.exp(-dt * (xr ? 16 : 6));
     this.camPos.lerp(desired, k);
@@ -947,6 +988,9 @@ export class GameScene {
       const cp = this.camPos.clone().sub(target), L = cp.length();
       if (L > 1e-3) { cp.divideScalar(L); const f = this.armFree(target, cp, L); if (f < L) this.camPos.copy(target).addScaledVector(cp, f); }
     }
+    // ...nor rest in the waterline band: crossing to the drone's side it
+    // steps over the band in one frame (one switch of the underwater look)
+    if (sea) this.camPos.y = this.waterSide(this.camPos, this.camPos.y, false);
     // a raised camera looks down at the drone rather than past it
     const tilt = eMax > e0 ? Math.min(1, Math.max(0, (this.armEl - e0) / (eMax - e0))) : 0;
     // ...and a camera pulled in close (a wall behind) looks at the drone, not
@@ -961,6 +1005,7 @@ export class GameScene {
       const a = 0.12 * this.shake;
       this.camera.position.x += (Math.random() - 0.5) * a; this.camera.position.y += (Math.random() - 0.5) * a;
       this.shake = Math.max(0, this.shake - dt);
+      if (sea) this.camera.position.y = this.waterSide(this.camera.position, this.camera.position.y, false);
     }
     this.camera.lookAt(this.camLook);
     // Level intro (render/intro.js): a scripted camera replaces the
@@ -1053,16 +1098,32 @@ export class GameScene {
     this.insetCamera.lookAt(dp.x, dp.y - 0.02, dp.z);
   }
 
+  // A camera height kept out of the waterline band, on the drone's side
+  // (this.camUnder). target: the height wanted (the whole side is allowed);
+  // otherwise only the band is closed (a camera still on the far side,
+  // outside the band, eases toward it, then steps over the band). Over
+  // land, or water too shallow for the camera under it, it is left alone.
+  waterSide(p, y, target) {
+    const sea = this.session.world.sea, L = sea.level, B = WATERLINE_BAND;
+    const floor = this.session.world.floorAt(p.x, p.z);
+    if (floor >= L) return y;
+    if (this.camUnder) {
+      if (floor + 0.4 > L - B) return y;                 // too shallow to go under: as before
+      return target ? Math.min(y, L - B) : y > L - B && y < L + B ? L - B : y;
+    }
+    return target ? Math.max(y, L + B) : y > L - B && y < L + B ? L + B : y;
+  }
+
   // Follow-camera clearance: how far from `from` along the unit vector
   // `dir` (up to `len`) the camera can sit before a solid (building, rock,
   // pyramid face) comes within 0.3 m of it; 0.45 m is kept in front of the
   // first solid, and at least 0.5 m of arm is left.
   armFree(from, dir, len) {
-    const w = this.session.world, step = 0.25, pad = 0.3;
+    const w = this.session.world, step = 0.25, pad = ARM_PAD;
     for (let d = step; d <= len + 1e-6; d += step) {
       const x = from.x + dir.x * d, y = from.y + dir.y * d, z = from.z + dir.z * d;
-      for (const [ox, oz] of [[0, 0], [pad, 0], [-pad, 0], [0, pad], [0, -pad]]) {
-        if (w.solidAt(x + ox, y, z + oz, pad)) return Math.max(0.5, d - 0.45);
+      for (let k = 0; k < ARM_PROBES.length; k += 2) {
+        if (w.solidAt(x + ARM_PROBES[k], y, z + ARM_PROBES[k + 1], pad)) return Math.max(0.5, d - 0.45);
       }
     }
     return len;

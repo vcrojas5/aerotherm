@@ -22,6 +22,7 @@ import { Reveal } from "./render/reveal.js";
 import { showHowto } from "./ui/howtoCard.js";
 import { hasHowto } from "./sim/howto.js";
 import { refitFor } from "./sim/refit.js";
+import { fastForwardState, playFrame, FF_RATE } from "./sim/warp.js";
 
 const canvas = document.getElementById("view");
 const hudRoot = document.getElementById("hud");
@@ -64,7 +65,12 @@ function start() {
     setup: null,         // { mission, opts } for restart
     accumulator: 0,
     finishedAt: null,
+    ff: { user: true, on: false },   // fast-forward (sim/warp.js): wanted by the player (Z), playing now
   };
+  // the fast-forward tag (top centre, under the objective): shown while it plays
+  const ffEl = document.createElement("div");
+  ffEl.className = "ff-tag";
+  ffEl.hidden = true;
 
   const screens = new Screens(screenRoot, {
     startMission: (mission, opts) => beginFlight(mission, opts),
@@ -232,6 +238,8 @@ function start() {
     input.reset();
     game.accumulator = 0;
     game.finishedAt = null;
+    game.ff = { user: true, on: false };
+    ffEl.hidden = true;
     game.revealed = false;
     game.countdown = null;
     hud.setCountdown(null);
@@ -305,6 +313,8 @@ function start() {
   // results screen's focused Fly again button and starts a new flight
   input.on("Enter", (e) => { if (game.state === "play" && game.session?.mission.free) { e.preventDefault?.(); endTest(); } });
   input.on("KeyC", () => { if (game.state === "play") scene.cameraMode = (scene.cameraMode + 1) % 3; });
+  // fast-forward on the water level (after the last gate): Z turns it off and on
+  input.on("KeyZ", () => { if (game.state === "play" && game.session?.mission.fastForward) game.ff.user = !game.ff.user; });
   input.on("KeyP", () => (game.state === "play" ? pause() : game.state === "paused" ? resume() : null));
   input.on("Escape", () => (game.state === "play" ? pause() : game.state === "paused" ? resume() : null));
   // Skip the intro: any key (except M sound and F full screen, which keep
@@ -379,7 +389,7 @@ function start() {
 
     if (game.state === "play" && s) {
       let stick = input.update(dtReal);
-      if (autopilot instanceof DivePilot) stick = autopilot.input(s);
+      if (autopilot instanceof DivePilot) { /* flies every step (playFrame below) */ }
       else if (autopilot) { const g = s.guidance(); stick = autopilot.input(s.player, g.target, g.landing); }
       let simDt = dtReal;
       if (game.countdown !== null) {
@@ -393,13 +403,18 @@ function start() {
         simDt = game.countdown > 0 ? 0 : before > 0 ? -game.countdown : dtReal;
         if (game.countdown < -0.8) { game.countdown = null; hud.setCountdown(null); }
       }
-      game.accumulator += simDt;
-      let steps = 0;
-      while (game.accumulator >= DT && steps < 8) {
-        s.step(stick);
-        game.accumulator -= DT;
-        steps++;
+      // fast-forward: the same fixed steps of sim time, FF_RATE times as many per frame
+      const ffs = fastForwardState(s), ff = game.ff.user && ffs.on;
+      if (ff !== game.ff.on || ffEl.dataset.wanted !== String(ffs.on && !game.ff.user)) {
+        game.ff.on = ff;
+        ffEl.dataset.wanted = String(ffs.on && !game.ff.user);
+        ffEl.innerHTML = ff ? `<b>Fast-forward ×${FF_RATE}</b> · to finish sooner · Z normal speed` : "Z · fast-forward";
+        ffEl.classList.toggle("off", !ff);
       }
+      ffEl.hidden = !ffs.on;
+      if (!ffEl.isConnected) hudRoot.append(ffEl);
+      const dive = autopilot instanceof DivePilot;
+      game.accumulator = playFrame(s, game.accumulator, simDt, ff ? FF_RATE : 1, dive ? (ss) => autopilot.input(ss) : () => stick);
       for (const e of s.events.splice(0)) { hud.handleEvent(e); scene.handleEvent(e); audio.handleEvent(e); }
       game.tutorial?.update(now);
       {

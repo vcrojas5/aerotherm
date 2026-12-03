@@ -86,7 +86,8 @@ test("the build sheet sums to the model's refitMass for every kit", () => {
 test("the essential parts: strip motors, fans, shell; fit hull, four potted motors, tank, pod", () => {
   const steps = refitSteps("filled", P);
   assert.deepEqual(steps.map((s) => s.id), ["strip", "drybox", "motors", "ballast", "pod"]);
-  assert.deepEqual(steps[0].remove.map((r) => [r.type, r.n]), [["motor", 4], ["fan", 4], ["shell", 1]]);
+  assert.deepEqual(steps[0].remove.map((r) => [r.type, r.n]), [["prop", 4], ["motor", 4], ["fan", 4], ["shell", 1]]);
+  assert.equal(steps[0].remove[0].keep, true, "the props are kept: they go back on");
   assert.deepEqual(steps.slice(1).map((s) => [s.piles[0].type, s.slots.length]), [["hull", 1], ["potted", 4], ["tank", 1], ["rescuepod", 1]]);
   // the potting the motor step offers follows the kit
   assert.equal(refitSteps("unfilled", P)[2].piles[0].potting, "unfilled");

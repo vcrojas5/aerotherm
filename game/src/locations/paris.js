@@ -940,7 +940,7 @@ export function decorateParis({ THREE, root, world, map, rand, night, updaters, 
         const dz0 = -BRIDGE.half + (2 * BRIDGE.half * i) / N, dz1 = dz0 + (2 * BRIDGE.half) / N;
         rails.push(box(0.5, 1.1, dz1 - dz0 + 0.05, b.x + s * (b.w / 2 - 0.25), (bridgeTop(dz0) + bridgeTop(dz1)) / 2, zc + (dz0 + dz1) / 2));
       }
-      add(merge([deck.toNonIndexed(), ...rails.map((r) => r.toNonIndexed())].map((g) => boxUV(g))), stone(b.pylons ? 0xbfb7a6 : 0xd5c9ae, 0.35), { shadow: true });
+      add(merge([deck, ...rails.map((r) => r.toNonIndexed())].map((g) => boxUV(g))), stone(b.pylons ? 0xbfb7a6 : 0xd5c9ae, 0.35), { shadow: true });   // (an ExtrudeGeometry is already non-indexed)
       // (its candelabra: below, with the Pegasus statues)
       if (b.pylons) {
         const pyl = [];
@@ -1136,6 +1136,12 @@ export function decorateParis({ THREE, root, world, map, rand, night, updaters, 
   {
     const G = GRAND_PALAIS, P = PETIT_PALAIS;
     add(merge([winBlock(G, 21), winBlock(P, 18)]), colMat, { shadow: true });
+    // grey zinc roofs on the palaces' stone blocks (their tops otherwise
+    // showed the colonnade texture, like crates seen from above)
+    const zinc = new THREE.MeshStandardMaterial({ color: 0x6a7078, roughness: 0.55, metalness: 0.35, polygonOffset: true, polygonOffsetFactor: -1 });
+    const roofCap = (list) => merge(list.map(([b, h]) => { const g = new THREE.PlaneGeometry(b.w, b.d); g.rotateX(-Math.PI / 2); g.translate(b.x, h + 0.03, b.z); return g; }));
+    const chaillot = PARIS_LANDMARKS.filter((l) => l.kind === "chaillot"), invalides = PARIS_LANDMARKS.filter((l) => l.kind === "invalides");
+    add(roofCap([[G, 21], [P, 18], ...chaillot.map((b) => [b, b.h]), [invalides[1], 30]]), zinc);
     // the colonnades on the avenue: a plinth, paired columns, the entablature and a balustrade
     {
       const stoneM = new THREE.MeshStandardMaterial({ color: 0xeee4cf, roughness: 0.8, emissive: night ? 0x5a4630 : 0, emissiveIntensity: night ? 0.5 : 0 });
@@ -1160,8 +1166,11 @@ export function decorateParis({ THREE, root, world, map, rand, night, updaters, 
     // the Grand Palais's glass vault (lit from inside), iron ribs
     const ribs = tex(128, 128, (gc, w, h) => { gc.fillStyle = "#bfe0e8"; gc.fillRect(0, 0, w, h); gc.fillStyle = "#29403f"; for (let x = 0; x < w; x += 16) gc.fillRect(x, 0, 2, h); for (let y = 0; y < h; y += 32) gc.fillRect(0, y, w, 3); });
     ribs.repeat.set(6, 8);
+    // (the half cylinder turned so it arches up over the halls, to 39 m:
+    // inside the stepped solids, which reach 40 m; turned the other way it
+    // hung down inside the stone block and the roof showed flat)
     const vault = new THREE.CylinderGeometry(1, 1, G.d - 6, 40, 1, true, -Math.PI / 2, Math.PI);
-    vault.rotateX(Math.PI / 2); vault.scale(23, 18, 1); vault.translate(G.x, 21, G.z);
+    vault.rotateX(-Math.PI / 2); vault.scale(23, 18, 1); vault.translate(G.x, 21, G.z);
     add(vault, new THREE.MeshStandardMaterial({ color: 0x9fc4cc, map: ribs, roughness: 0.2, metalness: 0.3, side: THREE.DoubleSide, emissive: night ? 0x8fd0d8 : 0, emissiveMap: ribs, emissiveIntensity: night ? 0.55 : 0 }));
     // its flying quadriga at the corner, a flag on top
     // the Petit Palais's dome

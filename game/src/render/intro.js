@@ -52,6 +52,18 @@ export function worldProbe(world) {
       for (const [dx, dz] of [[0, 0], [pad, 0], [-pad, 0], [0, pad], [0, -pad]]) if (p.y < top(p.x + dx, p.z + dz) + 2) return false;
       return true;
     },
+    // The same in 3-D (world.solidAt): free under an arch (Paris ends under
+    // the giant croissant), not inside it, on it, or within 1.5 m below it.
+    // For a building on the ground it is the column test above. The after-
+    // landing crane (reveal.js) starts under such arches; the intro camera
+    // keeps the stricter column test.
+    clear3d(p, pad = 1.5) {
+      if (!world.solidAt) return this.clear(p, pad);
+      const floor = world.floorAt?.(p.x, p.z) ?? 0;
+      if (p.y < floor + 0.6) return false;
+      for (const [dx, dz] of [[0, 0], [pad, 0], [-pad, 0], [0, pad], [0, -pad]]) for (const dy of [-1.5, -0.75, 0, 0.75, 1.5]) if (world.solidAt(p.x + dx, p.y + dy, p.z + dz)) return false;
+      return true;
+    },
     // Can a camera at a see b (no solid on the straight line between)?
     sees(a, b) {
       const d = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);   // a sample every 2 m along the line

@@ -46,6 +46,21 @@ const CHART_MODES = [
   { id: "battery", label: "Battery" },
 ];
 
+// model steps of the hybrid drone's forecast run per frame (pumpForecast)
+export const FORECAST_SLICE = 30;
+
+// The card for a knock (a "bump" event): what was hit, and what to do.
+// The water level's drone says what it hit (hybridDrone.js lastHit): rock
+// (the caves), a solid under water (the drowned city's ruins, or the
+// yacht's hull) or above it; every other level only has buildings.
+export function bumpCard(e) {
+  const yacht = /^yacht/.test(e.what ?? "");
+  if (e.what === "rock") return ["Hit the rock", "−25 points. Slow down near the rock and steer clear of the walls."];
+  if (yacht) return ["Hit the yacht", e.under ? "−25 points. Go round its hull, or dive deeper under it." : "−25 points. Climb above it or go around."];
+  if (e.under) return ["Hit the ruins", "−25 points. Slow down and steer round the ruins."];
+  return ["Hit a building", "−25 points. Climb above the rooftops or go around."];
+}
+
 export class Hud {
   constructor(root, { onLabFocusDone = () => {}, onEndTest = () => {}, onPause = () => {}, onXray = () => {} } = {}) {
     this.onPause = onPause;
@@ -275,7 +290,7 @@ export class Hud {
       this.windArrow = this.windEl.firstChild; this.windSpeed = this.windEl.querySelector("b"); this.windWordEl = this.windEl.querySelector(".rw-k");
       this.radar.append(this.windEl);
     }
-    this.tips = {}; this.flownAt = null; this.escSoon = Infinity;
+    this.tips = {}; this.flownAt = null; this.escSoon = Infinity; this.fcJob = null;
     r.append(this.radar);
     this.lastRadar = -Infinity;
 
@@ -547,7 +562,8 @@ export class Hud {
   updateForecast(p) {
     const el = this.forecastEl;
     const cls = (c) => { el.className = `forecast ${c}`; };
-    this.fc = null; this.escSoon = Infinity;
+    this.fcJob = null;
+    if (p.finished || p.status === "parked") { this.fc = null; this.escSoon = Infinity; }
     if (p.finished) { el.textContent = ""; cls(""); return; }
     if (p.status === "parked") {
       if (p.prewarm) {
@@ -563,7 +579,26 @@ export class Hud {
       return;
     }
     this.lastPad = null; this.padRate = null;
-    const f = timeToLimit(p);
+    // the water level's drone runs its forecast a slice a frame (pumpForecast;
+    // the last one stays shown until the new one is done)
+    if (p.forecastSteps) { this.fcJob = p.forecastSteps(); this.pumpForecast(p); return; }
+    this.showForecast(p, timeToLimit(p));
+  }
+
+  // The hybrid drone's forecast (hybridDrone.js forecastSteps): at most
+  // FORECAST_SLICE model steps a frame. A step in water costs ~0.07 ms (the
+  // sea-water rates), so the frame pays at most ~2 ms, never the whole run.
+  pumpForecast(p) {
+    if (!this.fcJob) return;
+    for (let i = 0; i < FORECAST_SLICE; i++) {
+      const r = this.fcJob.next();
+      if (r.done) { this.fcJob = null; this.showForecast(p, r.value); return; }
+    }
+  }
+
+  showForecast(p, f) {
+    const el = this.forecastEl;
+    const cls = (c) => { el.className = `forecast ${c}`; };
     this.fc = f;   // read by the action prompt
     // the ESCs' own forecast, for the fan coaching (coach.js), only when it can matter:
     // ESCs within 12 °C of their limit and the fans idle (another part may be sooner)
@@ -770,7 +805,13 @@ export class Hud {
       case "charge-empty":
         this.alert("Cooling charge empty", "The fans have stopped for the rest of the flight.", { target: () => this.chargeControl });
         break;
-      case "bump": this.popup("−25", "bad"); this.toast("Hit a building", "−25 points. Climb above the rooftops or go around.", "warn", 3); break;
+      case "bump": {
+        // a hard water entry is its own card (the splash, below): no second one
+        if (e.what === "water") break;
+        const [title, detail] = bumpCard(e);
+        this.popup("−25", "bad"); this.toast(title, detail, "warn", 3);
+        break;
+      }
       case "gate-missed":
         this.toast(`Missed gate ${e.index + 1}`, `You passed ${e.above ? "over" : e.below ? "under" : "beside"} it. Turn around and fly through it from the front: follow the marker.`, "warn", 6);
         break;
@@ -954,7 +995,10 @@ export class Hud {
     const heat = Math.max(0, Math.min(1, (10 - tight.margin) / 10));
     this.vignette.style.opacity = String(heat);
     this.vignette.classList.toggle("critical", tight.margin < 3);
-    if (now >= this.nextForecast) { this.nextForecast = now + 1000; this.updateForecast(p); }
+    // (a sliced forecast still running is finished first: restarting it every
+    // second would never finish one on a slow machine)
+    if (now >= this.nextForecast && (!this.fcJob || p.finished)) { this.nextForecast = now + 1000; this.updateForecast(p); }
+    else this.pumpForecast(p);
 
     // Strip
     const r = p.lastRates;

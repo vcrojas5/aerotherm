@@ -4,26 +4,33 @@
 // The flight starts on the Palm, a man-made island of a trunk, sixteen
 // fronds and a crescent breakwater, under a hazy desert sky with a
 // colossal tower on the skyline and a sail-shaped hotel on its own
-// island. A short hop takes the drone over the lagoon and the crescent
-// to open water, where it dives. On the floor of a drowned river trench
-// lies Atlantis (fictional): a processional avenue of columns through a
-// great gateway, a roofless temple with its god still standing in it, a
-// colonnaded stoa, domes, toppled statues, coral and kelp, and to the
-// west a rock mount with a winding cave (the "Cave of Poseidon") that
-// comes out through a blue hole on the mount's top. From there the drone
-// breaches and flies home to the Palm.
+// island. The take-off pad stands on the crescent itself; a hop of 67 m
+// takes the drone off its beach to open water, where it dives. Right off
+// the crescent the seabed falls into a drowned river trench, and on its
+// floor lies Atlantis (fictional), compact, every set piece within a
+// minute's swim of the route: a roofless temple with its god still
+// standing in it, a processional avenue of columns to a great gateway, a
+// colonnaded stoa, a tholos, a domed rotunda and a shrine, toppled
+// colossi, coral and kelp, and to the west a rock mount with a short cave
+// (the "Cave of Poseidon") that comes out through a blue hole on the
+// mount's top. Between the temple and the cave Poseidon's trident stands
+// thrust into the seabed, 50 m tall, its gilded points out of the sea (the
+// second quiz gate hangs between its prongs); a giant clam lies at its
+// foot and a Greek trireme on the slope under the dive. A dive yacht is
+// anchored beside the mount: the drone breaches and lands on its helideck.
 //
 //   x east, z south (north is -z), y up, metres; sea level y = 0.
 //
 //                       north (open Gulf)
 //     .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .
-//     .      ATLANTIS TRENCH (floor 40 m down)                   .
-//     .  rock mount        temple == avenue == gateway            .
-//     .  (cave, blue hole)   rotunda, tholos, dome, statues       .
-//     .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .
-//             ________ crescent (breakwater) ________   dive
-//            /                yacht                   \
-//           /        \\  \\  \\ HEAD (pad) //  //  //     \
+//     .   yacht      rotunda   tholos  shrine                     .
+//     .  rock mount     stoa     fallen giant   colossus          .
+//     .  (cave, blue   temple == avenue == gateway   ATLANTIS     .
+//     .   hole) portal    (trench floor 40 m down)               .
+//     .  .  .  .  .  .  .  . dive .  .  .  .  .  .  .  .  .  .  .
+//             ________ crescent (breakwater) ____pad__
+//            /                                        \
+//           /        \\  \\  \\ HEAD  //  //  //       \
 //          |    fronds  \\ \\ \\  ||  // // //  fronds      |
 //                         \\ \\ \\||// // //                 sail hotel
 //     ~~~~~~~~~~~~~~~~~~~~~~~~ trunk ~~~~~~~~~~~~~~~~~~~~~~~~ (island)
@@ -40,8 +47,9 @@
 // the Palm is shallow (about 4-7 m in the lagoon, 10-15 m outside the
 // crescent); the trench is fictional but plausible: the Gulf was dry land
 // in the last ice age (sea level 120 m lower, about 18,000 years ago) and
-// its floor is still cut by old river channels. Here one runs north of
-// the crescent with its floor 40 m down (a depth recreational divers
+// its floor is still cut by old river channels. Here one runs along the
+// crescent's outer foot (its wall drops from the beach to 40 m within
+// 70 m) with its floor 40 m down (a depth recreational divers
 // reach with special training; the cave below it is for cave divers).
 //
 // What you see is what you hit (sim/world.js, sim/sea.js):
@@ -89,36 +97,39 @@ export const SAIL = { x: 540, z: 420, island: 54, h: 330, spire: 345 };   // the
 export const BURJ = { x: 1900, z: 860, h: 1250, body: 1000 };     // the supertall (far east-south-east)
 
 // ---------------------------------------------------------------- Atlantis
-export const TRENCH = { x: -20, z: -490, hx: 380, hz: 160, round: 60, wall: 55 };
-export const MOUNT = { x: -178, z: -480, rx: 84, rz: 106, base: -46, top: -12 };
-export const TEMPLE = { x: 40, z: -470, x0: 8, x1: 72, z0: -488, z1: -452, stylobate: -37, colTop: -22, entTop: -18.5 };
-export const AVENUE = { z: -470, x0: 80, x1: 235, colZ: 13, step: 14 };
-export const GATEWAY = { x: 245, z: -470, open: 18, w: 8, top: -22, lintel: -18 };
-export const ROTUNDA = { x: 150, z: -535, r: 17, drumTop: -30 };
-export const THOLOS = { x: 100, z: -410, r: 8, colR: 7, n: 10, colTop: -31 };
-export const DOME = { x: 205, z: -410, half: 7, baseTop: -32, r: 7 };
-export const COLOSSUS = { x: 262, z: -505, size: 8 };            // a giant head on its side
-export const FALLEN = { x0: 120, x1: 160, z: -500 };              // a toppled statue, 40 m long
-export const PORTAL = { x: -93, z: -470, gap: 18, top: -26, lintel: -23.5 };
+// Compact: everything the level visits lies within 0.4 km of the pad on
+// the crescent. The ruins run east-west along one axis (z = -305), 80-110 m
+// off the crescent's outer beach: the cave's portal and its mount to the
+// west, the temple, then the avenue of columns and its gateway to the
+// east; the stoa, the tholos, the rotunda, a domed shrine and two fallen
+// colossi just north of them.
+export const TRENCH = { x: 10, z: -390, hx: 240, hz: 122, round: 60, wall: 42 };
+export const MOUNT = { x: -130, z: -330, rx: 72, rz: 78, base: -46, top: -12 };
+export const TEMPLE = { x: 40, z: -305, x0: 8, x1: 72, z0: -323, z1: -287, stylobate: -37, colTop: -22, entTop: -18.5 };
+export const AVENUE = { z: -305, x0: 80, x1: 140, colZ: 13, step: 14 };
+export const GATEWAY = { x: 150, z: -305, open: 18, w: 8, top: -22, lintel: -18 };
+export const ROTUNDA = { x: 60, z: -374, r: 17, drumTop: -30 };
+export const THOLOS = { x: 97, z: -356, r: 8, colR: 7, n: 10, colTop: -31 };
+export const DOME = { x: 131, z: -364, half: 7, baseTop: -32, r: 7 };
+export const COLOSSUS = { x: 170, z: -340, size: 8 };            // a giant head on its side
+export const FALLEN = { x0: 112, x1: 152, z: -343 };              // a toppled statue, 40 m long
+export const PORTAL = { x: -62, z: -305, gap: 18, top: -26, lintel: -23.5 };
 
 // The cave: its centreline from outside the portal to above the blue
 // hole (metres; the tunnel is 13 m across, the chamber 20 m, the shaft
-// 15 m). The mission flies this line.
+// 15 m). The mission flies this line: 41 m from the portal to the
+// diver's chamber, 41 m on through the sump to the foot of the shaft,
+// 27 m up the shaft.
 export const CAVE_LINE = [
-  { x: -78, y: -32, z: -470, tag: "approach" },
-  { x: -100, y: -32, z: -470, tag: "portal" },
-  { x: -132, y: -32, z: -472 },
-  { x: -150, y: -31, z: -450 },
-  { x: -158, y: -30, z: -424 },
-  { x: -186, y: -29, z: -408 },
-  { x: -218, y: -31, z: -425, tag: "chamber" },
-  { x: -232, y: -31, z: -458 },
-  { x: -224, y: -33, z: -492, tag: "sump" },
-  { x: -204, y: -32, z: -516 },
-  { x: -180, y: -29, z: -528, tag: "shaft" },
-  { x: -180, y: -20, z: -530 },
-  { x: -180, y: -10, z: -530 },
-  { x: -180, y: -2, z: -530, tag: "exit" },
+  { x: -46, y: -32, z: -305, tag: "approach" },
+  { x: -68, y: -32, z: -305, tag: "portal" },
+  { x: -86, y: -32, z: -310 },
+  { x: -100, y: -31, z: -325, tag: "chamber" },
+  { x: -118, y: -33, z: -340, tag: "sump" },
+  { x: -132, y: -29, z: -350, tag: "shaft" },
+  { x: -132, y: -20, z: -351 },
+  { x: -132, y: -10, z: -351 },
+  { x: -132, y: -2, z: -351, tag: "exit" },
 ];
 const CAVE_S = (() => { const s = [0]; for (let i = 1; i < CAVE_LINE.length; i++) { const a = CAVE_LINE[i - 1], b = CAVE_LINE[i]; s.push(s[i - 1] + Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z)); } return s; })();
 export const CAVE_LENGTH = CAVE_S[CAVE_S.length - 1];
@@ -127,6 +138,8 @@ function lineY(s) {
   for (let i = 1; i < CAVE_LINE.length; i++) if (CAVE_S[i] >= s) { const t = (s - CAVE_S[i - 1]) / (CAVE_S[i] - CAVE_S[i - 1]); return CAVE_LINE[i - 1].y + (CAVE_LINE[i].y - CAVE_LINE[i - 1].y) * t; }
   return CAVE_LINE[CAVE_LINE.length - 1].y;
 }
+// the box round the cave's line that its carving can reach (the chamber's 11 m and the noise)
+const CAVE_BOX = { x0: Math.min(...CAVE_LINE.map((p) => p.x)) - 18, x1: Math.max(...CAVE_LINE.map((p) => p.x)) + 18, z0: Math.min(...CAVE_LINE.map((p) => p.z)) - 18, z1: Math.max(...CAVE_LINE.map((p) => p.z)) + 18 };
 const SILT = 0.75;                     // the silt floor lies this share of (radius - 1.6 m) under the line
 const sAt = (tag) => CAVE_S[CAVE_LINE.findIndex((p) => p.tag === tag)];
 // tunnel radius along the line (s: metres from the approach point)
@@ -177,7 +190,7 @@ export function landSD(x, z) {
 // mount footprint: 1 on its foot's edge (a rounded superellipse)
 // (its foot wanders: bays and buttresses tens of metres across)
 const mountR = (x, z) => Math.cbrt(Math.abs((x - MOUNT.x) / MOUNT.rx) ** 3 + Math.abs((z - MOUNT.z) / MOUNT.rz) ** 3) * (1 + 0.11 * noise2(x / 52, z / 52) + 0.05 * noise2(x / 19, z / 19));
-export const trenchSD = (x, z) => sdRoundRect(x, z, TRENCH.x, TRENCH.z, TRENCH.hx, TRENCH.hz, TRENCH.round) + 16 * noise2(x / 95, z / 95) + 6 * noise2(x / 33, z / 33);
+export const trenchSD = (x, z) => sdRoundRect(x, z, TRENCH.x, TRENCH.z, TRENCH.hx, TRENCH.hz, TRENCH.round) + 8 * noise2(x / 95, z / 95) + 3 * noise2(x / 33, z / 33);
 
 // The ground height (analytic): land LAND_Y on top, beaches down to the
 // water line, then the seabed: lagoon, open Gulf, the trench.
@@ -195,8 +208,10 @@ export function floorHeight(x, z) {
     const m = smooth(TRENCH.wall, 0, tr);
     depth += (-TRENCH_FLOOR - depth) * m;
     depth += m * (1.1 * noise2(x / 23, z / 23) + 0.5 * noise2(x / 7.5, z / 7.5));       // silt and boulders
-    depth += 4 * smooth(0.95, 0.82, mountR(x, z));   // under the rock mount (hidden by it)
   } else depth += 0.6 * noise2(x / 45, z / 45);
+  // under the rock mount (hidden by it): below its base, also where its
+  // south side stands on the trench's wall
+  depth += (-MOUNT.base - 2 - depth) * smooth(0.95, 0.82, mountR(x, z));
   return -depth * (1 - Math.exp(-d / 12));
 }
 
@@ -254,7 +269,7 @@ export function rockField(x, y, z) {
     if (nx < 0 && hz > 0 && hy > 0) f = Math.max(f, Math.min(-nx, hz, hy));
   }
   // the cave
-  if (f < 3 && x > -250 && x < -70 && z > -545 && z < -390 && y > -46) {
+  if (f < 3 && x > CAVE_BOX.x0 && x < CAVE_BOX.x1 && z > CAVE_BOX.z0 && z < CAVE_BOX.z1 && y > -46) {
     const { d, s } = polylineDist3(x, y, z, CAVE_LINE);
     const r0 = caveRadius(s);
     if (d < r0 + 4) {
@@ -284,7 +299,7 @@ export function rockField(x, y, z) {
   }
   return f;
 }
-export const ROCK = { x0: -276, y0: -46, z0: -600, nx: 196, ny: 42, nz: 242, cell: 1, field: rockField };
+export const ROCK = { x0: -228, y0: -46, z0: -424, nx: 186, ny: 42, nz: 190, cell: 1, field: rockField };
 
 // ---------------------------------------------------------------- solids
 // (every one a box: x, z centre; w along x, d along z, turned by rot;
@@ -362,15 +377,18 @@ for (let deg = 203; deg <= 337; deg += 8.4) {
   if (Math.abs(deg - 270) < 12) continue;                            // the apex resort
   const x = CRESCENT.x + CRESCENT.R * Math.cos(a), z = CRESCENT.z + CRESCENT.R * Math.sin(a);
   const rot = Math.atan2(-Math.cos(a), -Math.sin(a));                // width along the arc
-  CRESCENT_HOTELS.push(box("crescent-hotel", x, z, 46, 16, LAND_Y + 16 + rnd() * 14, { rot }));
+  const h = LAND_Y + 16 + rnd() * 14;
+  if (deg > 280 && deg < 290) continue;                              // the take-off pad's beach
+  CRESCENT_HOTELS.push(box("crescent-hotel", x, z, 46, 16, h, { rot }));
 }
 export const RESORT = { x: 0, z: CRESCENT.z - CRESCENT.R };
 box("resort", RESORT.x, RESORT.z, 90, 22, LAND_Y + 14);
 for (const s of [-1, 1]) box("resort", RESORT.x + s * 26, RESORT.z, 18, 18, LAND_Y + 62);
 box("resort", RESORT.x, RESORT.z, 34, 8, LAND_Y + 58, { y0: LAND_Y + 50 });   // the sky bridge between the towers
 
-// ---- the yacht in the lagoon (hull draws 3 m; the helideck at its stern)
-export const YACHT = { x: 0, z: -98, len: 64, beam: 12, deck: 4, heli: { x: -24, top: 7.2, w: 14, d: 11 } };
+// ---- the dive yacht, anchored over the ruins by the cave's mount (hull
+// draws 3 m; the helideck at its stern, 60 m from the blue hole)
+export const YACHT = { x: -58, z: -392, len: 64, beam: 12, deck: 4, heli: { x: -24, top: 7.2, w: 14, d: 11 } };
 box("yacht", YACHT.x, YACHT.z, YACHT.len - 8, YACHT.beam, YACHT.deck, { y0: -3 });
 box("yacht", YACHT.x + YACHT.len / 2 - 6, YACHT.z, 8, YACHT.beam * 0.6, YACHT.deck + 0.6, { y0: -3 });     // the bow
 box("yacht", YACHT.x - 1, YACHT.z, 30, 10, 7.6, { y0: YACHT.deck - 0.1 });
@@ -475,6 +493,8 @@ discBoxes("burj", BURJ.x, BURJ.z, BURJ_PLAN.core * 0.45 + 0.5, LAND_Y + BURJ.h, 
 const FLOOR = TRENCH_FLOOR;
 // the temple of the sea god: a stepped base, a ring of columns, its
 // beams (part fallen), its gables, the walls of its inner room, the god
+// (the temple is drawn in its own frame, laid out round z = -470: tz() moves it to TEMPLE.z)
+export const tz = (z) => z + TEMPLE.z + 470;
 export const TEMPLE_COLUMNS = [];
 {
   const T = TEMPLE;
@@ -483,29 +503,29 @@ export const TEMPLE_COLUMNS = [];
   box("temple", T.x, T.z, 64, 36, T.stylobate);
   const xs = Array.from({ length: 12 }, (_, i) => 11 + (58 * i) / 11), zs = [-485, -479, -473, -467, -461, -455];
   const broken = new Map([["4,-455", -28], ["5,-455", -31.5], ["6,-455", -26.5], ["11,-485", -30]]);
-  xs.forEach((x, i) => { for (const z of [-485, -455]) TEMPLE_COLUMNS.push({ x, z, top: broken.get(`${i},${z}`) ?? T.colTop }); });
-  for (const z of zs.slice(1, 5)) for (const x of [11, 69]) TEMPLE_COLUMNS.push({ x, z, top: T.colTop });
-  for (const z of [-474, -466]) TEMPLE_COLUMNS.push({ x: 64.5, z, top: T.colTop, r: 0.95 });   // the porch
+  xs.forEach((x, i) => { for (const z of [-485, -455]) TEMPLE_COLUMNS.push({ x, z: tz(z), top: broken.get(`${i},${z}`) ?? T.colTop }); });
+  for (const z of zs.slice(1, 5)) for (const x of [11, 69]) TEMPLE_COLUMNS.push({ x, z: tz(z), top: T.colTop });
+  for (const z of [-474, -466]) TEMPLE_COLUMNS.push({ x: 64.5, z: tz(z), top: T.colTop, r: 0.95 });   // the porch
   for (const c of TEMPLE_COLUMNS) box("temple-col", c.x, c.z, 2 * (c.r ?? 1.1) + 0.1, 2 * (c.r ?? 1.1) + 0.1, c.top);
   // the beams over the columns (the north side's middle has fallen)
   const ent = { y0: T.colTop, h: T.entTop };
-  box("temple", 40, -485, 61.5, 3.2, ent.h, { y0: ent.y0 });
-  box("temple", 19.6, -455, 20.7, 3.2, ent.h, { y0: ent.y0 });
-  box("temple", 58.5, -455, 24.5, 3.2, ent.h, { y0: ent.y0 });
-  for (const x of [11, 69]) box("temple", x, -470, 3.2, 33.2, ent.h, { y0: ent.y0 });
+  box("temple", 40, tz(-485), 61.5, 3.2, ent.h, { y0: ent.y0 });
+  box("temple", 19.6, tz(-455), 20.7, 3.2, ent.h, { y0: ent.y0 });
+  box("temple", 58.5, tz(-455), 24.5, 3.2, ent.h, { y0: ent.y0 });
+  for (const x of [11, 69]) box("temple", x, tz(-470), 3.2, 33.2, ent.h, { y0: ent.y0 });
   // the gables: the east one whole, the west one broken
   // (steps that hold a gable 33 m wide and 5.3 m high: its half width at
   // a step's foot, 16.5 (1 - rise / 5.3), is inside the step)
-  for (const [w, d, top] of [[3.2, 33, -16.8], [3.2, 23, -15], [3.2, 11.5, -13.2]]) box("temple", 69, -470, w, d, top, { y0: T.entTop });
-  box("temple", 11, -470, 3.2, 33, -16.8, { y0: T.entTop });
+  for (const [w, d, top] of [[3.2, 33, -16.8], [3.2, 23, -15], [3.2, 11.5, -13.2]]) box("temple", 69, tz(-470), w, d, top, { y0: T.entTop });
+  box("temple", 11, tz(-470), 3.2, 33, -16.8, { y0: T.entTop });
   // the inner room's walls (an east door; part of the north wall down)
-  box("temple", 41, -477.3, 38, 1.4, -27);
-  box("temple", 28.5, -462.7, 13, 1.4, -27); box("temple", 41.5, -462.7, 13, 1.4, -33); box("temple", 54, -462.7, 12, 1.4, -27);
-  box("temple", 22.7, -470, 1.4, 16, -27);
-  box("temple", 59.3, -475.75, 1.4, 4.5, -27); box("temple", 59.3, -464.25, 1.4, 4.5, -27);
+  box("temple", 41, tz(-477.3), 38, 1.4, -27);
+  box("temple", 28.5, tz(-462.7), 13, 1.4, -27); box("temple", 41.5, tz(-462.7), 13, 1.4, -33); box("temple", 54, tz(-462.7), 12, 1.4, -27);
+  box("temple", 22.7, tz(-470), 1.4, 16, -27);
+  box("temple", 59.3, tz(-475.75), 1.4, 4.5, -27); box("temple", 59.3, tz(-464.25), 1.4, 4.5, -27);
 }
 // the god: on a plinth, facing the door, a trident raised in his right hand
-export const POSEIDON = { x: 31, z: -470, plinth: -34.5, top: -21.5, trident: { x: 31.4, z: -467.8, top: -15.2 } };
+export const POSEIDON = { x: 31, z: tz(-470), plinth: -34.5, top: -21.5, trident: { x: 31.4, z: tz(-467.8), top: -15.2 } };
 box("poseidon", POSEIDON.x, POSEIDON.z, 5.2, 5.2, POSEIDON.plinth);
 box("poseidon", POSEIDON.x, POSEIDON.z, 3.4, 4.2, POSEIDON.top);
 box("poseidon", POSEIDON.trident.x, POSEIDON.trident.z, 0.8, 0.8, POSEIDON.trident.top, { y0: -33 });
@@ -514,7 +534,7 @@ box("poseidon", POSEIDON.trident.x, POSEIDON.trident.z, 0.8, 3.0, POSEIDON.tride
 // fallen across the paving's edge), statues on plinths behind them
 export const AVENUE_COLUMNS = [], FALLEN_COLUMNS = [], STATUES = [];
 box("avenue", (AVENUE.x0 + AVENUE.x1) / 2 + 5, AVENUE.z, AVENUE.x1 - AVENUE.x0 + 10, 30, FLOOR + 0.35);
-for (let x = 86; x <= 226; x += AVENUE.step) for (const s of [-1, 1]) {
+for (let x = AVENUE.x0 + 6; x <= AVENUE.x1 - 9; x += AVENUE.step) for (const s of [-1, 1]) {
   const z = AVENUE.z + s * AVENUE.colZ, r = rnd();
   if (r < 0.14) {
     // fallen outward: drums in a line across the ground
@@ -528,8 +548,8 @@ for (let x = 86; x <= 226; x += AVENUE.step) for (const s of [-1, 1]) {
     box("avenue-col", x, z, 2.6, 2.6, FLOOR + 1.2);                     // the base
   }
 }
-for (const x of [107, 163, 219]) for (const s of [-1, 1]) {
-  const z = AVENUE.z + s * 19.5, fallen = x === 163 && s === 1;
+for (const x of [AVENUE.x0 + 13, AVENUE.x0 + 41]) for (const s of [-1, 1]) {
+  const z = AVENUE.z + s * 19.5, fallen = x === AVENUE.x0 + 41 && s === -1;
   STATUES.push({ x, z, fallen, face: -s });
   box("statue", x, z, 2.6, 2.6, FLOOR + 2.2);
   if (fallen) box("statue", x + 5.2, z + 1.5, 8, 2.2, FLOOR + 1.6);
@@ -562,18 +582,18 @@ domeBoxes("shrine", DOME.x, DOME.z, DOME.r, DOME.baseTop);
 // a colossal head lying on its side, and a toppled statue
 box("colossus", COLOSSUS.x, COLOSSUS.z, COLOSSUS.size + 1, COLOSSUS.size, FLOOR + COLOSSUS.size);
 // (legs, body, head: a 40 m figure on its back, its feet to the west)
-box("fallen", 123, FALLEN.z, 10, 7.2, FLOOR + 4.0);
-box("fallen", 138, FALLEN.z, 22, 9.0, FLOOR + 5.0);
-box("fallen", 153.5, FALLEN.z, 9, 7.2, FLOOR + 5.5);
+box("fallen", FALLEN.x0 + 3, FALLEN.z, 10, 7.2, FLOOR + 4.0);
+box("fallen", FALLEN.x0 + 18, FALLEN.z, 22, 9.0, FLOOR + 5.0);
+box("fallen", FALLEN.x0 + 33.5, FALLEN.z, 9, 7.2, FLOOR + 5.5);
 // the cave's portal: two columns carved at its mouth and a lintel
 for (const s of [-1, 1]) box("portal", PORTAL.x, PORTAL.z + s * (PORTAL.gap / 2 + 1.1), 2.3, 2.3, PORTAL.top);
 box("portal", PORTAL.x, PORTAL.z, 3.4, PORTAL.gap + 6, PORTAL.lintel, { y0: PORTAL.top });
-// a stoa (a long colonnaded hall) north of the temple: two rows of
+// a stoa (a long colonnaded hall) behind the temple: two rows of
 // columns, its roof still on the western half (raised: you fly under it)
-export const STOA = { x0: 12, x1: 84, zs: [-427, -417], step: 6, r: 0.75, top: FLOOR + 9, roof: { x0: 9, x1: 52, y0: FLOOR + 9, h: FLOOR + 10.6 } };
+export const STOA = { x0: 0, x1: 48, zs: [-346, -336], step: 6, r: 0.75, top: FLOOR + 9, roof: { x0: -3, x1: 28, y0: FLOOR + 9, h: FLOOR + 10.6 } };
 export const STOA_COLUMNS = [];
 for (let x = STOA.x0; x <= STOA.x1 + 1e-6; x += STOA.step) for (const z of STOA.zs) {
-  const k = Math.round((x - STOA.x0) / STOA.step), broken = x > 56 && (k + (z > -422 ? 1 : 0)) % 3 === 0;
+  const k = Math.round((x - STOA.x0) / STOA.step), broken = x > STOA.x0 + 30 && (k + (z > (STOA.zs[0] + STOA.zs[1]) / 2 ? 1 : 0)) % 3 === 0;
   const top = broken ? FLOOR + 3 + ((k * 7) % 4) : STOA.top;
   STOA_COLUMNS.push({ x, z, top, broken });
   box("stoa", x, z, 2 * STOA.r + 0.1, 2 * STOA.r + 0.1, top);
@@ -581,16 +601,100 @@ for (let x = STOA.x0; x <= STOA.x1 + 1e-6; x += STOA.step) for (const z of STOA.
 box("stoa", (STOA.x0 + STOA.x1) / 2, (STOA.zs[0] + STOA.zs[1]) / 2, STOA.x1 - STOA.x0 + 6, 18, FLOOR + 0.6);             // its stepped floor
 box("stoa", (STOA.roof.x0 + STOA.roof.x1) / 2, (STOA.zs[0] + STOA.zs[1]) / 2, STOA.roof.x1 - STOA.roof.x0, 14.5, STOA.roof.h, { y0: STOA.roof.y0 });
 
+// Poseidon's trident: thrust into the seabed in the open square before
+// the cave, half its shaft buried, its head as wide as the temple is deep.
+// The second quiz gate's rings hang between its prongs (the middle ring
+// and the north one each between two prongs, 8 m from both), and its three
+// gilded points break the surface 300 m off the Palm, so it shows from the
+// pad. Every part is a box: the shaft, the crescent (in 2 m slices along
+// its curve), the three prongs, their blades and barbs.
+//   head: the crescent's lowest point (its middle); bow: how much higher
+//   its ends are; spread: from the middle prong to a side prong
+export const TRIDENT = {
+  x: -4, z: -313, spread: 16, shaftR: 1.6, base: -41.5, head: -26, bow: 5, tube: 1.25,
+  tineR: 1.15, mid: { top: 6, blade: 9, half: 3.0 }, side: { top: 1.8, blade: 7.5, half: 2.4 },
+  barb: 1.3, blade: 0.45,        // m: a barb's reach past the blade; the blades' half thickness
+};
+// the crescent's centreline height at dz from the middle
+export const tridentArc = (dz) => TRIDENT.head + TRIDENT.bow * (dz / TRIDENT.spread) ** 2;
+{
+  const Tr = TRIDENT, X = Tr.x;
+  // the shaft (to the knop under the crescent; its bands and knop are 0.35 m proud)
+  box("trident", X, Tr.z, 2 * Tr.shaftR + 0.8, 2 * Tr.shaftR + 0.8, Tr.head + 0.2);
+  // the crescent: slices 2 m long, each holding the tube over z +- its radius
+  for (let z0 = -Tr.spread - 1; z0 < Tr.spread + 1 - 1e-6; z0 += 2) {
+    const a = z0 - Tr.tube, b = z0 + 2 + Tr.tube;
+    const lo = (a <= 0 && b >= 0 ? Tr.head : Math.min(tridentArc(a), tridentArc(b))) - Tr.tube - 0.05;
+    const hi = Math.max(tridentArc(Math.max(-Tr.spread, a)), tridentArc(Math.min(Tr.spread, b))) + Tr.tube + 0.05;
+    box("trident", X, Tr.z + z0 + 1, 2 * Tr.tube + 0.1, 2, hi, { y0: lo });
+  }
+  // the prongs: round shafts, then a flat leaf blade with two barbs at its foot
+  for (const [dz, P] of [[0, Tr.mid], [-Tr.spread, Tr.side], [Tr.spread, Tr.side]]) {
+    const z = Tr.z + dz, foot = tridentArc(dz);
+    box("trident", X, z, 2 * Tr.tineR + 0.1, 2 * Tr.tineR + 0.1, P.top + 0.3, { y0: foot - 0.5 });
+    box("trident", X, z, 2 * Tr.blade + 0.1, 2 * (P.half + Tr.barb) + 0.1, P.top + P.blade + 0.05, { y0: P.top - 1.6 });
+  }
+}
+// a giant clam on the square (5 m across, its lid open), a glowing pearl in it
+export const CLAM = { x: -22, z: -304, w: 5.4, d: 3.8, h: 3.4, rot: 0.35 };
+// (deep enough for the lid's back, which swings out behind the hinge as it opens)
+box("clam", CLAM.x, CLAM.z, CLAM.w + 0.2, CLAM.d + 1.0, floorHeight(CLAM.x, CLAM.z) + CLAM.h + 0.6, { rot: CLAM.rot });
+// A Greek trireme (36 m: oars in three banks, a bronze ram at the bow, the
+// stern curling up into its fan) lies on the trench's south slope just
+// under the dive, heeled over to the north. Its hull, in its own frame (u
+// toward the bow, v to port, y up from the keel), as the drawing builds it:
+export const WRECK = { x: 46, z: -276, rot: 0.1, len: 34, beam: 5.6, depth: 3.0, heel: 0.42, sink: 1.1 };
+// the hull's half beam and gunwale height at u (sheer: higher at the ends)
+export const wreckSection = (u) => {
+  const t = Math.min(1, Math.abs(u) / (WRECK.len / 2));
+  return { half: (WRECK.beam / 2) * Math.sqrt(Math.max(0, 1 - t ** (u > 0 ? 2.4 : 3.2))) + 0.05, top: WRECK.depth + 0.9 * t ** 5 };
+};
+// the hull's local frame: y up from the keel (heeled about the keel line), to the world
+export function wreckToWorld(u, v, y) {
+  const W = WRECK, c = Math.cos(W.heel), s = Math.sin(W.heel);
+  const vv = v * c - y * s, yy = v * s + y * c;            // heeled toward -v (starboard, south: its deck faces the ruins)
+  const p = toWorld(W.x, W.z, W.rot, u, -vv);               // (v to port: -z before the turn)
+  return { x: p.x, y: W.baseY + yy, z: p.z };
+}
+{
+  const W = WRECK;
+  W.baseY = floorHeight(W.x, W.z) - W.sink;
+  // boxes along the hull: each holds the heeled sections over its length
+  // (and the bow post, the ram and the stern's fan at the ends)
+  const parts = [];
+  for (let u0 = -W.len / 2 - 1.2; u0 < W.len / 2 + 2.8; u0 += 3) parts.push([u0, Math.min(W.len / 2 + 2.8, u0 + 3)]);
+  for (const [u0, u1] of parts) {
+    let v0 = Infinity, v1 = -Infinity, y1 = -Infinity;
+    for (let k = 0; k <= 12; k++) {
+      const u = u0 + ((u1 - u0) * k) / 12, sec = wreckSection(Math.max(-W.len / 2, Math.min(W.len / 2, u)));
+      // the section's corners, and the ornaments: the fan (stern), the post and the ram (bow)
+      // (and the oar stubs: 0.45 m out of the ports, 0.3-1.8 m under the rail)
+      const pts = [[sec.half, 0], [-sec.half, 0], [sec.half, sec.top + 0.25], [-sec.half, sec.top + 0.25], [sec.half + 0.45, sec.top - 0.3], [-sec.half - 0.45, sec.top - 0.3], [sec.half + 0.45, sec.top - 1.8], [-sec.half - 0.45, sec.top - 1.8]];
+      if (u < -W.len / 2 + 2.5) pts.push([0.4, sec.top + 4.6], [-0.4, sec.top + 4.6]);
+      if (u > W.len / 2 - 2.5) pts.push([0.4, sec.top + 1.8], [-0.4, sec.top + 1.8], [0.6, 0.9], [-0.6, 0.9]);
+      for (const [v, y] of pts) {
+        const c = Math.cos(W.heel), s = Math.sin(W.heel);
+        const vv = v * c - y * s, yy = v * s + y * c;
+        v0 = Math.min(v0, vv); v1 = Math.max(v1, vv); y1 = Math.max(y1, yy);
+      }
+    }
+    const cu = (u0 + u1) / 2, cv = -(v0 + v1) / 2, p = toWorld(W.x, W.z, W.rot, cu, cv);
+    box("wreck", p.x, p.z, u1 - u0, v1 - v0 + 0.2, W.baseY + y1 + 0.1, { rot: W.rot });
+  }
+}
+
 // ruined houses: low broken walls in blocks round the monuments
 export const HOUSES = [];
 {
   const keepOut = [
-    { x: TEMPLE.x, z: TEMPLE.z, hx: 46, hz: 34 }, { x: 160, z: AVENUE.z, hx: 100, hz: 30 }, { x: GATEWAY.x, z: GATEWAY.z, hx: 30, hz: 30 },
-    { x: ROTUNDA.x, z: ROTUNDA.z, hx: 26, hz: 26 }, { x: THOLOS.x, z: THOLOS.z, hx: 16, hz: 16 }, { x: DOME.x, z: DOME.z, hx: 16, hz: 16 },
-    { x: COLOSSUS.x, z: COLOSSUS.z, hx: 12, hz: 12 }, { x: 140, z: FALLEN.z, hx: 28, hz: 9 }, { x: -40, z: -470, hx: 60, hz: 22 },   // the way to the cave
-    { x: 48, z: -422, hx: 44, hz: 14 },                                                                                         // the stoa
+    { x: TEMPLE.x, z: TEMPLE.z, hx: 46, hz: 34 }, { x: (AVENUE.x0 + AVENUE.x1) / 2 + 5, z: AVENUE.z, hx: 40, hz: 30 }, { x: GATEWAY.x, z: GATEWAY.z, hx: 24, hz: 30 },
+    { x: ROTUNDA.x, z: ROTUNDA.z, hx: 24, hz: 24 }, { x: THOLOS.x, z: THOLOS.z, hx: 14, hz: 14 }, { x: DOME.x, z: DOME.z, hx: 12, hz: 12 },
+    { x: COLOSSUS.x, z: COLOSSUS.z, hx: 10, hz: 10 }, { x: (FALLEN.x0 + FALLEN.x1) / 2, z: FALLEN.z, hx: 24, hz: 8 },
+    { x: (PORTAL.x + TEMPLE.x0) / 2, z: PORTAL.z, hx: (TEMPLE.x0 - PORTAL.x) / 2 + 6, hz: 26 },                                      // the way to the cave
+    { x: (STOA.x0 + STOA.x1) / 2, z: (STOA.zs[0] + STOA.zs[1]) / 2, hx: 30, hz: 12 },                                             // the stoa
+    { x: YACHT.x, z: YACHT.z, hx: 1, hz: 1 },
   ];
-  for (let gx = -40; gx <= 270; gx += 23) for (let gz = -612; gz <= -350; gz += 20) {
+  for (let gx = -50; gx <= 220; gx += 21) for (let gz = -440; gz <= -270; gz += 19) {
     const w = 12 + rnd() * 6, d = 10 + rnd() * 5, x = gx + rnd() * 4, z = gz + rnd() * 3;
     if (keepOut.some((k) => Math.abs(x - k.x) < k.hx + w / 2 && Math.abs(z - k.z) < k.hz + d / 2)) continue;
     if (trenchSD(x, z) > -14 || mountR(x, z) < 1.25 || rnd() < 0.14) continue;
@@ -611,24 +715,27 @@ export const HOUSES = [];
 export const DUBAI_LANDMARKS = L;
 
 // ---------------------------------------------------------------- for the mission
-// Take-off and landing pad on the Palm's head (land, 2 m above the sea).
-export const PAD = { x: 0, z: 30, y: LAND_Y };
+// The take-off pad: on the crescent (the Palm's breakwater, land 2 m above
+// the sea), east of the resort, its beach facing the open Gulf and
+// drowned Atlantis 70 m offshore.
+export const PAD = { x: 75, z: -196, y: LAND_Y, r: 12 };
 // A start that faces the supertall (east-south-east) from the pad.
 export const PAD_YAW_TO_BURJ = Math.atan2(-(BURJ.x - PAD.x), -(BURJ.z - PAD.z));
-// Where to dive: open water north of the crescent, 12 m deep, over the
-// trench's south rim (which drops to 40 m 80 m further north).
-export const DIVE = { x: 150, z: -250, y: SEA_LEVEL, depth: GULF_DEPTH };
+// Where to dive: 66 m off the pad, just past the trench's south wall, the
+// temple 45 m ahead and 30 m down.
+export const DIVE = { x: 62, z: -262, y: SEA_LEVEL };
+DIVE.depth = Math.round(-floorHeight(DIVE.x, DIVE.z));
 // Atlantis, in the order a diver meets it (y: a good height to pass at)
 export const ATLANTIS = {
   gateway: { x: GATEWAY.x, y: -31, z: GATEWAY.z },
   avenue: { x: (AVENUE.x0 + AVENUE.x1) / 2, y: -31, z: AVENUE.z },
   colossus: { x: COLOSSUS.x, y: FLOOR + COLOSSUS.size, z: COLOSSUS.z },
-  temple: { x: TEMPLE.x, y: -30, z: TEMPLE.z, door: { x: 60, y: -33, z: -470 } },
+  temple: { x: TEMPLE.x, y: -30, z: TEMPLE.z, door: { x: 60, y: -33, z: TEMPLE.z } },
   poseidon: { x: POSEIDON.x, y: POSEIDON.top, z: POSEIDON.z },
   rotunda: { x: ROTUNDA.x, y: ROTUNDA.drumTop + ROTUNDA.r, z: ROTUNDA.z },
   tholos: { x: THOLOS.x, y: THOLOS.colTop, z: THOLOS.z },
   shrine: { x: DOME.x, y: DOME.baseTop + DOME.r, z: DOME.z },
-  fallen: { x: 140, y: FLOOR + 4, z: FALLEN.z },
+  fallen: { x: (FALLEN.x0 + FALLEN.x1) / 2, y: FLOOR + 4, z: FALLEN.z },
   portal: { x: PORTAL.x, y: -33, z: PORTAL.z },
 };
 export const CAVE = {
@@ -638,9 +745,9 @@ export const CAVE = {
   minClear: 6,                              // metres: the tunnel is at least this wide and tall everywhere
 };
 // Where the drone comes up: over the blue hole on the mount's top.
-export const BREACH = { x: -180, y: SEA_LEVEL, z: -530 };
-// Both ways down: the open water north of the crescent (to the gateway
-// and the avenue), or straight down the blue hole into the cave's shaft.
+export const BREACH = { x: CAVE_LINE[CAVE_LINE.length - 1].x, y: SEA_LEVEL, z: CAVE_LINE[CAVE_LINE.length - 1].z };
+// Both ways down: the open water off the crescent (to the temple and the
+// avenue), or straight down the blue hole into the cave's shaft.
 export const DIVES = [{ ...DIVE, name: "north of the crescent" }, { ...BREACH, depth: -MOUNT.top, name: "the blue hole" }];
 // Landing: back on the pad (a hub finish: { ...PAD, roof: PAD.y, kind: "hub" }),
 // or the yacht's helideck (a stop with landmark: "yacht-deck").

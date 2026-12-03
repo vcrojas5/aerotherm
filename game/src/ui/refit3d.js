@@ -49,7 +49,10 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
   const L = layout(P);
   const RL = refitLayout(P, ALL);
   const branchesAt = refitBranches(P, ALL);
-  let kit = REFIT_KITS.includes(kit0) ? kit0 : DEFAULT_REFIT;
+  // One refit: the standard kit (filled potting, acrylic dry box). The other
+  // presets stay in physics/aquatic.js and the tests; a kit picker here was
+  // more confusing than useful.
+  let kit = DEFAULT_REFIT;
   let steps = refitSteps(kit, P, at);
   let si = 0, helped = 0, sealed = false, disposed = false;
   const done = {};               // "strip:motor": true ... / drybox: 1, motors: n ...
@@ -63,15 +66,11 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
     <canvas class="hg-canvas" aria-label="3D workshop: refit the drone for the water"></canvas>
     <div class="hg-labels"></div>
     <button class="icon-btn hg-back" data-a="exit" aria-label="Back to the map" data-tip="Back"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
-    <div class="rf-top">
-      <div class="rf-kits" role="radiogroup" aria-label="Refit kit"></div>
-      <p class="rf-kitline" aria-live="polite"></p>
-    </div>
     <aside class="hg-panel rf-panel" aria-live="polite"></aside>
     <div class="hg-hint"></div>`;
   root.append(wrap);
   const canvas = wrap.querySelector("canvas"), panel = wrap.querySelector(".hg-panel"), labels = wrap.querySelector(".hg-labels");
-  const kitsEl = wrap.querySelector(".rf-kits"), kitLine = wrap.querySelector(".rf-kitline"), hint = wrap.querySelector(".hg-hint");
+  const hint = wrap.querySelector(".hg-hint");
 
   // ---------------------------------------------------------------- three.js
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -164,16 +163,16 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
   const shell = canopy.group; drone.add(shadows(shell));
   const battery = shadows(new THREE.Mesh(new THREE.BoxGeometry(P.battery.width, P.battery.height, P.battery.length), mat.look(THERMAL_LOOK.battery)));
   battery.position.y = L.batteryY; drone.add(battery);
-  const parts = { motor: [], fan: [], shell: [shell] };     // removable, by type
+  const parts = { prop: [], motor: [], fan: [], shell: [shell] };     // removable, by type
   const escs = [], sinks = [];
   CORNERS.forEach((c) => {
     const dir = c.dir === "CW" ? -1 : 1;
-    const m = setPose(motorModel({ dir }), armPose(c, L.motorY, L.half)); drone.add(m); parts.motor.push(m);
+    const m = setPose(motorModel({ dir }), armPose(c, L.motorY, L.half)); drone.add(m); parts.motor.push(m); parts.prop.push(m.userData.prop);
     const e = setPose(shadows(new THREE.Mesh(escGeometry(), escMat)), armPose(c, L.escY, ESC_Z)); drone.add(e); escs.push(e);
     const s = setPose(shadows(new THREE.Mesh(sinkGeometry(P), sinkMat)), armPose(c, L.sinkY, ESC_Z)); drone.add(s); sinks.push(s);
     const f = setPose(fanModel(), armPose(c, L.fanY, L.fanZ)); drone.add(f); parts.fan.push(f);
   });
-  for (const list of Object.values(parts)) for (const o of list) o.userData.home = { pos: o.position.clone(), q: o.quaternion.clone() };
+  for (const list of Object.values(parts)) for (const o of list) o.userData.home = { parent: o.parent, pos: o.position.clone(), q: o.quaternion.clone() };
 
   // ---------------------------------------------------------------- refit parts
   // Built centred (origin at the part's own centre) so they sit on the bench
@@ -243,8 +242,59 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
     if (st?.kind !== "install") return;
     for (const sl of st.slots) {
       const m = new THREE.Mesh(new THREE.SphereGeometry(0.014, 16, 12), new THREE.MeshBasicMaterial({ color: 0x5fd3f3, transparent: true, opacity: 0.6, depthTest: false }));
-      m.renderOrder = 6; m.position.copy(slotPose(st, sl).pos); m.visible = false;
+      m.renderOrder = 6; m.position.copy(slotPose(st, sl).pos); m.visible = !installed[sl.id];
       drone.add(m); markers.set(sl.id, m);
+    }
+  }
+  function showMarkers() { for (const [id, m] of markers) m.visible = !sealed && !installed[id]; }
+
+  // ---------------------------------------------------------------- guide
+  // Like the main build: the step names one part, the drone shows which.
+  // Removing: the parts of the next type glow orange, with a label on one
+  // of them. Installing: the open spots glow, with a label on the first.
+  const GUIDE = {
+    prop: { name: "Propeller", item: "propellers, onto the tray", ask: "Props first: drag one onto the tray. The others follow. They go back on later.", tag: "drag one to the tray" },
+    motor: { name: "Open motor", item: "open motors", ask: "Drag an open motor into the bin. The other three follow.", tag: "drag one to the bin" },
+    fan: { name: "Noctua fan", item: "Noctua fans", ask: "Drag a Noctua fan off its heat sink into the bin. The others follow.", tag: "drag one to the bin" },
+    shell: { name: "Open shell", item: "open shell", ask: "Lift the open shell off the top and into the bin.", tag: "drag it to the bin" },
+  };
+  const guideLabel = document.createElement("div"); guideLabel.className = "hg-label rf-guide"; guideLabel.hidden = true;
+  const halos = [];
+  const haloMat = new THREE.MeshBasicMaterial({ color: 0xff9a3d, transparent: true, opacity: 0.3, depthTest: false, depthWrite: false });
+  let guideAt = null;            // { obj } or { slot } the label follows
+  const nextRemove = (st) => st?.kind === "remove" ? st.remove.find((r) => !done[`${st.id}:${r.type}`] && parts[r.type].some((o) => !o.userData.gone)) ?? null : null;
+  function clearHalos() { for (const h of halos) { h.parent?.remove(h); h.geometry.dispose(); } halos.length = 0; }
+  function updateGuide() {
+    clearHalos(); guideAt = null; guideLabel.hidden = true;
+    const st = steps[si];
+    if (!st || sealed) return;
+    if (st.kind === "remove") {
+      const r = nextRemove(st);
+      if (!r) return;
+      const box = new THREE.Box3(), c = new THREE.Vector3(), size = new THREE.Vector3(), ws = new THREE.Vector3();
+      for (const o of parts[r.type]) {
+        if (o.userData.gone) continue;
+        drone.updateMatrixWorld(true);
+        // the part's own body: a motor's box without its propeller (the prop
+        // comes off with it, but a glow the size of the prop disc hides the drone)
+        box.makeEmpty();
+        o.traverse((m) => { if (!m.isMesh || m.userData.halo || !m.visible) return; for (let x = m; x && x !== o; x = x.parent) if (x === o.userData.prop) return; m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld)); });
+        box.getCenter(c); box.getSize(size); o.getWorldScale(ws);
+        const rad = (0.5 * Math.max(size.x, size.y, size.z) * 0.85 + 0.004) / ws.x;
+        const h = new THREE.Mesh(r.type === "prop" ? new THREE.CylinderGeometry(rad, rad, 0.006 / ws.x, 40) : new THREE.SphereGeometry(rad, 24, 16), haloMat);
+        h.renderOrder = 5; h.userData.halo = true; h.position.copy(o.worldToLocal(c.clone()));
+        o.add(h); halos.push(h);
+        guideAt ??= { obj: o, local: h.position.clone(), up: r.type === "prop" ? 0.03 / ws.x : rad };
+      }
+      const g = GUIDE[r.type];
+      guideLabel.innerHTML = `<b>${g.name}${r.n > 1 ? ` ×${parts[r.type].filter((o) => !o.userData.gone).length}` : ""}</b><span>${g.tag}</span>`;
+      guideLabel.hidden = false;
+    } else {
+      const open = st.slots.find((sl) => !installed[sl.id]);
+      if (!open) return;
+      guideAt = { slot: slotPose(st, open).pos.clone() };
+      guideLabel.innerHTML = `<b>${st.piles[0].label}</b><span>goes here</span>`;
+      guideLabel.hidden = false;
     }
   }
 
@@ -265,7 +315,27 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
     bin.userData.lip = { material: lipMat };
   }
   bin.position.set(-0.26, BENCH_Y, BENCH_Z); scene.add(bin);
+  // the tray: kept parts (the propellers) wait here and go back on
+  const tray = new THREE.Group();
+  {
+    const tMat = new THREE.MeshStandardMaterial({ color: 0x3a4b5e, roughness: 0.55, metalness: 0.35 });
+    const W = 0.30, D = 0.16, H = 0.018, t = 0.005;
+    const add = (w, h, d, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), tMat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; tray.add(m); };
+    add(W, t, D, 0, t / 2, 0); add(W, H, t, 0, H / 2, -D / 2); add(W, H, t, 0, H / 2, D / 2); add(t, H, D, -W / 2, H / 2, 0); add(t, H, D, W / 2, H / 2, 0);
+    const lipMat = new THREE.MeshBasicMaterial({ color: 0x5fd3f3 });
+    for (const [w, d, x, z] of [[W + 0.01, 0.006, 0, -D / 2], [W + 0.01, 0.006, 0, D / 2], [0.006, D, -W / 2, 0], [0.006, D, W / 2, 0]]) {
+      const e = new THREE.Mesh(new THREE.BoxGeometry(w, 0.004, d), lipMat); e.position.set(x, H, z); tray.add(e);
+    }
+    tray.userData.lip = { material: lipMat };
+  }
+  tray.position.set(0.30, BENCH_Y, BENCH_Z); tray.visible = false; scene.add(tray);
+  const trayLabel = document.createElement("div"); trayLabel.className = "hg-label rf-bin-label"; trayLabel.hidden = true; labels.append(trayLabel);
+  trayLabel.innerHTML = `<b>Tray</b><span>these go back on</span>`;
+  const trayed = [];             // propellers waiting on the tray
+  const KEEP = new Set(["prop"]);
+  const dropOf = (type) => (KEEP.has(type) ? tray : bin);
   const binLabel = document.createElement("div"); binLabel.className = "hg-label rf-bin-label"; labels.append(binLabel);
+  labels.append(guideLabel);
   const binned = [];             // parts dropped in the bin (shown small inside it)
 
   let piles = [];                // install piles on the bench
@@ -275,6 +345,8 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
     const st = steps[si];
     const removing = st?.kind === "remove";
     bin.visible = removing; binLabel.hidden = !removing;
+    // the tray shows while props are still to come off, and while any wait on it
+    tray.visible = (removing && parts.prop.some((o) => !o.userData.gone)) || trayed.some((o) => o.visible); trayLabel.hidden = !tray.visible;
     if (removing) binLabel.innerHTML = `<b>Bin</b><span>can't go in the sea</span>`;
     for (const o of binned) o.visible = removing;
     if (!st || removing) return;
@@ -302,29 +374,7 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
     p.label.hidden = p.left <= 0;
   }
 
-  // ---------------------------------------------------------------- kit bar
-  function renderKits() {
-    kitsEl.innerHTML = REFIT_KITS.map((k) => {
-      const c = kitCard(k, at);
-      return `<button class="rf-kit" role="radio" data-kit="${k}" aria-checked="${k === kit}">
-        <span class="rf-kit-head"><b>${c.title}</b><span class="rf-kg">${c.mass}</span></span>
-        <span class="rf-kit-sub">${c.sub}</span>
-        <span class="rf-kit-nums">${c.key.map(([l, v]) => `<span><em>${l}</em><strong>${v}</strong></span>`).join("")}</span>
-      </button>`;
-    }).join("");
-    kitsEl.querySelectorAll(".rf-kit").forEach((b) => b.addEventListener("click", () => setKit(b.dataset.kit)));
-    kitLine.textContent = kitCard(kit, at).line;
-  }
-  function setKit(k) {
-    if (!REFIT_KITS.includes(k) || k === kit) return;
-    kit = k;
-    steps = refitSteps(kit, P, at);
-    kitsEl.querySelectorAll(".rf-kit").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.kit === kit)));
-    kitLine.textContent = kitCard(kit, at).line;
-    applyKit();
-    for (const p of piles) { p.pile = steps[si]?.piles?.find((x) => x.type === p.pile.type) ?? p.pile; updateLabel(p); }
-    if (sealed) finishPanel(); else renderPanel();
-  }
+  function renderKits() {}
 
   // ---------------------------------------------------------------- panel
   const her = herFacts();
@@ -350,6 +400,11 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
   function wireGo() {
     panel.querySelector('[data-a="go"]')?.addEventListener("click", start);
   }
+  function askFor(st) {
+    if (st.kind !== "remove") return st.ask;
+    const r = nextRemove(st);
+    return r ? GUIDE[r.type].ask : "Stripped.";
+  }
   function renderPanel(feedback = "", cls = "") {
     const st = steps[si];
     if (!st) return;
@@ -358,8 +413,8 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
       <div class="hg-dots" aria-label="Step ${si + 1} of ${steps.length}">${dots}</div>
       <div class="hg-step">${kicker ? `${kicker} · ` : ""}Refit ${si + 1} of ${steps.length}</div>
       <h2>${st.title}</h2>
-      <p class="hg-ask">${st.ask}</p>
-      <div class="hg-tiles">${st.stats.map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join("")}</div>
+      <p class="hg-ask">${askFor(st)}</p>
+      ${st.kind === "remove" ? `<ul class="rf-check">${st.remove.map((r) => { const off = !!done[`${st.id}:${r.type}`], now = r === nextRemove(st); return `<li class="${off ? "off" : now ? "now" : ""}"><i>${off ? "✓" : ""}</i>${r.n > 1 ? `${r.n} ` : ""}${GUIDE[r.type].item}</li>`; }).join("")}</ul>` : `<div class="hg-tiles">${st.stats.map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join("")}</div>`}
       <p class="hg-short">${st.short}</p>
       <p class="hg-feedback ${cls}" role="status">${feedback}</p>
       <div class="hg-actions"><button class="btn" data-a="help">${st.kind === "remove" ? "Remove one for me" : "Place one for me"}</button>${returning && !auto ? `<button class="btn ghost" data-a="all">Refit it for me</button>` : ""}</div>
@@ -368,7 +423,8 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
     panel.querySelector('[data-a="help"]').addEventListener("click", helpOne);
     panel.querySelector('[data-a="all"]')?.addEventListener("click", refitForMe);
     wireGo();
-    hint.textContent = st.kind === "remove" ? "Drag a part off the drone into the bin · drag empty space to turn it" : "Drag a part onto the drone · drag empty space to turn it";
+    updateGuide();
+    hint.textContent = st.kind === "remove" ? "Drag a part off the drone · drag empty space to turn it" : "Drag a part onto the drone · drag empty space to turn it";
   }
   function finishPanel() {
     const f = kitFacts(kit, at), c = kitCard(kit, at);
@@ -386,7 +442,7 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
       <section class="hg-sheet" aria-label="Build sheet">${sheetHtml()}</section>
       ${goHtml()}`;
     wireGo();
-    hint.textContent = "Drag to turn it · pick another kit above to compare";
+    hint.textContent = "Drag to turn it";
   }
 
   function start() {
@@ -407,12 +463,22 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
 
   // ---------------------------------------------------------------- removing
   function removeOne(obj, type, then) {
+    if (KEEP.has(type)) {
+      // onto the tray, flat, side by side
+      reparent(obj, scene);
+      const k = trayed.length;
+      trayed.push(obj);
+      tray.visible = true; trayLabel.hidden = false;
+      const to = new THREE.Vector3(tray.position.x + (k - 1.5) * 0.07, BENCH_Y + 0.012 + k * 0.002, tray.position.z);
+      tween(obj, to, new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0.4 + k * 0.5, 0)), 0.42, 0.32, then);
+      return;
+    }
     // into the bin: lands among what is already there, small
     reparent(obj, scene);
     const k = binned.length;
     const to = new THREE.Vector3(bin.position.x + (k % 5 - 2) * 0.04, BENCH_Y + 0.03 + Math.floor(k / 5) * 0.012, BENCH_Z + ((k % 2) - 0.5) * 0.045);
     binned.push(obj);
-    if (obj.userData.prop) obj.userData.prop.visible = false;     // the prop comes off with it (laid flat in the bin)
+    if (obj.userData.prop?.parent === obj) obj.userData.prop.visible = false;     // (props come off first; a prop still on goes with it)
     tween(obj, to, new THREE.Quaternion().setFromEuler(new THREE.Euler(0, k * 0.7, 0)), type === "shell" ? 0.45 : 0.8, 0.32, then);
   }
   function removeType(st, type, first) {
@@ -425,7 +491,7 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
     done[key] = true;
     if (type === "fan") updateSheet();
     const nLeft = st.remove.filter((x) => !done[`${st.id}:${x.type}`]).length;
-    const what = { motor: "Motors off", fan: "Fans off", shell: "Shell off" }[type];
+    const what = { prop: "Props off, on the tray", motor: "Motors off", fan: "Fans off", shell: "Shell off" }[type];
     renderPanel(nLeft ? `${what}. ${nLeft} more to go.` : "Stripped.", "good");
     later(check, 180 + rest.length * 150 + 400);
   }
@@ -471,7 +537,15 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
       const dir = c.dir === "CW" ? -1 : 1;
       model.userData.blades.geometry = blades[dir];
       model.userData.dir = dir;
-      model.userData.prop.visible = true;
+      // one of her props comes off the tray and onto this motor
+      const tp = trayed.find((o) => o.visible && !o.userData.back);
+      if (tp) {
+        tp.userData.back = true;
+        model.updateMatrixWorld(true);
+        const to = model.userData.prop.getWorldPosition(new THREE.Vector3());
+        const q = model.userData.prop.getWorldQuaternion(new THREE.Quaternion());
+        tween(tp, to, q, 1, 0.35, () => { tp.visible = false; model.userData.prop.visible = true; if (!trayed.some((o) => o.visible)) { tray.visible = false; trayLabel.hidden = true; } });
+      } else model.userData.prop.visible = true;
     } else if (type === "rescuepod") {
       model.userData.straps.visible = true;
     }
@@ -557,7 +631,8 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
   function removableAt() {
     const st = steps[si];
     if (st?.kind !== "remove") return null;
-    const cand = st.remove.filter((r) => !done[`${st.id}:${r.type}`]).flatMap((r) => parts[r.type].filter((o) => !o.userData.gone).map((o) => ({ o, type: r.type })));
+    const propsOn = parts.prop.some((o) => !o.userData.gone);
+    const cand = st.remove.filter((r) => !done[`${st.id}:${r.type}`] && !(r.type === "motor" && propsOn)).flatMap((r) => parts[r.type].filter((o) => !o.userData.gone).map((o) => ({ o, type: r.type })));
     if (!cand.length) return null;
     const hits = ray.intersectObjects(cand.map((c) => c.o), true);
     if (!hits.length) return null;
@@ -569,8 +644,9 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
     if (!hits.length) return null;
     return piles.find((p) => ownerIn(hits[0].object, [p.model]));
   }
-  const binScreen = () => {
-    const w = new THREE.Vector3(bin.position.x, bin.position.y + 0.07, bin.position.z).project(camera);
+  const binScreen = (type = null) => {
+    const D = type ? dropOf(type) : bin;
+    const w = new THREE.Vector3(D.position.x, D.position.y + (D === tray ? 0.03 : 0.07), D.position.z).project(camera);
     const r = canvas.getBoundingClientRect();
     return { x: r.left + (w.x * 0.5 + 0.5) * r.width, y: r.top + (-w.y * 0.5 + 0.5) * r.height };
   };
@@ -606,10 +682,11 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
     const hit = new THREE.Vector3();
     if (!ray.ray.intersectPlane(dragPlane, hit)) return;
     if (held.kind === "remove") {
-      const b = binScreen();
+      const b = binScreen(held.type);
       overBin = Math.hypot(e.clientX - b.x, e.clientY - b.y) < BIN_SNAP;
-      held.obj.position.copy(overBin ? new THREE.Vector3(bin.position.x, bin.position.y + 0.11, bin.position.z) : hit.clone().add(new THREE.Vector3(0, 0.02, 0)));
-      bin.userData.lip.material.color.set(overBin ? 0x6be38f : 0xffb070);
+      const D = dropOf(held.type);
+      held.obj.position.copy(overBin ? new THREE.Vector3(D.position.x, D.position.y + (D === tray ? 0.05 : 0.11), D.position.z) : hit.clone().add(new THREE.Vector3(0, 0.02, 0)));
+      D.userData.lip.material.color.set(overBin ? 0x6be38f : D === tray ? 0x8fe6ff : 0xffb070);
       return;
     }
     const st = steps[si];
@@ -631,8 +708,8 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
   });
   function release_() {
     canvas.classList.remove("grabbing");
-    for (const m of markers.values()) m.visible = false;
-    bin.userData.lip.material.color.set(0xff8a3d);
+    showMarkers();
+    bin.userData.lip.material.color.set(0xff8a3d); tray.userData.lip.material.color.set(0x5fd3f3);
     if (orbit) { orbit = null; return; }
     if (!held) return;
     const h = held; held = null;
@@ -640,9 +717,9 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
     if (h.kind === "remove") {
       if (overBin) { overBin = false; removeType(st, h.type, h.obj); return; }
       // not over the bin: it goes back where it was
-      reparent(h.obj, drone);
       const home = h.obj.userData.home;
-      if (Math.hypot(h.obj.position.x, h.obj.position.z) > 0.6) renderPanel("Drop it in the bin on the bench.", "");
+      reparent(h.obj, home.parent ?? drone);
+      if (Math.hypot(h.obj.position.x, h.obj.position.z) > 0.6) renderPanel(KEEP.has(h.type) ? "Put it on the tray on the bench." : "Drop it in the bin on the bench.", "");
       tween(h.obj, home.pos, home.q, 1, 0.3);
       return;
     }
@@ -662,11 +739,10 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
     const w = wrap.clientWidth, h = wrap.clientHeight;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    // centre the drone in the space left of the panel and under the kit bar
+    // centre the drone in the space left of the panel (like the main build)
     const panelW = panel.getBoundingClientRect().width;
-    const top = wrap.querySelector(".rf-top").getBoundingClientRect();
-    const shiftX = w > 760 ? panelW / 2 : 0, shiftY = w > 760 ? -Math.min(w > 1100 ? 70 : 105, top.height / 2) : 0;
-    camera.setViewOffset(w, h, shiftX, shiftY, w, h);
+    const shiftX = w > 760 ? panelW / 2 : 0;
+    camera.setViewOffset(w, h, shiftX, 0, w, h);
     camera.updateProjectionMatrix();
   }
   window.addEventListener("resize", resize);
@@ -680,10 +756,21 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
       if (k >= 1) { animations.splice(i, 1); a.then?.(); }
     }
     for (const m of markers.values()) if (m.visible) m.scale.setScalar(1 + 0.25 * Math.sin(t * 6));
+    haloMat.opacity = 0.18 + 0.14 * (0.5 + 0.5 * Math.sin(t * 5));
+    if (guideAt && !guideLabel.hidden) {
+      if (guideAt.obj) { if (held?.obj === guideAt.obj) guideLabel.style.opacity = 0; else { guideLabel.style.opacity = 1; guideAt.obj.updateMatrixWorld(true); v.copy(guideAt.local).add(new THREE.Vector3(0, guideAt.up + 0.02, 0)).applyMatrix4(guideAt.obj.matrixWorld); } }
+      else { guideLabel.style.opacity = held ? 0 : 1; v.copy(droneWorld(guideAt.slot)); v.y += 0.06; }
+      v.project(camera);
+      guideLabel.style.left = `${(v.x * 0.5 + 0.5) * wrap.clientWidth}px`; guideLabel.style.top = `${(-v.y * 0.5 + 0.5) * wrap.clientHeight}px`;
+    }
     for (const p of piles) {
       if ((!held || held.pile !== p) && p.left > 0 && !animations.some((a) => a.obj === p.model)) { p.model.rotation.y += dt * 0.5; p.model.position.y = p.home.y + Math.sin(t * 2 + p.home.x * 5) * 0.005; }
       v.copy(p.home); v.y -= 0.075; v.z += 0.02; v.project(camera);
       p.label.style.left = `${(v.x * 0.5 + 0.5) * wrap.clientWidth}px`; p.label.style.top = `${(-v.y * 0.5 + 0.5) * wrap.clientHeight}px`;
+    }
+    if (tray.visible) {
+      v.set(tray.position.x, tray.position.y + 0.05, tray.position.z - 0.08).project(camera);
+      trayLabel.style.left = `${(v.x * 0.5 + 0.5) * wrap.clientWidth}px`; trayLabel.style.top = `${(-v.y * 0.5 + 0.5) * wrap.clientHeight}px`;
     }
     if (bin.visible) {
       v.set(bin.position.x, bin.position.y + 0.09, bin.position.z - 0.075).project(camera);   // above its back rim
@@ -722,7 +809,6 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
     get helped() { return helped; },
     get busy() { return animations.length > 0 || timers.size > 0; },   // moving, or a step change pending
     get done() { return { ...done }; },
-    setKit,
     helpOne,
     refitForMe,
     start,
@@ -743,6 +829,7 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
       return null;
     },
     binScreen,
+    trayScreen: () => binScreen("prop"),
     pileScreen(i = 0) { const p = piles[i]; if (!p || p.left <= 0) return null; return { ...screenOf(p.model.position), type: p.pile.type, left: p.left }; },
     slotScreen(id) { const st = steps[si]; const sl = st?.slots?.find((x) => x.id === id); if (!sl) return null; return screenOf(droneWorld(slotPose(st, sl).pos)); },
     get openSlots() { const st = steps[si]; return st?.kind === "install" ? st.slots.filter((x) => !installed[x.id]).map((x) => x.id) : []; },
@@ -750,6 +837,7 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
     get look() {
       return {
         shell: shell.parent === drone && shell.visible,
+        props: parts.prop.filter((o) => !o.userData.gone).length,
         openMotors: parts.motor.filter((o) => o.parent === drone).length,
         fans: parts.fan.filter((o) => o.parent === drone).length,
         hull: hull ? REFITS[kit].hull : null,

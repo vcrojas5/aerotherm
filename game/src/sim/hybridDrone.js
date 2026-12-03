@@ -29,7 +29,7 @@ import {
   REFITS, DUBAI as GULF, makeAquaticModel, initialHybridState, stepHybrid, ratesHybrid, seaRho, energyResidual as hybridResidual,
   steadyWater,
 } from "../physics/aquatic.js";
-import { SWIM, makeSwim, swimBody, stepSwim, submergedFraction, propDepth, motorsCanSwim, entryShock } from "../physics/swim.js";
+import { SWIM, makeSwim, swimBody, stepSwim, submergedFraction, propDepth, motorsCanSwimTilted, entryShock } from "../physics/swim.js";
 
 export const MEDIUM_LABEL = { air: "Air", water: "Water", surface: "Surface" };
 export const THERMAL_DT = 0.1;   // s: the thermal step (see HybridDroneSim.thermal)
@@ -136,7 +136,7 @@ export class HybridDroneSim extends DroneSim {
         this.pending.push({ type: "motors-cut", speed: -f.vel.y });
         this.entryPending = true;            // the splash is recorded when it touches (maybe this very step)
       }
-      if (world?.collide) this.bump(world.collide(prev, f), dt);
+      if (world?.collide) this.collide(world, prev, dt);
       medium = "air";
       hInput = f.airborne || throttle > 0 ? throttle : MOTORS_STOPPED;
       if (this.mode === "water") hInput = MOTORS_STOPPED;
@@ -149,17 +149,19 @@ export class HybridDroneSim extends DroneSim {
       if (wantsUp && (floating || rising)) {
         this.mode = "air";
         f.airborne = true;
+        f.axis = null;               // flight.js has no attitude state: the renderer tilts it from the thrust again
         this.breaches.push({ t: this.t, kind: floating ? "float" : "breach", speed: f.vel.y });
         this.pending.push({ type: "breach", kind: floating ? "float" : "breach", speed: f.vel.y });
         this.syncFlightMass();
         const throttle = stepFlight(f, input, dt, this.Pf, () => -Infinity, null);
-        if (world?.collide) this.bump(world.collide(prev, f), dt);
+        if (world?.collide) this.collide(world, prev, dt);
         medium = "air";
         hInput = throttle;
       } else {
         const wasDry = this.entryPending || submergedFraction(f.pos.y, level) === 0;
         const vIn = Math.hypot(f.vel.x, f.vel.y, f.vel.z);
-        const motors = motorsCanSwim(f.pos.y, level, sys);
+        // W8 with the attitude (swim.js SW6): the highest prop a radius under
+        const motors = motorsCanSwimTilted(f, level, body, this.swim);
         const ground = world ? (x, z, y) => world.groundHeight(x, z, y, y) : () => -Infinity;
         swimOut = stepSwim(f, input, dt, this.swim, body, { level, motors, ground, maxSpeed: this.swimCap });
         f.airborne = true;          // swimming: never "landed" (it can rest on the bottom)
@@ -168,11 +170,13 @@ export class HybridDroneSim extends DroneSim {
           const e = { t: this.t, ...entryShock(vIn, body.mass, this.swim) };
           this.entries.push(e);
           this.pending.push({ type: "splash", ...e });
-          if (e.hard) this.bumps += 1;   // a slam is a knock, like hitting a wall
+          // a slam is a knock, like hitting a wall (it costs the same), but
+          // it is the water that was hit: the HUD's splash card says so
+          if (e.hard) { this.bumps += 1; this.lastHit = { what: "water", under: false }; }
         }
         if (!this.motorsWereOn && motors) this.pending.push({ type: "motors-water" });
         this.motorsWereOn = motors;
-        if (world?.collide) this.bump(world.collide(prev, f), dt);
+        if (world?.collide) this.collide(world, prev, dt);
         // back up out of the water with no thrust (a bounce): still the water model, in air
         const s = submergedFraction(f.pos.y, level);
         if (s === 0) { medium = "air"; hInput = MOTORS_STOPPED; }
@@ -254,6 +258,20 @@ export class HybridDroneSim extends DroneSim {
     if (hit) { if (this.sinceContact > 0.5) this.bumps += 1; this.sinceContact = 0; } else this.sinceContact += dt;
   }
 
+  // world.collide, and what a counted bump hit (lastHit, for the HUD's
+  // card: { what: a solid's kind or "rock", under: under water }).
+  // Settling onto rock or coming up under a ledge slowly (no wall, under
+  // the 2 m/s safe-entry speed, §5.6) is resting on it, not a knock: the
+  // drone is stopped there as before, and nothing is counted.
+  collide(world, prev, dt) {
+    const f = this.flight, vy = f.vel.y, info = {};
+    const hit = world.collide(prev, f, info);
+    const resting = hit && info.vertical && this.mode === "water" && Math.abs(vy) <= SWIM.safeEntry;
+    const before = this.bumps;
+    this.bump(hit && !resting, dt);
+    if (this.bumps > before) this.lastHit = { what: info.what ?? "building", under: this.mode === "water" && f.pos.y < this.level };
+  }
+
   // The rates the HUD and renderer read, for the medium the drone is in.
   // (Under water there is no air throttle: it reads 0, not NaN.)
   rates(medium = this.hMedium ?? this.medium, input = this.hInput ?? MOTORS_STOPPED) {
@@ -266,16 +284,53 @@ export class HybridDroneSim extends DroneSim {
 
   // "If you keep going like this": the hybrid model run forward in the
   // medium and at the input of now (the HUD's forecast; forecast.js asks
-  // the drone when it can answer for itself).
-  timeToLimit({ horizon = 900, dt = 0.5, only = null } = {}) {
+  // the drone when it can answer for itself). The fixed 0.5 s RK4 of the
+  // other levels, with two changes for cost (the sea-water rates, with
+  // their property fits and convection correlations, cost ~0.07 ms each
+  // in Chrome: 1800 steps over 900 s took ~130 ms in water, a hitch once
+  // a second while diving):
+  //  - it stops early once the parts have settled (see forecastSteps);
+  //  - it can run a few steps at a time (forecastSteps), so the HUD spreads
+  //    one forecast over several frames. timeToLimit runs it all at once.
+  timeToLimit(opts = {}) {
+    const it = this.forecastSteps(opts);
+    for (;;) { const r = it.next(); if (r.done) return r.value; }
+  }
+
+  // Settled: no part can reach its limit in what is left of the horizon.
+  // Checked every 5 s of forecast after the first 30 s: every limited part
+  // changes by less than 0.02 °C/s, no faster than 5 s before (the fast
+  // transients have died away; what is left is the slow drift, e.g. the
+  // battery's), and even warming at twice its present rate for the rest
+  // of the horizon it stays 0.5 °C under its limit. Never while a water
+  // film is still drying on the parts (y[8], y[9], W16): its latent heat
+  // holds a part nearly level until the film is gone, then it climbs (a
+  // plateau the rates cannot see coming). Under water the parts
+  // settle in 1 to 2 minutes (the water takes the heat), in the air a
+  // climbing part never passes this test, so its crossing is still found
+  // step by step. Checked against the full fixed-step forecast in
+  // test/water-entry.test.js (and offline on 3,888 states x 2: identical).
+  // (settle: false runs the whole horizon, as the forecast did before)
+  *forecastSteps({ horizon = 900, dt = 0.5, only = null, settle = true } = {}) {
     if (!this.lastRates || this.finished) return null;
     const limits = this.margins().filter((c) => only === null || c.label === only).map((c) => ({ label: c.label, index: c.index, lim: c.limitValue }));
     let st = { ...this.h, y: this.h.y.slice() };
     for (const c of limits) if (st.y[c.index] >= c.lim) return { component: c.label, seconds: 0, limit: c.lim };
-    const input = this.hInput ?? MOTORS_STOPPED;
-    for (let t = dt; t <= horizon + 1e-9; t += dt) {
-      st = stepHybrid(st, input, dt, this.hMedium ?? this.medium, this.cfg);
+    const input = this.hInput ?? MOTORS_STOPPED, medium = this.hMedium ?? this.medium, cfg = this.cfg;
+    const every = Math.max(1, Math.round(5 / dt));
+    let prevRate = null;
+    for (let k = 1, t = dt; t <= horizon + 1e-9; k++, t = k * dt) {
+      const before = st.y;
+      st = stepHybrid(st, input, dt, medium, cfg);
       for (const c of limits) if (st.y[c.index] >= c.lim) return { component: c.label, seconds: t, limit: c.lim };
+      if (settle && t >= 30 && k % every === 0 && !(st.y[8] > 0) && !(st.y[9] > 0)) {
+        const rate = limits.map((c) => (st.y[c.index] - before[c.index]) / dt);
+        const settled = prevRate && limits.every((c, i) => Math.abs(rate[i]) < 0.02 && Math.abs(rate[i]) <= Math.abs(prevRate[i]) + 1e-6
+          && st.y[c.index] + 2 * Math.max(0, rate[i]) * (horizon - t) < c.lim - 0.5);
+        if (settled) return null;
+        prevRate = rate;
+      }
+      yield t;
     }
     return null;
   }

@@ -33,10 +33,13 @@ function flySample(seconds) {
     }
     return any ? { left: Math.max(0, l), right: Math.min(W, r), top: Math.max(0, t), bottom: Math.min(H, b) } : null;
   };
-  const out = window.__dv ?? (window.__dv = { cards: {}, ringHits: [], labels: new Set(), camInRock: 0, frames: 0 });
+  const out = window.__dv ?? (window.__dv = { cards: {}, ringHits: [], labels: new Set(), camInRock: 0, frames: 0, ff: 0, ffText: "", ffBeforeLastGate: 0, ffInAir: 0 });
   for (let t = 0; t < seconds && A.game.state === "play"; t += 0.2) {
     A.advance(0.2);
     out.frames++;
+    // the fast-forward tag: only after the last gate, only under water
+    const tagEl = document.querySelector("#hud .ff-tag:not(.off)");
+    if (vis(tagEl)) { out.ff++; out.ffText = tagEl.textContent; if (s.playerRacer.nextGate < s.world.gates.length) out.ffBeforeLastGate++; if (s.player.mode !== "water") out.ffInAir++; }
     const c = cam.position;
     if (s.world.solidAt(c.x, c.y, c.z, 0.05)) out.camInRock++;
     for (const k of document.querySelectorAll("#hud .strip .cell .k, #hud .statusbar .sb-k")) if (k.offsetParent) out.labels.add(k.textContent.trim());
@@ -104,10 +107,22 @@ describe("The water level in Chrome", { skip: SKIP, timeout: 20 * 60 * 1000 }, (
     assert.deepEqual(r.out.ringHits, [], "a card covered its rings");
     for (const l of ["Depth", "Motor current", "Ballast B", "Throttle", "Altitude"]) assert.ok(r.out.labels.includes(l), `${l} in ${r.out.labels}`);
     assert.equal(r.out.camInRock, 0, "the chase camera went into rock or a ruin");
-    assert.ok(r.t > 320 && r.t < 370, `${r.t} s`);
+    // sim time as measured in Node (3:32); fewer seconds of play (each sample is 0.2 s of wall clock)
+    assert.ok(r.t > 195 && r.t < 235, `${r.t} s`);
+    const wall = r.out.frames * 0.2;
+    assert.ok(wall < r.t - 30, `played ${wall} s for ${r.t} s of flight`);
+    // fast-forward showed after the last gate, never before it or in the air
+    assert.ok(r.out.ff > 20, `fast-forward tag seen ${r.out.ff} times`);
+    assert.match(r.out.ffText, /Fast-forward ×4/);
+    assert.equal(r.out.ffBeforeLastGate, 0);
+    assert.equal(r.out.ffInAir, 0);
     await page.waitForFunction(() => window.__aerotherm.game.state === "results", { timeout: 20000 }).catch(() => {});
     await page.evaluate(() => window.__aerotherm.advance(3));
     assert.equal(await page.evaluate(() => window.__aerotherm.game.state), "results");
+    // the results give the true flight time (sim time), not the wall clock
+    const res = await page.evaluate(() => ({ text: document.querySelector("#screen").textContent, t: window.__aerotherm.game.session.result.time }));
+    const clock = `${Math.floor(res.t / 60)}:${String(Math.floor(res.t % 60)).padStart(2, "0")}`;
+    assert.ok(res.text.includes(clock), `${clock} in the results`);
     assert.deepEqual(page.errors, []);
     await page.close();
   });

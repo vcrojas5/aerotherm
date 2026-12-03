@@ -42,12 +42,17 @@ async function drag(page, a, b) {
 }
 // strip and refit the drone with the mouse, checking each change on the drone
 async function refitByHand(page) {
+  // a motor can't come off while its prop is on
+  assert.equal(await rv(page, (r) => r.removableScreen("motor")), null, "props first");
+  await drag(page, await rv(page, (r) => r.removableScreen("prop")), await rv(page, (r) => r.trayScreen()));
+  await idle(page);
+  assert.equal((await rv(page, (r) => r.look)).props, 0, "props on the tray");
   for (const type of ["motor", "fan", "shell"]) {
     await drag(page, await rv(page, (r, t) => r.removableScreen(t), type), await rv(page, (r) => r.binScreen()));
     await idle(page);
   }
   let look = await rv(page, (r) => r.look);
-  assert.deepEqual([look.shell, look.openMotors, look.fans], [false, 0, 0], "stripped");
+  assert.deepEqual([look.shell, look.openMotors, look.fans, look.props], [false, 0, 0, 0], "stripped");
   assert.equal(await rv(page, (r) => r.step), "drybox");
   await drag(page, await rv(page, (r) => r.pileScreen(0)), await rv(page, (r) => r.slotScreen("hull")));
   await idle(page);
@@ -108,48 +113,40 @@ describe("waterproof refit step", { skip: SKIP, timeout: 6 * 60 * 1000 }, () => 
     assert.equal(await page.evaluate(() => { try { window.__aerotherm.screens.refitView.start(); return "ok"; } catch (e) { return e.message; } }), "ok", "start() returns quietly while unsealed");
     assert.ok(await page.$(".refit3d"));
 
-    // kit bar: four real options with model numbers; standard selected
-    const kits = await page.$$eval(".rf-kit", (bs) => bs.map((b) => [b.dataset.kit, b.getAttribute("aria-checked"), [...b.querySelectorAll(".rf-kit-nums > span")].map((x) => `${x.querySelector("em").textContent} ${x.querySelector("strong").textContent}`).join(" · ")]));
-    assert.deepEqual(kits.map((k) => k[0]), ["filled", "unfilled", "fans", "aluminium"]);
-    assert.equal(kits[0][1], "true");
-    assert.match(kits[0][2], /Motors 80 °C 98 s/);
-    assert.match(kits[1][2], /Motors 80 °C 67 s/);
+    // one standard refit: no kit picker
+    assert.equal(await page.$(".rf-kit"), null, "no kit bar");
+    // the guide names the next part and marks it on the drone
+    assert.match(await page.$eval(".refit3d .hg-ask", (e) => e.textContent), /Props first/);
+    assert.match(await page.$eval(".refit3d .rf-guide", (e) => (e.hidden ? "" : e.textContent)), /Propeller/);
     // a removal dropped away from the bin goes back on the drone
-    const m = await rv(page, (r) => r.removableScreen("motor"));
+    const m = await rv(page, (r) => r.removableScreen("prop"));
     await drag(page, m, { x: m.x - 150, y: m.y - 40 });
     await idle(page);
-    assert.equal((await rv(page, (r) => r.look)).openMotors, 4);
+    assert.equal((await rv(page, (r) => r.look)).props, 4);
 
     await refitByHand(page);
     const look = await rv(page, (r) => r.look);
-    assert.deepEqual({ ...look, potting: undefined }, { shell: false, openMotors: 0, fans: 0, hull: "acrylic", ip68: false, potted: 4, potting: undefined, tank: true, pod: true, batteryInHull: true, escsInHull: true });
+    assert.deepEqual({ ...look, potting: undefined }, { shell: false, props: 0, openMotors: 0, fans: 0, hull: "acrylic", ip68: false, potted: 4, potting: undefined, tank: true, pod: true, batteryInHull: true, escsInHull: true });
     assert.deepEqual(await go(), { disabled: false, lock: "" });
     assert.match(await page.$eval(".refit3d .hg-sheet", (e) => e.textContent.replace(/\s+/g, " ")), /Mass ?7\.08 \/ 7\.08 kg/);
 
-    // the kit changes the drone: amber potting, metal hull, IP68 fans
-    await page.click('.rf-kit[data-kit="unfilled"]');
-    assert.equal((await rv(page, (r) => r.look)).potting, "unfilled");
-    await page.click('.rf-kit[data-kit="aluminium"]');
-    assert.equal((await rv(page, (r) => r.look)).hull, "aluminium");
-    assert.match(await page.$eval(".rf-kitline", (e) => e.textContent), /Sinks even with the tank blown/);
-    await page.click('.rf-kit[data-kit="fans"]');
-    assert.equal((await rv(page, (r) => r.look)).ip68, true);
-    assert.match(await page.$eval(".refit3d .hg-sheet", (e) => e.textContent.replace(/\s+/g, " ")), /Mass ?7\.16 \/ 7\.16 kg/);
+    // sealed: the guide is gone
+    assert.equal(await page.$eval(".refit3d .rf-guide", (e) => e.hidden), true);
 
     // Start: the flyover begins and the flight has the kit
     await page.click('.refit3d [data-a="go"]');
     await page.waitForFunction(() => window.__aerotherm.game.state === "intro");
     assert.equal(await page.$(".refit3d"), null);
     const opts = await page.evaluate(() => window.__aerotherm.game.setup.opts);
-    assert.equal(opts.refit, "fans");
-    assert.equal(await page.evaluate(() => window.__aerotherm.scene.player.refit?.fans), true, "the flight model wears the refit");
+    assert.equal(opts.refit, "filled");
+    assert.equal(await page.evaluate(() => window.__aerotherm.scene.player.refit?.potting), "filled", "the flight model wears the refit");
     // x-ray on the refit drone, once flying
     await page.evaluate(() => { window.__aerotherm.skipIntro(); });
     await page.waitForFunction(() => window.__aerotherm.game.state === "play", { timeout: 15000 });
     await page.evaluate(() => { window.__aerotherm.advance(1); window.__aerotherm.scene.setXray(true); window.__aerotherm.advance(0.5); window.__aerotherm.scene.setXray(false); });
     // the restart keeps the kit
     await page.evaluate(() => window.__aerotherm.screens.actions.restart());
-    assert.equal(await page.evaluate(() => window.__aerotherm.game.setup.opts.refit), "fans");
+    assert.equal(await page.evaluate(() => window.__aerotherm.game.setup.opts.refit), "filled");
     assert.deepEqual(page.errors, []);
     await page.close();
   });
@@ -169,17 +166,14 @@ describe("waterproof refit step", { skip: SKIP, timeout: 6 * 60 * 1000 }, () => 
     await page.waitForSelector(".refit3d");
     assert.equal(await page.evaluate(() => window.__aerotherm.game.state), "menu");
     assert.match(await page.$eval(".refit3d .hg-step", (e) => e.textContent), /^Delivery \d · Refit 1 of 5$/);
-    // the level's own air (41.9 °C): the spec's numbers on the kit bar
-    assert.match(await page.$eval('.rf-kit[data-kit="filled"]', (e) => e.textContent), /98 s/);
     for (let i = 0; i < 20 && !(await rv(page, (r) => r.sealed)); i++) {
       await page.evaluate(() => document.querySelector('.refit3d [data-a="help"]')?.click());
       await idle(page);
     }
-    await page.click('.rf-kit[data-kit="unfilled"]');
     await page.click('.refit3d [data-a="go"]');
     await page.waitForFunction(() => ["intro", "howto", "play"].includes(window.__aerotherm.game.state), { timeout: 20000 });
-    assert.equal(await page.evaluate(() => window.__aerotherm.game.setup.opts.refit), "unfilled");
-    assert.equal(await page.evaluate(() => window.__aerotherm.scene.player.refit?.potting), "unfilled");
+    assert.equal(await page.evaluate(() => window.__aerotherm.game.setup.opts.refit), "filled");
+    assert.equal(await page.evaluate(() => window.__aerotherm.scene.player.refit?.potting), "filled");
     assert.deepEqual(page.errors, []);
     await page.close();
   });
@@ -192,10 +186,10 @@ describe("waterproof refit step", { skip: SKIP, timeout: 6 * 60 * 1000 }, () => 
     await stub();
     await page.waitForSelector(".refit3d");
     assert.equal(await page.$('.refit3d [data-a="all"]'), null, "a first-time refit has no shortcut");
-    // nothing overlaps: kit bar, panel, back button; no horizontal scroll
-    const boxes = await page.evaluate(() => Object.fromEntries([["kits", ".rf-kits"], ["line", ".rf-kitline"], ["panel", ".rf-panel"], ["back", ".refit3d .hg-back"]].map(([k, s]) => { const r = document.querySelector(s).getBoundingClientRect(); return [k, { l: r.left, r: r.right, t: r.top, b: r.bottom }]; })));
+    // nothing overlaps: panel, back button, the guide label; no horizontal scroll
+    const boxes = await page.evaluate(() => Object.fromEntries([["panel", ".rf-panel"], ["back", ".refit3d .hg-back"], ["guide", ".refit3d .rf-guide"]].map(([k, s]) => { const r = document.querySelector(s).getBoundingClientRect(); return [k, { l: r.left, r: r.right, t: r.top, b: r.bottom }]; })));
     const apart = (a, b) => a.r <= b.l || b.r <= a.l || a.b <= b.t || b.b <= a.t;
-    for (const [a, b] of [["kits", "panel"], ["line", "panel"], ["kits", "back"], ["kits", "line"]]) assert.ok(apart(boxes[a], boxes[b]), `${a} overlaps ${b}: ${JSON.stringify(boxes)}`);
+    for (const [a, b] of [["panel", "back"], ["guide", "panel"]]) assert.ok(apart(boxes[a], boxes[b]), `${a} overlaps ${b}: ${JSON.stringify(boxes)}`);
     assert.ok(boxes.panel.b <= 800 && boxes.panel.r <= 1280);
     // "Remove one / Place one for me" finish it, one step at a time
     for (let i = 0; i < 20 && !(await rv(page, (r) => r.sealed)); i++) {
@@ -204,15 +198,14 @@ describe("waterproof refit step", { skip: SKIP, timeout: 6 * 60 * 1000 }, () => 
     }
     assert.equal(await rv(page, (r) => r.sealed), true);
     assert.ok((await rv(page, (r) => r.helped)) >= 5);
-    await page.click('.rf-kit[data-kit="aluminium"]');
-    // back to the map; the kit and the finished refit are remembered
+    // back to the map; the finished refit is remembered
     await page.click('.refit3d [data-a="exit"]');
     await page.waitForSelector("#screen .roadmap-sheet");
     assert.equal(await page.$(".refit3d"), null);
     assert.deepEqual(await page.evaluate(() => window.__aerotherm.progress.load().refit), { done: true, kit: "filled" });
     await stub();
     await page.waitForSelector(".refit3d");
-    assert.equal(await page.$eval('.rf-kit[aria-checked="true"]', (b) => b.dataset.kit), "filled");
+    assert.equal(await rv(page, (r) => r.kit), "filled");
     assert.ok(await page.$('.refit3d [data-a="all"]'), "a returning diver can have it refitted");
     await page.click('.refit3d [data-a="all"]');
     await page.waitForFunction(() => window.__aerotherm.screens.refitView?.sealed, { timeout: 30000 });

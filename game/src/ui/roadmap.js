@@ -42,7 +42,7 @@ export const ROADMAP = [
   { id: "fan-failure", city: "Giza", lon: 31.1, lat: 30.0, icon: "pyramids", head: [0, 0], label: "below",
     place: "Giza", goal: `Take over a hot drone at ${M["fan-failure"].ambient} °C, pick up antivenom on the Sphinx's head and fly it through three quiz gates to the hospital. On the way, its cooling fans will fail.` },
   { id: "deep-dive", city: "Dubai", lon: 55.1, lat: 25.2, icon: "sail", head: [0, 0], label: "below",
-    place: "Dubai", goal: `A cave diver is lost under drowned Atlantis. Your drone is sealed for the sea: fly out over the Palm in ${Math.round(M["deep-dive"].ambient)} °C air, dive, answer ${n(M["deep-dive"].quiz.length)} quiz gates, hand the diver the rescue pod and lead them out.` },
+    place: "Dubai", goal: `A cave diver is lost under drowned Atlantis, just off the Palm. Your drone is sealed for the sea: hop off the crescent in ${Math.round(M["deep-dive"].ambient)} °C air, dive, answer ${n(M["deep-dive"].quiz.length)} quiz gates, hand the diver the rescue pod and lead them out.` },
 ].map((r) => { const [x, y] = project(r.lon, r.lat); return { ...r, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }; });
 
 // Which deliveries can be flown. `starsOf(id)` gives the best stars so

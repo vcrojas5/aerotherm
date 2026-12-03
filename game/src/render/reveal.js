@@ -104,17 +104,27 @@ export class Reveal {
     if (back.lengthSq() < 1e-6) back.set(drone.x - C.x, 0, drone.z - C.z);
     if (back.lengthSq() < 1e-6) back.set(1, 0, 0);
     back.normalize();
+    // Checked in 3-D every ~0.5 m of the crane (a drone landed under an
+    // arch starts under it: the column test would call every path blocked
+    // and the least bad one could clip the arch, depending on where it
+    // landed). Straight back first, then turned, so it can leave sideways.
     let A = null;
-    for (const [up, bk] of [[17, 19], [22, 16], [13, 15], [28, 12], [36, 10]]) {
-      const P1 = drone.clone().addScaledVector(back, bk).add(new THREE.Vector3(0, up, 0));
-      const ctl = P0.clone().add(new THREE.Vector3(0, up * 0.6, 0));
-      const pos = (u) => bez(P0, ctl, P1, u);
-      let bad = 0;
-      for (let i = 1; i <= 12; i++) { const p = pos(i / 12); if (!probe.clear(p, 1.2)) bad += 10; else if (!probe.sees(p, this.droneAt)) bad += 1; }
-      if (!A || bad < A.bad) A = { pos, P1, bad };
-      if (bad === 0) break;
+    const turn = (v, a) => new THREE.Vector3(v.x * Math.cos(a) - v.z * Math.sin(a), 0, v.x * Math.sin(a) + v.z * Math.cos(a));
+    search: for (const a of [0, Math.PI / 3, -Math.PI / 3, (2 * Math.PI) / 3, (-2 * Math.PI) / 3, Math.PI]) {
+      const dir = turn(back, a);
+      for (const [up, bk] of [[17, 19], [22, 16], [13, 15], [28, 12], [36, 10]]) {
+        const P1 = drone.clone().addScaledVector(dir, bk).add(new THREE.Vector3(0, up, 0));
+        const ctl = P0.clone().add(new THREE.Vector3(0, up * 0.6, 0));
+        const pos = (u) => bez(P0, ctl, P1, u);
+        const n = Math.max(24, Math.ceil(P0.distanceTo(P1) / 0.5));
+        let bad = 0;
+        for (let i = 1; i <= n; i++) { const p = pos(i / n); if (!probe.clear3d(p, 1.5)) bad += 10; else if (i % 2 === 0 && !probe.sees(p, this.droneAt)) bad += 1; }
+        if (!A || bad < A.bad) A = { pos, P1, bad };
+        if (bad === 0) break search;
+      }
     }
     this.moveA = A.pos;
+    this.plan = { A: A.bad };   // (for the tests: 0 = a crane clear of every solid)
     const P1 = A.P1;
 
     // B: the arc. Route sample points to keep in view
@@ -137,7 +147,7 @@ export class Reveal {
             let bad = 0;
             for (let i = 1; i <= 32; i++) {
               const u = i / 32, p = curve.getPointAt(u);
-              if (!probe.clear(p, u < 0.25 ? 3 : 10)) { bad += 100; continue; }
+              if (!(u < 0.25 ? probe.clear3d(p, 3) : probe.clear(p, 10))) { bad += 100; continue; }
               if (u > 0.45) for (const q of sights) if (!probe.sees(p, q)) bad += 1;
             }
             // a little preference for starting the arc straight out from the crane
@@ -169,7 +179,7 @@ export class Reveal {
       dist = Math.min(900, dist * 1.2);
     }
     this.dist = dist;
-    this.moveB = best.curve;
+    this.moveB = best.curve; this.plan.B = best.bad;
     this.endPos = best.curve.getPointAt(1);
   }
 

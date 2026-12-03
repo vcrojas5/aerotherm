@@ -342,7 +342,7 @@ export const MATERIALS = {
   hardware: () => new THREE.MeshStandardMaterial({ color: 0x2c3036, vertexColors: true, roughness: 0.38, metalness: 0.7 }),
   prop: () => new THREE.MeshStandardMaterial({ color: 0x17191d, roughness: 0.32, metalness: 0.3 }),
   // no sky reflection: at a grazing angle it turned the disc into a pale glare
-  disc: () => new THREE.MeshStandardMaterial({ color: 0x2a2e35, map: propBlurTexture(), transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, roughness: 1, metalness: 0, envMapIntensity: 0 }),
+  disc: () => new THREE.MeshStandardMaterial({ color: 0x2a2e35, map: propBlurTexture(), transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, roughness: 1, metalness: 0, envMapIntensity: 0 }),   // (a flat disc: one pass draws it the same, without three.js's per-frame back/front re-setup)
   fanFrame: () => new THREE.MeshStandardMaterial({ color: 0xcdb896, roughness: 0.75, vertexColors: true }),
   fanRotor: () => new THREE.MeshStandardMaterial({ color: 0x6e3c2c, roughness: 0.6, vertexColors: true }),
 };

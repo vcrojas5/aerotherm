@@ -72,7 +72,10 @@ function ghostMaterial(color = 0x8fdcff, { base = 0.035, strength = 0.85, power 
     uniforms: { color: { value: new THREE.Color(color) }, base: { value: base }, strength: { value: strength }, power: { value: power } },
     vertexShader: "varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }",
     fragmentShader: "uniform vec3 color; uniform float base, strength, power; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), power); gl_FragColor = vec4(color * (base + f * strength), 1.0); }",
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    // forceSinglePass: additive light is the same in any order, and three.js's
+    // two-pass draw of a transparent double-sided material re-derives its
+    // shader parameters twice a frame (an allocation per object per frame)
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true,
   });
 }
 
@@ -373,6 +376,14 @@ export function createDrone({ color = 0xc34b30, accent = 0xf2efe8, params, pod =
 
   function setColors(c, a) { canopy.shellMat.color.set(c); flangeMat?.color.set(c); if (a !== undefined) canopy.accentMat.color.set(a); }
 
+  // The heading, drawn (scene.js passes its interpolated yaw each frame).
+  const UP = new THREE.Vector3(0, 1, 0), _ax = new THREE.Vector3(), _qy = new THREE.Quaternion();
+  const swim = { on: false, arc: new THREE.Quaternion() };
+  function setYaw(yaw) {
+    if (swim.on) group.quaternion.copy(swim.arc).multiply(_qy.setFromAxisAngle(UP, yaw));
+    else group.rotation.y = yaw;
+  }
+
   // Apply simulated state to the model.
   function update(sim, dt) {
     navT += dt;
@@ -388,19 +399,33 @@ export function createDrone({ color = 0xc34b30, accent = 0xf2efe8, params, pod =
     const pos = sim.flight.pos;
     group.position.set(pos.x, pos.y + GROUND_CLEARANCE, pos.z);
     sizePayload(sim.P.system.payload_mass);
-    const T = sim.flight.thrust;
-    const sin = Math.sin(sim.flight.yaw), cos = Math.cos(sim.flight.yaw);
-    let pitch = 0, roll = 0;
-    if (T.y > 0) {
-      const fwd = -sin * T.x - cos * T.z;
-      const right = cos * T.x - sin * T.z;
-      pitch = -Math.atan2(fwd, T.y);
-      roll = -Math.atan2(right, T.y);
+    // Under water (physics/swim.js SW2, SW5): the body is turned to the
+    // simulated rotor axis, about its centre of mass (SW7), and the heading
+    // is the yaw about the vertical after it (tilt, then torsion: no Euler
+    // angles, which lock at 90 deg of pitch, the attitude of a fast swim).
+    const axis = sim.mode === "water" ? sim.flight.axis : null;
+    swim.on = !!axis;
+    if (axis) {
+      swim.arc.setFromUnitVectors(UP, _ax.set(axis.x, axis.y, axis.z));
+      const c = (sim.body?.cg ?? GROUND_CLEARANCE) - GROUND_CLEARANCE;     // centre of mass, drone-local height
+      group.position.y += c;
+      group.position.sub(_ax.set(0, c, 0).applyQuaternion(swim.arc));
+      setYaw(sim.flight.yaw);
+    } else {
+      const T = sim.flight.thrust;
+      const sin = Math.sin(sim.flight.yaw), cos = Math.cos(sim.flight.yaw);
+      let pitch = 0, roll = 0;
+      if (T.y > 0) {
+        const fwd = -sin * T.x - cos * T.z;
+        const right = cos * T.x - sin * T.z;
+        pitch = -Math.atan2(fwd, T.y);
+        roll = -Math.atan2(right, T.y);
+      }
+      // after a cut-out it tumbles as it falls, then lies tilted where it hit
+      if (sim.falling) { pitch = sim.fallTime * 2.4; roll = sim.fallTime * 1.3; }
+      else if (sim.crash && sim.crash.height > 0.5) { pitch = 0.3; roll = 0.45; }
+      group.rotation.set(pitch, sim.flight.yaw, roll);
     }
-    // after a cut-out it tumbles as it falls, then lies tilted where it hit
-    if (sim.falling) { pitch = sim.fallTime * 2.4; roll = sim.fallTime * 1.3; }
-    else if (sim.crash && sim.crash.height > 0.5) { pitch = 0.3; roll = 0.45; }
-    group.rotation.set(pitch, sim.flight.yaw, roll);
 
     lastTemps = sim.temps;
     lastAmbient = sim.ambient ?? lastAmbient;
@@ -457,6 +482,6 @@ export function createDrone({ color = 0xc34b30, accent = 0xf2efe8, params, pod =
   }
 
   setXray(false);
-  return { group, update, setXray, setColors, anchors, partAnchors, beacon, refit: R ? { ...R } : null, get xray() { return xrayOn; } };
+  return { group, update, setYaw, setXray, setColors, anchors, partAnchors, beacon, refit: R ? { ...R } : null, get xray() { return xrayOn; } };
 }
 

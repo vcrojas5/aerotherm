@@ -389,15 +389,20 @@ export function buildEnvironment(scene, world, map, { renderer, sky, sun, ambien
     trunks.castShadow = crowns.castShadow = true;
     root.add(trunks, crowns);
   }
-  // a fountain in each quiz square, on the approach (low: the rings are 15 m up)
-  const quizGates = world.gates.filter((g) => g.quiz !== undefined);
+  // a fountain in each quiz square, on the approach (low: the rings are 15 m up).
+  // Not where that spot is under the sea (the water level's quiz rings are
+  // in the drowned city): it stood at y = 0, the sea level, and seen from
+  // under water its basin was a dark disc floating at the surface.
+  const fountainAt = (g) => ({ x: g.center.x - g.normal.x * 40, z: g.center.z - g.normal.z * 40 });
+  const dry = (p) => !world.sea || world.floorAt(p.x, p.z) >= world.sea.level;
+  const quizGates = world.gates.filter((g) => g.quiz !== undefined && dry(fountainAt(g)));
   if (quizGates.length) {
     const stone = new THREE.MeshStandardMaterial({ color: night ? 0x8a8a90 : 0xd8d2c4, roughness: 0.85 });
     const waterMat = new THREE.MeshStandardMaterial({ color: 0x4f9fc4, roughness: 0.1, metalness: 0.2, emissive: night ? 0x0d2a3a : 0x000000 });
     const basin = mergeGeometries([new THREE.CylinderGeometry(4.2, 4.4, 0.7, 24).translate(0, 0.35, 0), new THREE.CylinderGeometry(0.5, 0.7, 2.6, 10).translate(0, 1.3, 0), new THREE.CylinderGeometry(1.4, 0.6, 0.35, 16).translate(0, 2.6, 0)]);
     const pool = new THREE.CylinderGeometry(3.8, 3.8, 0.1, 24).translate(0, 0.68, 0);
     const mb = new THREE.InstancedMesh(basin, stone, quizGates.length), mw = new THREE.InstancedMesh(pool, waterMat, quizGates.length);
-    quizGates.forEach((g, i) => { const x = g.center.x - g.normal.x * 40, z = g.center.z - g.normal.z * 40; place(mb, i, x, 0, z); place(mw, i, x, 0, z); });
+    quizGates.forEach((g, i) => { const { x, z } = fountainAt(g), y = world.sea ? world.floorAt(x, z) : 0; place(mb, i, x, y, z); place(mw, i, x, y, z); });
     mb.castShadow = true;
     root.add(mb, mw);
   }
@@ -437,11 +442,16 @@ export function buildEnvironment(scene, world, map, { renderer, sky, sun, ambien
   }
 
   // ---------------------------------------------------------- traffic
-  // Runs of consecutive free segments along each road line.
+  // Runs of consecutive free segments along each road line. A stretch of
+  // road with a landing pad on it (the take-off pad, a pickup on the
+  // ground, a finish in the street) carries no traffic: cars drove
+  // straight across the pad and through the drone parked on it.
+  const groundPads = [world.start, ...world.stops.filter((st) => st.roof < 1), ...(world.finish.roof < 1 ? [world.finish] : [])];
+  const padOnRoad = (s) => groundPads.some((p) => distSeg(p.x, p.z, { x: s.x0, z: s.z0 }, { x: s.x1, z: s.z1 }) < s.half + 7 + 1.5);   // pad radius 7 m (sim/world.js PAD_RADIUS), a car's half width
   const runs = [];
   for (const axis of ["x", "z"]) {
     const byLine = new Map();
-    for (const s of segs) if (s.axis === axis) { if (!byLine.has(s.line)) byLine.set(s.line, []); byLine.get(s.line).push(s); }
+    for (const s of segs) if (s.axis === axis && !padOnRoad(s)) { if (!byLine.has(s.line)) byLine.set(s.line, []); byLine.get(s.line).push(s); }
     for (const [line, list] of byLine) {
       list.sort((a, b) => a.k - b.k);
       let start = null, prevK = null;

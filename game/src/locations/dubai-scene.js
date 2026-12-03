@@ -7,22 +7,26 @@
 // Repeated parts are merged per material or instanced. Materials of
 // things under water are marked userData.caustics (underwater.js adds
 // the moving light net to them); the far skyline is marked
-// userData.aboveWater (hidden when the camera is under water).
+// userData.aboveWater (hidden when the camera is under water). The
+// trident, the wreck, the clam, kelp and the cave's glow are drawn by
+// atlantis.js, the animals by atlantis-life.js.
 // ============================================================
 
-import { surfaceNets, noise2, noise3 } from "../sim/sea.js";
+import { surfaceNets, noise2, noise3, polylineDist3 } from "../sim/sea.js";
+import { drawAtlantisProps, patch } from "./atlantis.js";
+import { drawAtlantisLife } from "./atlantis-life.js";
 import {
   LAND_Y, SEA_LEVEL, FRONDS, TRUNK, CRESCENT, CRESCENT_HOTELS, RESORT, VILLAS, YACHT, SAIL, SAIL_ROT, SAIL_BRIDGE,
   SAIL_HELIPAD, SAIL_POD, sailLength, MARINA, DOWNTOWN, BURJ, BURJ_WINGS, BURJ_PLAN, COAST_Z, PAD,
   TEMPLE, TEMPLE_COLUMNS, POSEIDON, AVENUE, AVENUE_COLUMNS, FALLEN_COLUMNS, STATUES, GATEWAY, ROTUNDA, THOLOS, DOME, COLOSSUS, FALLEN, PORTAL,
-  HOUSES, TRENCH_FLOOR, CAVE_LINE, STOA, STOA_COLUMNS, trenchSD,
+  HOUSES, TRENCH_FLOOR, CAVE_LINE, STOA, STOA_COLUMNS, trenchSD, tz,
 } from "./dubai.js";
 
 let T = null;            // three.js, handed in by decorate()
 let FLOOR = 0;           // the trench floor (set on drawing: dubai.js imports this file)
 
 // ---------------------------------------------------------------- helpers
-function canvasTex(w, h, draw, { repeat = true, srgb = true } = {}) {
+export function canvasTex(w, h, draw, { repeat = true, srgb = true } = {}) {
   const c = document.createElement("canvas");
   c.width = w; c.height = h;
   draw(c.getContext("2d"), w, h);
@@ -32,9 +36,10 @@ function canvasTex(w, h, draw, { repeat = true, srgb = true } = {}) {
   t.anisotropy = 8;
   return t;
 }
-function seeded(seed) { let s = seed; return () => ((s = (s * 16807) % 2147483647) / 2147483647); }
+const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+export function seeded(seed) { let s = seed; return () => ((s = (s * 16807) % 2147483647) / 2147483647); }
 // colour every vertex of a geometry
-function tint(g, color, k = 1) {
+export function tint(g, color, k = 1) {
   const c = new T.Color(color).multiplyScalar(k), n = g.attributes.position.count, a = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) { a[3 * i] = c.r; a[3 * i + 1] = c.g; a[3 * i + 2] = c.b; }
   g.setAttribute("color", new T.BufferAttribute(a, 3));
@@ -42,7 +47,7 @@ function tint(g, color, k = 1) {
 }
 // merge geometries (indexed or not) into one non-indexed geometry with
 // position, normal, uv and color (white / 0 where a part has none)
-function merge(list) {
+export function merge(list) {
   const geos = list.filter(Boolean).map((g) => (g.index ? g.toNonIndexed() : g));
   if (!geos.length) return null;
   let n = 0;
@@ -68,7 +73,7 @@ function merge(list) {
 }
 // a box from y0 to y1 centred on (x, z), turned by rot (as the solids)
 // (tile: [tw, th] side UVs in metres, laid out in the box's own frame)
-function boxG(x, z, w, d, y0, y1, rot = 0, tile = null) {
+export function boxG(x, z, w, d, y0, y1, rot = 0, tile = null) {
   const g = new T.BoxGeometry(w, y1 - y0, d).translate(0, (y0 + y1) / 2, 0);
   if (tile) tileUV(g, tile[0], tile[1]);
   if (rot) g.rotateY(rot);
@@ -76,7 +81,7 @@ function boxG(x, z, w, d, y0, y1, rot = 0, tile = null) {
 }
 // scale and move a geometry so its bounding box is the box given (shrunk
 // by 1 %): a figure fitted inside its solid
-function fitBox(g, x0, x1, y0, y1, z0, z1) {
+export function fitBox(g, x0, x1, y0, y1, z0, z1) {
   g.computeBoundingBox();
   const b = g.boundingBox, k = 0.99;
   const sx = ((x1 - x0) * k) / (b.max.x - b.min.x), sy = ((y1 - y0) * k) / (b.max.y - b.min.y), sz = ((z1 - z0) * k) / (b.max.z - b.min.z);
@@ -84,7 +89,7 @@ function fitBox(g, x0, x1, y0, y1, z0, z1) {
   return g;
 }
 // side UVs in metres / tile (u along the faces, v up), tops on the corner
-function tileUV(g, tw, th) {
+export function tileUV(g, tw, th) {
   const uv = g.attributes.uv, nrm = g.attributes.normal, pos = g.attributes.position;
   for (let i = 0; i < uv.count; i++) {
     const nx = nrm.getX(i), ny = nrm.getY(i), nz = nrm.getZ(i);
@@ -94,7 +99,7 @@ function tileUV(g, tw, th) {
   }
   return g;
 }
-function std(opts, { caustics = false, above = false } = {}) {
+export function std(opts, { caustics = false, above = false } = {}) {
   const m = new T.MeshStandardMaterial(opts);
   if (caustics) m.userData.caustics = true;
   if (above) m.userData.aboveWater = true;
@@ -102,7 +107,7 @@ function std(opts, { caustics = false, above = false } = {}) {
 }
 // solid: the mesh draws pieces that are solids in dubai.js (the tests
 // check every vertex of these lies inside a solid, or in the ground)
-function mesh(root, geo, mat, { cast = true, receive = true, name = null, solid = false } = {}) {
+export function mesh(root, geo, mat, { cast = true, receive = true, name = null, solid = false } = {}) {
   if (!geo) return null;
   const m = new T.Mesh(geo, mat);
   m.castShadow = cast; m.receiveShadow = receive;
@@ -133,7 +138,7 @@ function hazy(mat, haze, dist = 2600) {
 // square), so the camera's and the sun's shadow frustum cull them by
 // chunk, not all or nothing. place(mesh, index, item) sets the matrix
 // (and colour); returns the meshes.
-function instancedChunks(root, geo, mat, items, place, { cell = 160, cast = false, receive = true, at = (it) => it } = {}) {
+export function instancedChunks(root, geo, mat, items, place, { cell = 160, cast = false, receive = true, at = (it) => it } = {}) {
   const bins = new Map();
   for (const it of items) { const [x, , z] = at(it); const k = `${Math.floor(x / cell)},${Math.floor(z / cell)}`; if (!bins.has(k)) bins.set(k, []); bins.get(k).push(it); }
   const out = [];
@@ -325,7 +330,7 @@ function fishGeo() {
 }
 
 // ============================================================
-export function drawDubai({ THREE, root, world, updaters }) {
+export function drawDubai({ THREE, root, world, updaters, renderer = null }) {
   T = THREE;
   FLOOR = TRENCH_FLOOR;
   // three groups: what stands above the water (hidden when the camera is
@@ -341,9 +346,43 @@ export function drawDubai({ THREE, root, world, updaters }) {
   drawYacht(both);
   drawSail(above);
   drawSkyline(above);
+  // one clock for everything that moves under water (shaders)
+  const time = { value: 0 };
+  updaters.push((dt, t) => { time.value = t; });
   drawAtlantis(deep, world, marble, ashlar);
-  drawMount(deep, world);
-  drawLife(deep, both, world, updaters);
+  drawMount(deep, world, time);
+  drawLife(deep, both, world, updaters, time);
+  drawAtlantisProps({ deep, both, world, updaters, time, renderer });
+  drawAtlantisLife({ deep, world, updaters, time, renderer });
+  fogCull(deep, updaters);
+}
+
+// Under water nothing shows past ~125 m (the fog's 98 %), but the camera
+// still draws whatever is in its frustum: every piece of the drowned
+// city (a mesh or a chunk of instances, up to 80 m across) is hidden while
+// it lies wholly beyond that. Checked a few times a second (a piece is
+// fully fogged well before it could pop in). Pieces that hide themselves
+// (the fish: atlantis-life.js) are left alone.
+function fogCull(deep, updaters, far = 125) {
+  const list = [];
+  const s = new T.Sphere();
+  deep.updateMatrixWorld(true);
+  deep.traverse((o) => {
+    if (!(o.isMesh || o.isPoints) || o.userData.selfCull) return;
+    if (o.isInstancedMesh && !o.frustumCulled) return;              // (moving animals: their matrices change)
+    if (o.isInstancedMesh) { if (!o.boundingSphere) o.computeBoundingSphere(); s.copy(o.boundingSphere); }
+    else { const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); s.copy(g.boundingSphere); }
+    s.applyMatrix4(o.matrixWorld);
+    if (s.radius > 90) return;                                        // (the big ones: always)
+    list.push({ o, c: s.center.clone(), r: s.radius });
+  });
+  let next = 0;
+  updaters.push((dt, t, camera) => {
+    if (!camera || t < next) return;
+    next = t + 0.25;
+    const p = camera.position;
+    for (const it of list) it.o.visible = p.distanceTo(it.c) - it.r < far;
+  });
 }
 
 // ---------------------------------------------------------------- the Palm
@@ -390,7 +429,7 @@ function drawPalm(root, world) {
   }
   const roadMat = std({ map: rt, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2 });
   mesh(root, merge(roads), roadMat, { cast: false });
-  // the head: a paved plaza round the pad with a ring of palms
+  // the take-off pad on the crescent: a small paved plaza ringed with palms
   const paving = canvasTex(1024, 1024, (g, w) => {
     const c = w / 2;
     g.fillStyle = "#e6dbc4"; g.fillRect(0, 0, w, w);
@@ -402,9 +441,9 @@ function drawPalm(root, world) {
     for (let a = 0; a <= 32; a++) { const t = (a / 32) * Math.PI * 2, r = a % 2 ? 300 : 230; g.lineTo(c + Math.cos(t) * r, c + Math.sin(t) * r); }
     g.fill(); g.fillStyle = "#e6dbc4"; g.beginPath(); g.arc(c, c, 215, 0, 7); g.fill();
   }, { repeat: false });
-  const plaza = new T.Mesh(new T.CircleGeometry(30, 64).rotateX(-Math.PI / 2).translate(PAD.x, LAND_Y + 0.02, PAD.z), std({ map: paving, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1 }));
+  const plaza = new T.Mesh(new T.CircleGeometry(PAD.r, 64).rotateX(-Math.PI / 2).translate(PAD.x, LAND_Y + 0.02, PAD.z), std({ map: paving, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1 }));
   plaza.receiveShadow = true; root.add(plaza);
-  const ring = new T.Mesh(new T.RingGeometry(30, 31.2, 64).rotateX(-Math.PI / 2).translate(PAD.x, LAND_Y + 0.025, PAD.z), std({ color: 0xb8a882, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1.5 }));
+  const ring = new T.Mesh(new T.RingGeometry(PAD.r, PAD.r + 0.6, 64).rotateX(-Math.PI / 2).translate(PAD.x, LAND_Y + 0.025, PAD.z), std({ color: 0xb8a882, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1.5 }));
   root.add(ring);
 
   // the monorail: a concrete beam on piers along the trunk
@@ -422,11 +461,11 @@ function drawPalm(root, world) {
     const off = side * (r() < 0.5 ? 4.4 : 18.5), x = f.root.x + f.dir.x * t - f.dir.z * off, z = f.root.z + f.dir.z * t + f.dir.x * off;
     if (world.floorAt(x, z) > LAND_Y - 0.3 && !world.solidAt(x, LAND_Y + 1, z, 1.2)) spots.push([x, z, 0.85 + r() * 0.35]);
   }
-  for (let a = 0; a < Math.PI * 2; a += Math.PI / 14) spots.push([PAD.x + Math.cos(a) * 34, PAD.z + Math.sin(a) * 34, 1.05]);
+  for (let a = 0; a < Math.PI * 2; a += Math.PI / 10) { const x = PAD.x + Math.cos(a) * (PAD.r + 2.5), z = PAD.z + Math.sin(a) * (PAD.r + 2.5); if (world.floorAt(x, z) > LAND_Y - 0.3) spots.push([x, z, 1.05]); }
   for (let z = 110; z < 680; z += 18) for (const s of [-1, 1]) spots.push([s * 9.6, z, 0.9 + r() * 0.2]);
   for (let a = CRESCENT.a0; a < CRESCENT.a1; a += 0.011) for (const s of [-1, 1]) {
     const R = CRESCENT.R + s * 14 + (r() - 0.5) * 4, x = CRESCENT.x + R * Math.cos(a), z = CRESCENT.z + R * Math.sin(a);
-    if (world.floorAt(x, z) > LAND_Y - 0.4 && !world.solidAt(x, LAND_Y + 1, z, 1.5)) spots.push([x, z, 0.9 + r() * 0.3]);
+    if (world.floorAt(x, z) > LAND_Y - 0.4 && !world.solidAt(x, LAND_Y + 1, z, 1.5) && Math.hypot(x - PAD.x, z - PAD.z) > PAD.r + 1.5) spots.push([x, z, 0.9 + r() * 0.3]);
   }
   for (let x = -1100; x < 1300; x += 11 + r() * 8) { const z = COAST_Z + 22 + r() * 18; if (!world.solidAt(x, LAND_Y + 1, z, 1.5) && world.floorAt(x, z) > 1.5) spots.push([x, z, 0.9 + r() * 0.3]); }
   drawPalms(root, spots);
@@ -653,8 +692,8 @@ function drawAtlantis(root, world, marbleT, ashlarT) {
     friezes.push(aged(tileUV(boxG(x, z, W - 0.1, D - 0.1, Tm.colTop + 1.5, Tm.colTop + 2.9), 5.27, 1.4)));
     blocks.push(aged(boxG(x, z, alongX ? w - 0.05 : 3.1, alongX ? 3.1 : d - 0.05, Tm.colTop + 2.9, Tm.entTop - 0.02)));
   };
-  beam(40, -485, 61.5, 3.2, true); beam(19.6, -455, 20.7, 3.2, true); beam(58.5, -455, 24.5, 3.2, true);
-  beam(11, -470, 3.2, 33.2, false); beam(69, -470, 3.2, 33.2, false);
+  beam(40, tz(-485), 61.5, 3.2, true); beam(19.6, tz(-455), 20.7, 3.2, true); beam(58.5, tz(-455), 24.5, 3.2, true);
+  beam(11, tz(-470), 3.2, 33.2, false); beam(69, tz(-470), 3.2, 33.2, false);
   // the gables: a triangle 33 m wide, 5.3 m high (east), the west one broken
   const gable = (x, full) => {
     const hgt = full ? 5.25 : 1.68, top = full ? 0 : 11.2;
@@ -746,7 +785,7 @@ function drawAtlantis(root, world, marbleT, ashlarT) {
   {
     // the toppled colossus: 40 m of figure lying along x, face up
     // (inside all three of its solids: the legs' box is the narrowest and lowest)
-    figs.push(aged(fitBox(figureGeo().rotateZ(-Math.PI / 2), 118.3, 157.7, FLOOR - 0.5, FLOOR + 3.9, FALLEN.z - 3.5, FALLEN.z + 3.5), 0xe2dccc));
+    figs.push(aged(fitBox(figureGeo().rotateZ(-Math.PI / 2), FALLEN.x0 - 1.7, FALLEN.x1 - 2.3, FLOOR - 0.5, FLOOR + 3.9, FALLEN.z - 3.5, FALLEN.z + 3.5), 0xe2dccc));
     // a colossal head on its side, by the gateway
     const C = COLOSSUS;
     const head = [];
@@ -818,7 +857,7 @@ function drawAtlantis(root, world, marbleT, ashlarT) {
   // rubble: small blocks scattered round the ruins (under 1.2 m: scenery)
   const rub = [];
   for (let i = 0; i < 420; i++) {
-    const x = -40 + r() * 320, z = -600 + r() * 260;
+    const x = -50 + r() * 250, z = -440 + r() * 170;
     if (trenchSD(x, z) > -10 || world.solidAt(x, FLOOR + 1.5, z, 1.2) || Math.abs(z - AVENUE.z) < 9 && x > 60) continue;
     const s = 0.3 + r() * 0.8, g = boxG(0, 0, s * (1 + r()), s, 0, s * (0.6 + r() * 0.4), r() * 3);
     rub.push(aged(g.translate(x, world.floorAt(x, z) - 0.1, z)));
@@ -827,14 +866,14 @@ function drawAtlantis(root, world, marbleT, ashlarT) {
 }
 
 // ---------------------------------------------------------------- the rock mount and its cave
-function drawMount(root, world) {
+function drawMount(root, world, time) {
   const R = world.sea.rock;
   const net = surfaceNets(R);
   const n = net.positions.length / 3;
   // colour: grey-brown rock, algae and sponge colour on faces that look up
   // in the open, dark where the rock closes overhead (baked occlusion:
   // the share of 26 directions that reach open water within 9 m)
-  const col = new Float32Array(n * 3), uv = new Float32Array(n * 2);
+  const col = new Float32Array(n * 3), uv = new Float32Array(n * 2), glow = new Float32Array(n * 2);
   const dirs = [];
   for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) for (const dz of [-1, 0, 1]) if (dx || dy || dz) { const L = Math.hypot(dx, dy, dz); dirs.push([dx / L, dy / L, dz / L]); }
   for (let i = 0; i < n; i++) {
@@ -857,15 +896,45 @@ function drawMount(root, world) {
     // a cheap triplanar: project on the plane the normal faces most
     const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
     if (ay >= ax && ay >= az) { uv[2 * i] = x / 6; uv[2 * i + 1] = z / 6; } else if (ax >= az) { uv[2 * i] = z / 6; uv[2 * i + 1] = y / 6; } else { uv[2 * i] = x / 6; uv[2 * i + 1] = y / 6; }
+    // bioluminescence: patches of glowing growth on the walls inside the
+    // cave and round its mouth (teal, some violet), where the rock is shut in
+    if (y < -14) {
+      const { d } = polylineDist3(x, y, z, CAVE_LINE);
+      if (d < 16) {
+        // (a smooth mask: where colonies grow; the dots themselves are drawn per pixel)
+        const g = smoothstep(-0.15, 0.45, noise3(x / 5, y / 5, z / 5)) * (1 - smoothstep(10, 16, d)) * (0.3 + 0.7 * (1 - ao));
+        glow[2 * i] = g; glow[2 * i + 1] = smoothstep(0.1, 0.4, noise3(x / 11 + 7, y / 11, z / 11));
+      }
+    }
   }
   const g = new T.BufferGeometry();
   g.setAttribute("position", new T.BufferAttribute(net.positions, 3));
   g.setAttribute("normal", new T.BufferAttribute(net.normals, 3));
   g.setAttribute("color", new T.BufferAttribute(col, 3));
   g.setAttribute("uv", new T.BufferAttribute(uv, 2));
+  g.setAttribute("aGlow", new T.BufferAttribute(glow, 2));
   // in 40 m chunks (by each triangle's centre), sharing the vertex data,
   // so the camera and the sun's shadow camera cull it piece by piece
   const rockMat = std({ vertexColors: true, map: rockTex(), roughness: 0.95 }, { caustics: true });
+  patch(rockMat, "cave-glow", {
+    uniforms: { uTime: time },
+    vHead: "attribute vec2 aGlow; varying vec2 vGlow; varying vec3 vGW;",
+    vBegin: "vGlow = aGlow; vGW = transformed;",
+    fHead: "uniform float uTime; varying vec2 vGlow; varying vec3 vGW;",
+    // bioluminescent colonies: round dots on a jittered 3-D grid (two
+    // sizes), each twinkling on its own, where the mask allows
+    fEmissive: `if (vGlow.x > 0.01) {
+      float acc = 0.0;
+      for (int k = 0; k < 2; k++) {
+        float sc = k == 0 ? 2.2 : 5.5;
+        vec3 q = vGW * sc, c = floor(q), f = fract(q);
+        vec3 h = fract(sin(vec3(dot(c, vec3(127.1, 311.7, 74.7)), dot(c, vec3(269.5, 183.3, 246.1)), dot(c, vec3(113.5, 271.9, 124.6)))) * 43758.5);
+        float on = step(k == 0 ? 0.55 : 0.35, h.x), r = length(f - 0.25 - 0.5 * h);
+        acc += on * smoothstep(0.3, 0.08, r) * (0.55 + 0.45 * sin(uTime * (0.8 + h.y * 2.0) + h.z * 30.0)) * (k == 0 ? 1.0 : 0.7);
+      }
+      totalEmissiveRadiance += mix(vec3(0.15, 1.0, 0.8), vec3(0.65, 0.4, 1.0), vGlow.y) * vGlow.x * acc * 1.6;
+    }`,
+  });
   const bins = new Map(), I = net.indices, Pp = net.positions;
   for (let t = 0; t < I.length; t += 3) {
     const cx = (Pp[3 * I[t]] + Pp[3 * I[t + 1]] + Pp[3 * I[t + 2]]) / 3, cz = (Pp[3 * I[t] + 2] + Pp[3 * I[t + 1] + 2] + Pp[3 * I[t + 2] + 2]) / 3;
@@ -875,7 +944,7 @@ function drawMount(root, world) {
   }
   for (const idx of bins.values()) {
     const cg = new T.BufferGeometry();
-    for (const n of ["position", "normal", "color", "uv"]) cg.setAttribute(n, g.attributes[n]);
+    for (const n of ["position", "normal", "color", "uv", "aGlow"]) cg.setAttribute(n, g.attributes[n]);
     cg.setIndex(idx);
     const box = new T.Box3(), v = new T.Vector3();
     for (const i of idx) box.expandByPoint(v.fromArray(Pp, 3 * i));
@@ -896,30 +965,33 @@ function drawMount(root, world) {
     }
     const ch = CAVE_LINE.find((p) => p.tag === "chamber");
     const near = pts.map((p, i) => [i, Math.hypot(p.x - ch.x, p.z - ch.z)]).sort((a, b) => a[1] - b[1])[0][0];
-    const lineMat = std({ color: 0xf2d24a, emissive: 0x3a3008, roughness: 0.6 }, { caustics: true });
+    const lineMat = std({ color: 0xf2d24a, emissive: 0xc9a520, emissiveIntensity: 0.7, roughness: 0.6 }, { caustics: true });
     for (const part of [pts.slice(0, near - 1), pts.slice(near + 2)]) {
       if (part.length < 2) continue;
-      mesh(root, new T.TubeGeometry(new T.CatmullRomCurve3(part), part.length * 3, 0.05, 5, false), lineMat, { cast: false, name: "guideline" });
+      mesh(root, new T.TubeGeometry(new T.CatmullRomCurve3(part), part.length * 3, 0.06, 5, false), lineMat, { cast: false, name: "guideline" });
     }
   }
   // glowing plankton in the chamber (a faint blue-green shimmer)
-  const NG = 120, ch = CAVE_LINE.find((p) => p.tag === "chamber"), pts = new Float32Array(NG * 3), rr = seeded(5150);
+  const NG = 700, pts = new Float32Array(NG * 3), rr = seeded(5150);
   for (let i = 0; i < NG; i++) {
+    // anywhere along the cave (the portal to the shaft's foot), mostly near the walls
     let x, y, z, k = 0;
-    do { x = ch.x + (rr() - 0.5) * 20; y = ch.y + (rr() - 0.5) * 16; z = ch.z + (rr() - 0.5) * 20; k++; } while (k < 20 && !R.solidAt(x, y, z, 0.6) && !R.solidAt(x, y + 1.2, z));
+    do {
+      const seg = 1 + Math.floor(rr() * 4), a = CAVE_LINE[seg], b = CAVE_LINE[seg + 1], f = rr();
+      x = a.x + (b.x - a.x) * f + (rr() - 0.5) * 18; y = a.y + (b.y - a.y) * f + (rr() - 0.5) * 14; z = a.z + (b.z - a.z) * f + (rr() - 0.5) * 18; k++;
+    } while (k < 30 && (R.solidAt(x, y, z) || !R.solidAt(x, y, z, 2.2)));
     pts[3 * i] = x; pts[3 * i + 1] = y; pts[3 * i + 2] = z;
   }
   const pg = new T.BufferGeometry(); pg.setAttribute("position", new T.BufferAttribute(pts, 3));
-  const glow = canvasTex(32, 32, (c, w) => { const gr = c.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2); gr.addColorStop(0, "rgba(160,255,230,1)"); gr.addColorStop(1, "rgba(160,255,230,0)"); c.fillStyle = gr; c.fillRect(0, 0, w, w); }, { repeat: false });
-  const lights = new T.Points(pg, new T.PointsMaterial({ map: glow, size: 0.28, transparent: true, depthWrite: false, blending: T.AdditiveBlending, color: 0x6fe8d0, opacity: 0.55 }));
+  const glowT = canvasTex(32, 32, (c, w) => { const gr = c.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2); gr.addColorStop(0, "rgba(160,255,230,1)"); gr.addColorStop(1, "rgba(160,255,230,0)"); c.fillStyle = gr; c.fillRect(0, 0, w, w); }, { repeat: false });
+  const lights = new T.Points(pg, new T.PointsMaterial({ map: glowT, size: 0.32, transparent: true, depthWrite: false, blending: T.AdditiveBlending, color: 0x6fe8d0, opacity: 0.8, fog: false }));
+  lights.name = "plankton";
   root.add(lights);
 }
 
 // ---------------------------------------------------------------- life: coral, kelp, sea grass, fish, rays
-function drawLife(root, both, world, updaters) {
+function drawLife(root, both, world, updaters, time) {
   const r = seeded(808);
-  const time = { value: 0 };
-  updaters.push((dt, t) => { time.value = t; });
   const sway = (mat, amp, freq) => {
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uTime = time;
@@ -958,17 +1030,33 @@ function drawLife(root, both, world, updaters) {
   // plate coral: a wavy, slightly cupped disc lying on the bottom
   const table = (() => { const g = new T.CircleGeometry(0.8, 24, 0, Math.PI * 2).rotateX(-Math.PI / 2); const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), r = Math.hypot(x, z); p.setY(i, 0.12 + 0.18 * r + 0.06 * Math.sin(Math.atan2(z, x) * 7)); } g.computeVertexNormals(); return g; })();
   const tubes = merge([0, 1, 2, 3, 4].map((k) => new T.CylinderGeometry(0.07, 0.06, 0.4 + (k % 3) * 0.25, 6, 1, true).translate(Math.cos(k * 1.3) * 0.12, (0.4 + (k % 3) * 0.25) / 2, Math.sin(k * 1.3) * 0.12)));
-  const fan = (() => { const g = new T.CircleGeometry(0.6, 18, 0, Math.PI).translate(0, 0.05, 0); return g; })();
-  const kinds = [[branch, [0xff8a5c, 0xffb347, 0xe9657a, 0xf0e2a0, 0xd96b8f]], [brain, [0xd9b26a, 0xb7c46c, 0xc98f6a, 0x9fb7a3, 0xe0c08a]], [table, [0xb9a27a, 0x8fb39c, 0xc79e6e]], [tubes, [0xff7a3a, 0xa65ad6, 0xe8d35a, 0x4fb3c9]], [fan, [0xb04aa6, 0xd84a6a, 0xf29b4a]]];
+  // a sea fan: a lattice of branches on a gently curved sheet (alpha-tested)
+  const fan = (() => { const g = new T.PlaneGeometry(1.5, 1.2, 6, 1).translate(0, 0.6, 0); const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, 0.12 * Math.cos(p.getX(i) * 1.6)); g.computeVertexNormals(); return g; })();
+  // a sea anemone: a stubby column and a crown of tentacles (they sway)
+  const anemone = (() => {
+    const parts = [tint(new T.CylinderGeometry(0.2, 0.24, 0.3, 8, 1, true).translate(0, 0.15, 0), 0x8a5a7a)];
+    for (let k = 0; k < 20; k++) {
+      const a = k * 2.4, d = 0.05 + 0.14 * Math.sqrt((k % 10) / 10), lean = 0.3 + 0.9 * (d / 0.19);
+      const g = new T.ConeGeometry(0.032, 0.42, 4, 1).translate(0, 0.21, 0).rotateZ(-lean * 0.6).rotateY(-a).translate(Math.cos(a) * d, 0.3, Math.sin(a) * d);
+      const q = g.attributes.position, c = new Float32Array(q.count * 3);
+      for (let i = 0; i < q.count; i++) { const h = Math.min(1, Math.max(0, (q.getY(i) - 0.3) / 0.4)); c.set([0.7 + 0.3 * h, 0.7 + 0.3 * h, 0.7 + 0.3 * h], 3 * i); }
+      g.setAttribute("color", new T.BufferAttribute(c, 3));
+      parts.push(g);
+    }
+    return merge(parts);
+  })();
+  // a barrel sponge: a vase, open at the top
+  const sponge = (() => { const g = new T.LatheGeometry([[0.12, 0], [0.28, 0.15], [0.4, 0.5], [0.44, 0.85], [0.36, 0.9], [0.3, 0.55], [0.18, 0.2]].map(([a, b]) => new T.Vector2(a, b)), 16); const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const a = Math.atan2(p.getZ(i), p.getX(i)), k = 1 + 0.05 * Math.sin(a * 9 + p.getY(i) * 8); p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); } g.computeVertexNormals(); return g; })();
+  const kinds = [[branch, [0xff8a5c, 0xffb347, 0xe9657a, 0xf0e2a0, 0xd96b8f]], [brain, [0xd9b26a, 0xb7c46c, 0xc98f6a, 0x9fb7a3, 0xe0c08a]], [table, [0xb9a27a, 0x8fb39c, 0xc79e6e]], [tubes, [0xff7a3a, 0xa65ad6, 0xe8d35a, 0x4fb3c9]], [fan, [0xc04ab6, 0xe84a6a, 0xf29b4a, 0xe8d050]], [anemone, [0xff5fa8, 0x7affc0, 0xffa0f0, 0xb08aff]], [sponge, [0xd0742c, 0xa8553a, 0xc08a3a]]];
   // (the reef on the shelf shows from above the water; Atlantis's only from below)
   const placed = kinds.map(() => []), reef = kinds.map(() => []);
   const tryPlace = (x, z, kind, s, list = placed) => { const g = spot(x, z); if (g === null) return; list[kind].push([x, g, z, s, r() * 6.28]); };
-  const KIND_P = [0.32, 0.26, 0.12, 0.18, 0.12];
-  const pick = () => { let u = r(), k = 0; while (k < 4 && u > KIND_P[k]) u -= KIND_P[k++]; return k; };
+  const KIND_P = [0.26, 0.2, 0.1, 0.12, 0.13, 0.11, 0.08];
+  const pick = () => { let u = r(), k = 0; while (k < KIND_P.length - 1 && u > KIND_P[k]) u -= KIND_P[k++]; return k; };
   for (let i = 0; i < 6000; i++) {
     // around Atlantis and on the mount; densest on the ruins' tops and
     // ledges (old stone is where reefs grow), sparse on the open silt
-    const x = -280 + r() * 580, z = -640 + r() * 330;
+    const x = -230 + r() * 480, z = -480 + r() * 230;
     if (trenchSD(x, z) > 30) continue;
     const g = world.groundHeight(x, z), onRuin = g > world.floorAt(x, z) + 0.8;
     if (!onRuin && r() < 0.7) continue;
@@ -980,8 +1068,31 @@ function drawLife(root, both, world, updaters) {
     tryPlace(CRESCENT.x + Math.cos(a) * R, CRESCENT.z + Math.sin(a) * R, pick(), 0.7 + r() * 1.3, reef);
   }
   const c = new T.Color();
+  const brainMap = canvasTex(256, 256, (g, w, h) => {
+    // meandering grooves: the contour lines of a noise field
+    const img = g.createImageData(w, h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const v = noise2(x / 9, y / 9) * 3 + noise2(x / 23, y / 23) * 2, f = Math.abs((v % 1 + 1) % 1 - 0.5);
+      const c = 255 * (0.55 + 0.45 * smoothstep(0.08, 0.22, f)), i = (y * w + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = c; img.data[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+  });
+  const fanMap = canvasTex(256, 256, (g, w, h) => {
+    // a branching lattice from the foot up (white on clear)
+    g.clearRect(0, 0, w, h); g.strokeStyle = "#fff"; g.lineCap = "round";
+    const rr = seeded(77);
+    const grow = (x, y, a, len, wd, d) => { const x1 = x + Math.cos(a) * len, y1 = y - Math.sin(a) * len; g.lineWidth = wd; g.beginPath(); g.moveTo(x, y); g.lineTo(x1, y1); g.stroke(); if (d < 6) { grow(x1, y1, a + 0.35 + rr() * 0.2, len * 0.82, wd * 0.75, d + 1); grow(x1, y1, a - 0.35 - rr() * 0.2, len * 0.82, wd * 0.75, d + 1); } };
+    grow(w / 2, h, Math.PI / 2, 46, 7, 0);
+    g.lineWidth = 1.2; for (let i = 0; i < 260; i++) { const x = rr() * w, y = rr() * h * 0.9; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rr() - 0.5) * 16, y + (rr() - 0.5) * 16); g.stroke(); }
+  }, { repeat: false });
   kinds.forEach(([geo, palette], k) => {
-    const mat = std({ roughness: 0.75, side: k === 4 ? T.DoubleSide : T.FrontSide }, { caustics: true });
+    const mat = std({ roughness: 0.75, side: k === 4 ? T.DoubleSide : T.FrontSide, ...(k === 1 ? { map: brainMap } : {}), ...(k === 4 ? { map: fanMap, alphaTest: 0.4, transparent: false } : {}), ...(k === 5 ? { vertexColors: true, emissive: 0x220a18 } : {}) }, { caustics: true });
+    if (k === 4 || k === 5) patch(mat, "coral-sway" + k, {
+      uniforms: { uTime: time }, vHead: "uniform float uTime;",
+      vBegin: `{ float ph = instanceMatrix[3].x * 0.71 + instanceMatrix[3].z * 0.37, h = max(0.0, position.y - ${k === 5 ? "0.3" : "0.0"});
+        transformed.x += sin(uTime * ${k === 5 ? "1.7" : "0.9"} + ph + position.y * 3.0) * ${k === 5 ? "0.12" : "0.05"} * h; transformed.z += cos(uTime * 1.3 + ph * 1.7) * ${k === 5 ? "0.1" : "0.08"} * h; }`,
+    });
     for (const [group, list] of [[root, placed[k]], [both, reef[k]]]) {
       if (!list.length) continue;
       let n = 0;
@@ -990,24 +1101,11 @@ function drawLife(root, both, world, updaters) {
         M.compose(P.set(x, y - 0.05, z), Q, S.set(s, s * (0.8 + ((n * 0.31) % 0.5)), s)); im.setMatrixAt(i, M);
         im.setColorAt(i, c.set(palette[n % palette.length]).multiplyScalar(0.85 + ((n * 0.61) % 0.3)));
         n++;
-      }, { cell: 80 });
+      }, { cell: 100 });
     }
   });
 
-  // --- kelp forests (flexible: drawn, not solid) and sea grass in the lagoon
-  const kelpGeo = new T.PlaneGeometry(0.8, 1, 1, 12).translate(0, 0.5, 0);
-  { const p = kelpGeo.attributes.position, c = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) { const y = p.getY(i); c.set([0.32 + 0.2 * y, 0.38 + 0.12 * y, 0.12], 3 * i); p.setX(i, p.getX(i) * (0.6 + 0.6 * Math.sin(y * 3.1))); } kelpGeo.setAttribute("color", new T.BufferAttribute(c, 3)); }
-  const kelp = [];
-  const groves = [[150, -600, 24], [-60, -560, 20], [230, -380, 16], [-90, -390, 18], [60, -340, 14], [280, -560, 18]];
-  for (const [cx, cz, R] of groves) for (let i = 0; i < 70; i++) {
-    const a = r() * 6.28, d = Math.sqrt(r()) * R, x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d;
-    const g = spot(x, z);
-    if (g === null || g > world.floorAt(x, z) + 0.5 || world.solidAt(x, g + 3, z, 1.5)) continue;
-    const h = Math.min(-g - 4, 7 + r() * 9);
-    kelp.push([x, g, z, h, r() * 6.28]);
-  }
-  const kelpMat = sway(std({ vertexColors: true, roughness: 0.7, side: T.DoubleSide, transparent: false }, { caustics: true }), 0.08, 0.9);
-  instancedChunks(root, kelpGeo, kelpMat, kelp, (im, i, [x, y, z, h, a]) => { Q.setFromAxisAngle(Y, a); M.compose(P.set(x, y, z), Q, S.set(1, h, 1)); im.setMatrixAt(i, M); }, { cell: 80 });
+  // --- sea grass in the lagoon (kelp: atlantis.js)
   const grassGeo = merge([0, 1, 2].map((k) => new T.PlaneGeometry(0.12, 1, 1, 4).translate(0, 0.5, 0).rotateY((k * Math.PI) / 3)));
   { const p = grassGeo.attributes.position, c = grassGeo.attributes.color; for (let i = 0; i < p.count; i++) { const y = p.getY(i); c.setXYZ(i, 0.3 + 0.25 * y, 0.5 + 0.2 * y, 0.22); } }
   const grass = [];
@@ -1018,70 +1116,4 @@ function drawLife(root, both, world, updaters) {
   }
   const gm = sway(std({ vertexColors: true, roughness: 0.8, side: T.DoubleSide }, { caustics: true }), 0.15, 1.6);
   instancedChunks(both, grassGeo, gm, grass, (im, i, [x, y, z, s, a]) => { Q.setFromAxisAngle(Y, a); M.compose(P.set(x, y - 0.05, z), Q, S.set(s * 1.4, s, s * 1.4)); im.setMatrixAt(i, M); }, { cell: 120 });
-
-  // --- fish: schools circling the ruins, tails beating
-  const schools = [
-    { x: 60, y: -27, z: -470, R: 32, n: 70, v: 0.18, col: 0x9fc4d8, s: 0.45 },
-    { x: 150, y: -22, z: -530, R: 26, n: 55, v: -0.22, col: 0xf2d35a, s: 0.38 },
-    { x: 200, y: -30, z: -440, R: 22, n: 45, v: 0.25, col: 0x6fb2e8, s: 0.42 },
-    { x: -130, y: -18, z: -470, R: 30, n: 60, v: -0.15, col: 0xc9d6dc, s: 0.5 },
-    { x: 140, y: -8, z: -230, R: 18, n: 40, v: 0.3, col: 0xf0a060, s: 0.35 },
-  ];
-  const total = schools.reduce((a, s) => a + s.n, 0);
-  const fishMat = std({ vertexColors: true, roughness: 0.35, metalness: 0.35 }, { caustics: true });
-  fishMat.onBeforeCompile = (sh) => {
-    sh.uniforms.uTime = time;
-    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime;").replace("#include <begin_vertex>", "#include <begin_vertex>\n{ float k = clamp(-position.x * 1.6 + 0.2, 0.0, 1.2); transformed.z += sin(uTime * 11.0 + float(gl_InstanceID) * 1.7 - position.x * 5.0) * 0.12 * k; }");
-  };
-  fishMat.customProgramCacheKey = () => "fish";
-  const fish = new T.InstancedMesh(fishGeo(), fishMat, total);
-  fish.frustumCulled = false;
-  const offs = [], fc = new T.Color();
-  let i0 = 0;
-  for (const sc of schools) for (let k = 0; k < sc.n; k++, i0++) {
-    offs.push({ sc, a0: r() * 6.28, dr: (r() - 0.5) * 7, dy: (r() - 0.5) * 4, ph: r() * 6.28, s: sc.s * (0.8 + r() * 0.4) });
-    fish.setColorAt(i0, fc.set(sc.col).multiplyScalar(0.85 + r() * 0.3));
-  }
-  root.add(fish);
-  // two rays gliding over the temple, beating their wings
-  const rayGeo = (() => {
-    // top view, nose toward -z: head fins, wings swept back to points, the tail
-    const sh = new T.Shape();
-    sh.moveTo(-0.35, -1.2); sh.lineTo(-0.28, -0.95); sh.quadraticCurveTo(-1.2, -0.75, -2.3, 0.35); sh.quadraticCurveTo(-1.3, 0.2, -0.55, 0.75);
-    sh.lineTo(-0.12, 0.95); sh.lineTo(-0.04, 2.8); sh.lineTo(0.04, 2.8); sh.lineTo(0.12, 0.95);
-    sh.lineTo(0.55, 0.75); sh.quadraticCurveTo(1.3, 0.2, 2.3, 0.35); sh.quadraticCurveTo(1.2, -0.75, 0.28, -0.95); sh.lineTo(0.35, -1.2); sh.lineTo(0.15, -0.98); sh.lineTo(-0.15, -0.98); sh.closePath();
-    const g = new T.ShapeGeometry(sh, 10).rotateX(Math.PI / 2);
-    const p = g.attributes.position, c = new Float32Array(p.count * 3);
-    for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); p.setY(i, 0.22 * Math.max(0, 1 - (x * x) / 0.8 - (z * z) / 1.5)); c.set([0.17, 0.2, 0.25], 3 * i); }
-    g.setAttribute("color", new T.BufferAttribute(c, 3));
-    g.computeVertexNormals();
-    return g;
-  })();
-  const rayMat = std({ vertexColors: true, roughness: 0.6, side: T.DoubleSide }, { caustics: true });
-  rayMat.onBeforeCompile = (sh) => { sh.uniforms.uTime = time; sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime;").replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed.y += sin(uTime * 1.6 + float(gl_InstanceID) * 2.0 - abs(position.x) * 0.6) * 0.45 * pow(abs(position.x) / 2.0, 1.5);"); };
-  rayMat.customProgramCacheKey = () => "manta";
-  const mantas = new T.InstancedMesh(rayGeo, rayMat, 2);
-  mantas.frustumCulled = false;
-  root.add(mantas);
-  const F = new T.Vector3();
-  updaters.push((dt, t, camera) => {
-    // only when someone could see them (near Atlantis or under water)
-    if (camera && camera.position.y > 40 && Math.hypot(camera.position.x - 60, camera.position.z + 470) > 600) return;
-    offs.forEach((o, i) => {
-      const sc = o.sc, a = o.a0 + t * sc.v + Math.sin(t * 0.3 + o.ph) * 0.05;
-      const R = sc.R + o.dr + Math.sin(t * 0.5 + o.ph) * 1.2;
-      const x = sc.x + Math.cos(a) * R, z = sc.z + Math.sin(a) * R, y = sc.y + o.dy + Math.sin(t * 0.7 + o.ph) * 0.8;
-      // heading along the circle (+x of the fish), banked a little
-      F.set(-Math.sin(a) * Math.sign(sc.v), 0, Math.cos(a) * Math.sign(sc.v));
-      Q.setFromAxisAngle(Y, Math.atan2(-F.z, F.x));
-      M.compose(P.set(x, y, z), Q, S.set(o.s, o.s, o.s)); fish.setMatrixAt(i, M);
-    });
-    fish.instanceMatrix.needsUpdate = true;
-    for (let k = 0; k < 2; k++) {
-      const a = t * 0.08 * (k ? -1 : 1) + k * 3, R = 26 + k * 12, x = TEMPLE.x + 10 + Math.cos(a) * R, z = TEMPLE.z + Math.sin(a) * R * 0.7;
-      Q.setFromAxisAngle(Y, Math.atan2(-Math.cos(a) * (k ? -1 : 1) * 0.7, -Math.sin(a) * (k ? -1 : 1)) + Math.PI / 2);
-      M.compose(P.set(x, -14 - k * 4 + Math.sin(t * 0.4 + k) * 1.5, z), Q, S.set(1.6, 1.6, 1.6)); mantas.setMatrixAt(k, M);
-    }
-    mantas.instanceMatrix.needsUpdate = true;
-  });
 }

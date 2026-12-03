@@ -450,7 +450,12 @@ export function buildWorld(course, { map = null, corridor = course.corridor ?? (
       if (sea?.rock && sea.rock.solidAt(x, y, z, pad)) return true;
       for (const b of near_(x, z)) {
         if (b.shape === "pyramid") { if (y < solidTop(b, x, z) + pad) return true; continue; }
-        const [lx, lz] = b.rot ? boxLocal(b, x, z) : [x - b.x, z - b.z];
+        // (boxLocal's rotation, inline: no array per solid per call; the chase
+        // camera's spring arm asks this hundreds of times a frame, and among
+        // the drowned city's ruins that was ~330 KB of garbage a frame)
+        const dx = x - b.x, dz = z - b.z;
+        let lx = dx, lz = dz;
+        if (b.rot) { const c = Math.cos(b.rot), s = Math.sin(b.rot); lx = dx * c - dz * s; lz = dx * s + dz * c; }
         if (Math.abs(lx) <= b.w / 2 + pad && Math.abs(lz) <= b.d / 2 + pad && y < b.h + pad && y > (b.y0 ?? base) - pad) return true;
       }
       return false;
@@ -459,8 +464,17 @@ export function buildWorld(course, { map = null, corridor = course.corridor ?? (
     // Push the drone out of building walls and below the ceiling.
     // Returns true if a wall was touched this step. The world is shared
     // by every drone, so each drone counts its own bumps (DroneSim).
-    collide(prev, flight) {
+    // info (optional): filled with what was touched: info.what, the
+    // solid's kind ("building" without one) or "rock" (a cave's rock), and
+    // info.vertical, true when only a floor or a ceiling stopped the drone
+    // (no wall): the water level tells a knock from resting on rock.
+    collide(prev, flight, info = null) {
       let hit = false;
+      const touched = (what, vertical) => {
+        if (!info) return;
+        if (!vertical && info.vertical !== false) { info.what = what; info.vertical = false; }   // a wall outranks a floor or a ceiling
+        else if (!info.what) { info.what = what; info.vertical = vertical; }
+      };
       const p = flight.pos;
       for (const b of near_(p.x, p.z)) {
         let inside, top = b.h;
@@ -482,6 +496,7 @@ export function buildWorld(course, { map = null, corridor = course.corridor ?? (
           p.y = b.y0 - DRONE_HALF_HEIGHT;
           if (flight.vel.y > 0) flight.vel.y = 0;
           hit = true;
+          touched(b.kind ?? "building", true);
           continue;
         }
         // a raised solid: clear underneath it (the drone is about 0.3 m tall)
@@ -490,6 +505,7 @@ export function buildWorld(course, { map = null, corridor = course.corridor ?? (
           p.x = prev.x; p.z = prev.z;
           flight.vel.x = 0; flight.vel.z = 0;
           hit = true;
+          touched(b.kind ?? "building", false);
         }
       }
       // rock (caves): the drone's box (radius sideways, its 0.3 m height)
@@ -499,9 +515,9 @@ export function buildWorld(course, { map = null, corridor = course.corridor ?? (
         const R = sea.rock, r = DRONE_RADIUS;
         const touches = (x, y, z) => R.boxHits(x - r, x + r, y + 0.05, y + DRONE_HALF_HEIGHT, z - r, z + r);
         if (touches(p.x, p.y, p.z)) {
-          if (!touches(prev.x, p.y, prev.z)) { p.x = prev.x; p.z = prev.z; flight.vel.x = 0; flight.vel.z = 0; }
-          else if (!touches(p.x, prev.y, p.z)) { p.y = prev.y; flight.vel.y = 0; }
-          else { p.x = prev.x; p.y = prev.y; p.z = prev.z; flight.vel.x = 0; flight.vel.y = 0; flight.vel.z = 0; }
+          if (!touches(prev.x, p.y, prev.z)) { p.x = prev.x; p.z = prev.z; flight.vel.x = 0; flight.vel.z = 0; touched("rock", false); }
+          else if (!touches(p.x, prev.y, p.z)) { p.y = prev.y; flight.vel.y = 0; touched("rock", true); }
+          else { p.x = prev.x; p.y = prev.y; p.z = prev.z; flight.vel.x = 0; flight.vel.y = 0; flight.vel.z = 0; touched("rock", false); }
           hit = true;
         }
       }

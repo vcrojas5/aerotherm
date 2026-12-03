@@ -699,10 +699,10 @@ function cloudTex(THREE, seed = 5) {
   });
 }
 
-function decorate({ THREE, root, world, map, rand, night, updaters, quality }) {
+function decorate({ THREE, root, world, map, rand, night, updaters, quality, renderer }) {
   const low = quality === "low";
   THREE_MESH = THREE.Mesh;
-  const ctx = { THREE, root, world, map, rand, night, updaters, low, wind: makeWind(windSpec(null, map), world) };
+  const ctx = { THREE, root, world, map, rand, night, updaters, low, renderer, wind: makeWind(windSpec(null, map), world) };
   drawWater(ctx);
   drawBridge(ctx);
   drawFog(ctx);
@@ -850,11 +850,31 @@ function drawBridge({ THREE, root, updaters, night, rand }) {
   add(root, merge(THREE, arches), orange);
   // the Presidio bluff the deck runs onto (a wooded cliff)
   const P = PRESIDIO_BLUFF;
-  const rock = canvasTex(THREE, 128, 128, (g, w, h) => {
-    g.fillStyle = "#7d7458"; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 400; i++) { const k = Math.random(); g.fillStyle = `rgba(${k < 0.5 ? "60,70,40" : "150,140,110"},0.35)`; g.fillRect(Math.random() * w, Math.random() * h, 3 + Math.random() * 8, 2 + Math.random() * 5); }
+  // its faces: one texture the cliff's full height (64 m of it a tile):
+  // scrub and cypress hanging over the rim, layered serpentine and
+  // sandstone, cracks with ivy down them, scrub along the foot (it was a
+  // uniform speckle on a sheer box, which read as a giant crate)
+  const rock = canvasTex(THREE, 512, 256, (g, w, h) => {
+    let sd = 52; const rn = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+    const grd = g.createLinearGradient(0, 0, 0, h); grd.addColorStop(0, "#77705a"); grd.addColorStop(0.55, "#6d6a58"); grd.addColorStop(1, "#5a5546"); g.fillStyle = grd; g.fillRect(0, 0, w, h);
+    for (let y = 30; y < h - 16;) {                                        // strata
+      const t = 5 + rn() * 14, c = rn() < 0.5 ? `rgba(150,138,104,${0.25 + rn() * 0.25})` : `rgba(78,92,80,${0.2 + rn() * 0.25})`, a = rn() * 6, f = 0.01 + rn() * 0.02;
+      g.fillStyle = c; g.beginPath(); g.moveTo(0, y + Math.sin(a) * 3);
+      for (let x = 0; x <= w; x += 16) g.lineTo(x, y + Math.sin(a + x * f) * 3);
+      for (let x = w; x >= 0; x -= 16) g.lineTo(x, y + t + Math.sin(a + 1 + x * f) * 3);
+      g.fill(); g.fillStyle = "rgba(40,36,28,0.35)"; g.fillRect(0, y + t - 1, w, 1.5); y += t + 2 + rn() * 6;
+    }
+    for (let i = 0; i < 16; i++) {                                         // cracks, some with ivy
+      let x = rn() * w, y = 20 + rn() * 60; const len = 40 + rn() * 120, ivy = rn() < 0.45;
+      g.strokeStyle = "rgba(34,30,24,0.38)"; g.lineWidth = 0.8 + rn(); g.beginPath(); g.moveTo(x, y);
+      for (let k = 0; k < len; k += 8) { x += (rn() - 0.5) * 6; y += 8; g.lineTo(x, y); if (ivy && rn() < 0.6) { g.fillStyle = rn() < 0.5 ? "#4b6a37" : "#3c5a2e"; g.fillRect(x - 3 - rn() * 3, y - 4, 4 + rn() * 6, 5 + rn() * 4); } }
+      g.stroke();
+    }
+    const blob = (y0, y1, n) => { for (let i = 0; i < n; i++) { const x = rn() * w, y = y0 + rn() * (y1 - y0), r = 4 + rn() * 9; g.fillStyle = ["#4f6b3a", "#3e5a2f", "#5d7a42", "#46623a"][Math.floor(rn() * 4)]; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); } };
+    blob(0, 14, 160); blob(10, 34, 70);                                    // the rim's scrub
+    blob(h - 18, h, 120);                                                  // scrub at the foot
   }, true);
-  add(root, tiledBox(THREE, (P.x0 + P.x1) / 2, 0, (P.z0 + P.z1) / 2, P.x1 - P.x0, P.h - 0.6, P.z1 - P.z0, 24, 24), mat(THREE, { map: rock, roughness: 1 }));
+  add(root, tiledBox(THREE, (P.x0 + P.x1) / 2, 0, (P.z0 + P.z1) / 2, P.x1 - P.x0, P.h - 0.6, P.z1 - P.z0, 64, P.h - 0.6), mat(THREE, { map: rock, roughness: 1 }));
   add(root, new THREE.PlaneGeometry(P.x1 - P.x0, P.z1 - P.z0).rotateX(-Math.PI / 2).translate((P.x0 + P.x1) / 2, P.h - 0.55, (P.z0 + P.z1) / 2), mat(THREE, { color: 0x4f6b3a, roughness: 1 }), { cast: false });
   // traffic on the deck
   const n = 14;
@@ -1611,11 +1631,67 @@ function drawDowntown({ THREE, root, updaters, night }) {
   for (const [rx, rz, ry] of [[0, 1, 0], [0, -1, Math.PI], [1, 0, Math.PI / 2], [-1, 0, -Math.PI / 2]]) add(root, new THREE.PlaneGeometry(9, 9).rotateY(ry).translate(F.x + rx * (tw2 / 2 - 0.9), F.tower.h - 21, fz + rz * (tw2 / 2 - 0.9)), mat(THREE, { map: clock }), { cast: false });
   add(root, new THREE.ConeGeometry((tw2 - 4) * 0.72, 8, 4).rotateY(Math.PI / 4).translate(F.x, F.tower.h - 4, fz), mat(THREE, { color: 0x8a9a96 }));
 
-  // Saints Peter and Paul, white, two spires, facing Washington Square
-  const C = CHURCH, white = mat(THREE, { color: 0xf1ede2 });
-  add(root, merge(THREE, [boxG(THREE, C.x, 0, C.z, C.w, C.h, C.d)].concat(C.spires.flatMap(([x, z]) => [boxG(THREE, x, 0, z, C.spireW, C.spireH - 8, C.spireW), new THREE.ConeGeometry(C.spireW * 0.62, 8, 4).rotateY(Math.PI / 4).translate(x, C.spireH - 4, z).toNonIndexed()]))), white);
-  const rose = canvasTex(THREE, 128, 128, (g) => { g.fillStyle = "#f1ede2"; g.fillRect(0, 0, 128, 128); g.fillStyle = "#4a6a9a"; g.beginPath(); g.arc(64, 40, 24, 0, 7); g.fill(); g.fillStyle = "#3a3330"; g.fillRect(48, 82, 32, 46); g.beginPath(); g.arc(64, 82, 16, Math.PI, 0); g.fill(); });
-  add(root, new THREE.PlaneGeometry(C.w - 2 * C.spireW, C.h).translate(C.x, C.h / 2, C.z + C.d / 2 + 0.05), mat(THREE, { map: rose }), { cast: false });
+  // Saints Peter and Paul: a white Romanesque church facing Washington
+  // Square (south, +z), two tiered bell towers at its front corners. All of
+  // it inside its solids: the nave's box (C.w x C.d, C.h tall) and each
+  // tower's (spireW square, spireH tall). The nave is drawn 0.3 m inside
+  // its box so its walls never share a plane with the towers'.
+  const C = CHURCH, front = C.z + C.d / 2;
+  const joints = (g, w, h, row = 16) => {
+    g.fillStyle = "#f1ede2"; g.fillRect(0, 0, w, h);
+    g.strokeStyle = "rgba(120,108,88,0.16)"; g.lineWidth = 1;
+    for (let y = 0; y < h; y += row) { g.beginPath(); g.moveTo(0, y + 0.5); g.lineTo(w, y + 0.5); g.stroke(); for (let x = (y / row) % 2 ? 0 : row * 2; x < w; x += row * 4) { g.beginPath(); g.moveTo(x + 0.5, y); g.lineTo(x + 0.5, y + row); g.stroke(); } }
+  };
+  const arch = (g, x, y, w, h, fill) => { g.fillStyle = fill; g.beginPath(); g.moveTo(x, y + h); g.lineTo(x, y + w / 2); g.arc(x + w / 2, y + w / 2, w / 2, Math.PI, 0); g.lineTo(x + w, y + h); g.closePath(); g.fill(); };
+  const stoneTex = canvasTex(THREE, 128, 128, (g, w, h) => joints(g, w, h), true);
+  // nave walls: one tall arched window a 6 m bay, a plinth
+  const naveTex = canvasTex(THREE, 64, 160, (g, w, h) => { joints(g, w, h); arch(g, 22, 34, 20, 92, "#c9c1ae"); arch(g, 24, 37, 16, 86, "#3d4a5e"); g.fillStyle = "#d9d2c1"; g.fillRect(0, h - 10, w, 10); }, true);
+  // tower shaft: a narrow lancet a 10 m storey; belfry: two arched openings a side
+  const shaftTex = canvasTex(THREE, 64, 128, (g, w, h) => { joints(g, w, h); arch(g, 26, 30, 12, 56, "#3d4a5e"); g.fillStyle = "#e3ddcf"; g.fillRect(0, h - 6, w, 6); }, true);
+  const belfryTex = canvasTex(THREE, 128, 128, (g, w, h) => { joints(g, w, h); for (const x of [22, 70]) { arch(g, x - 3, 18, 42, 94, "#d6cfbd"); arch(g, x, 22, 36, 90, "#22262d"); } g.fillStyle = "#e3ddcf"; g.fillRect(0, h - 8, w, 8); }, true);
+  // the facade between the towers: rose window, a row of arcading, three portals
+  const facadeTex = canvasTex(THREE, 256, 218, (g, w, h) => {
+    joints(g, w, h, 13);
+    g.fillStyle = "#e6dfcf"; g.fillRect(0, 128, w, 6);
+    for (let k = 0; k < 9; k++) arch(g, 26 + k * 23, 136, 12, 26, "#3d4a5e");
+    for (const [x, pw, ph] of [[w / 2, 46, 52], [44, 28, 38], [w - 44, 28, 38]]) { arch(g, x - pw / 2 - 5, h - ph - 5, pw + 10, ph + 5, "#d1c9b6"); arch(g, x - pw / 2, h - ph, pw, ph, "#4a3426"); g.fillStyle = "#2c1f17"; g.fillRect(x - 0.5, h - ph + pw / 2, 1.5, ph - pw / 2); }
+    const cx = w / 2, cy = 66;
+    g.fillStyle = "#d1c9b6"; g.beginPath(); g.arc(cx, cy, 40, 0, 7); g.fill();
+    g.fillStyle = "#3b5a8c"; g.beginPath(); g.arc(cx, cy, 34, 0, 7); g.fill();
+    g.strokeStyle = "#e6dfcf"; g.lineWidth = 3;
+    for (let k = 0; k < 12; k++) { const a = (k / 12) * Math.PI * 2; g.beginPath(); g.moveTo(cx + Math.cos(a) * 9, cy + Math.sin(a) * 9); g.lineTo(cx + Math.cos(a) * 34, cy + Math.sin(a) * 34); g.stroke(); }
+    g.beginPath(); g.arc(cx, cy, 9, 0, 7); g.stroke(); g.beginPath(); g.arc(cx, cy, 22, 0, 7); g.stroke();
+    g.fillStyle = "#a8423a"; g.beginPath(); g.arc(cx, cy, 6, 0, 7); g.fill();
+  });
+  const stone = mat(THREE, { map: stoneTex, roughness: 0.8 }), gold = mat(THREE, { color: 0xd8b24a, metalness: 0.7, roughness: 0.35 });
+  const nw = C.w - 0.6, nd = C.d - 0.6, eave = 16;
+  add(root, tiledBox(THREE, C.x, 0, C.z, nw, eave, nd, 6, 16), mat(THREE, { map: naveTex, roughness: 0.8 }));
+  // the roof: a gable running back from the facade, grey slate
+  const gableShape = (half, y0, top) => { const sh = new THREE.Shape(); sh.moveTo(-half, y0); sh.lineTo(half, y0); sh.lineTo(0, top); sh.closePath(); return sh; };
+  const roof = new THREE.ExtrudeGeometry(gableShape(nw / 2, eave, C.h - 0.4), { depth: nd - 0.4, bevelEnabled: false }).translate(C.x, 0, C.z - nd / 2);
+  add(root, roof, mat(THREE, { color: 0x7d8a8f, roughness: 0.7 }));
+  // the facade wall rises into a stepped gable in front of the roof
+  const fw = C.w - 2 * C.spireW, fy = 17;
+  const fac = new THREE.Shape(); fac.moveTo(-fw / 2, 0); fac.lineTo(fw / 2, 0); fac.lineTo(fw / 2, fy); fac.lineTo(0, C.h - 0.1); fac.lineTo(-fw / 2, fy); fac.closePath();
+  add(root, new THREE.ExtrudeGeometry(fac, { depth: 0.6, bevelEnabled: false }).translate(C.x, 0, front - 0.85), stone);
+  add(root, new THREE.PlaneGeometry(fw, fy).translate(C.x, fy / 2, front - 0.2), mat(THREE, { map: facadeTex, roughness: 0.8 }), { cast: false });
+  // the towers: shaft with lancets, cornice, belfry, cornice, an octagonal
+  // drum and a spire with a gilt cross, the cross's top just under spireH
+  const shafts = [], belfries = [], trims = [], cross = [];
+  for (const [x, z] of C.spires) {
+    const W = C.spireW;
+    shafts.push(tiledBox(THREE, x, 0, z, W - 0.4, 30, W - 0.4, W - 0.4, 10));
+    belfries.push(tiledBox(THREE, x, 30.6, z, W - 0.6, 9, W - 0.6, W - 0.6, 9));
+    trims.push(boxG(THREE, x, 29.8, z, W, 0.8, W), boxG(THREE, x, 39.4, z, W - 0.2, 0.7, W - 0.2), boxG(THREE, x, 0, z, W, 1.2, W));
+    trims.push(new THREE.CylinderGeometry(1.75, 1.95, 3.6, 8).translate(x, 41.9, z), new THREE.CylinderGeometry(2.05, 2.05, 0.4, 8).translate(x, 43.9, z));
+    trims.push(new THREE.ConeGeometry(1.85, 7.2, 8).translate(x, 44.1 + 3.6, z));
+    cross.push(boxG(THREE, x, 51.0, z, 0.16, 0.95, 0.16), boxG(THREE, x, 51.5, z, 0.6, 0.14, 0.14));
+  }
+  add(root, merge(THREE, shafts), mat(THREE, { map: shaftTex, roughness: 0.8 }));
+  add(root, merge(THREE, belfries), mat(THREE, { map: belfryTex, roughness: 0.8 }));
+  add(root, merge(THREE, trims), stone);
+  add(root, merge(THREE, cross), gold, { cast: false });
+  const white = mat(THREE, { color: 0xf1ede2 });
 
   // Alcatraz: the rock, the cellhouse, the lighthouse and the water tower
   const A = ALCATRAZ;
@@ -1854,7 +1930,7 @@ function palaceTex(THREE) {
   });
   return { coffer, attic, frieze, dentil, course, floor };
 }
-function drawPalace({ THREE, root, updaters, world, low }) {
+function drawPalace({ THREE, root, updaters, world, low, renderer }) {
   const R = PALACE.rot, A = PALACE.arc;
   const meshes = [];
   const put = (geo, material, opts) => { const m = add(root, geo, material, opts); if (m) meshes.push(m); return m; };
@@ -2014,7 +2090,9 @@ function drawPalace({ THREE, root, updaters, world, low }) {
     const sh = new THREE.Shape();
     sh.absarc(0, 0, r1, -a0 * DEG, -a1 * DEG, true);
     sh.absarc(0, 0, r0, -a1 * DEG, -a0 * DEG, false);
-    return new THREE.ExtrudeGeometry(sh, { depth: h, bevelEnabled: false, curveSegments: 40 }).rotateX(-Math.PI / 2).translate(A.x, y0, A.z).toNonIndexed();
+    // (an ExtrudeGeometry is already non-indexed: toNonIndexed() would only warn)
+    const g = new THREE.ExtrudeGeometry(sh, { depth: h, bevelEnabled: false, curveSegments: 40 }).rotateX(-Math.PI / 2).translate(A.x, y0, A.z);
+    return g.index ? g.toNonIndexed() : g;
   };
   const spans = PERISTYLE.wings.map((s) => [Math.min(...s) - 1.6, Math.max(...s) + 1.6]);
   const bandsOf = (list) => merge(THREE, spans.flatMap(([a0, a1]) => list.map(([r0, r1, y0, h, e = 0]) => band(r0, r1, y0, h, a0 - e, a1 + e))));
@@ -2128,5 +2206,16 @@ function drawPalace({ THREE, root, updaters, world, low }) {
   meshes.push(...trees);
 
   for (const m2 of meshes) m2.layers.enable(PALACE_LAYER);
+  // The lagoon's reflection draws these into its own render target, where
+  // three.js needs other shader variants (no tone mapping, linear output).
+  // Compile them now, while the level loads (render/scene.js then waits for
+  // every program), not when the camera first comes within 650 m: that
+  // compiled nine shaders in one frame, a 0.1 s freeze in the intro.
+  if (renderer && root.parent?.isScene) {
+    const cam = new THREE.PerspectiveCamera(), prev = renderer.getRenderTarget();
+    renderer.setRenderTarget(water.getRenderTarget());
+    for (const m2 of meshes) renderer.compile(m2, cam, root.parent);
+    renderer.setRenderTarget(prev);
+  }
   void world;
 }

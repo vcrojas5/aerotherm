@@ -78,7 +78,9 @@ game/test/make_aquatic_reference.py   writes aquatic_reference.json from aquatic
 game/test/aquatic.test.js             JS vs Python parity, like flightTest.test.js
 ```
 
-The underwater point-mass dynamics (W9–W12) are `game/src/physics/swim.js`; `aquatic.js` provides their inputs (net buoyancy, drag, added mass, terminal speed, the current-limited thrust), and `game/src/sim/hybridDrone.js` switches the drone between `flight.js` in the air and `swim.js` under water and steps `stepHybrid` in the medium the drone is in (every 0.1 s, the step the port is validated at, with the inputs in between averaged). Four game assumptions are added there, not in the thermal model: **SW1** the sticks command a velocity through the same first-order autopilot as F6 (τ = 0.6 s); **SW2** under water the attitude is free (the drone is near neutral, so it can point the whole thrust vector where it needs it, reversing the props with the 3D-mode ESCs W7 already assumes), only the thrust magnitude is limited (4 × 41.5 N, the 30 A rating), which caps the swim at the §5.4 2.5 m/s; **SW3** geometry from the gear bottom: buoyancy, added mass and water drag grow linearly over the 0.24 m wetted span and the props sit 0.31 m up (top-mounted), so the motors are cut 0.05 m above the water on a descent and restart once the props are R = 0.19 m deep (W8); **SW4** the piston-tank pump moves 20 ml/s (estimate) and only with its inlet wet. Tests: `game/test/swim.test.js` (terminal speed, neutral hold, current limit, energy, entry, breach, mass) and `game/test/dive.test.js` (the level).
+The underwater point-mass dynamics (W9–W12) are `game/src/physics/swim.js`; `aquatic.js` provides their inputs (net buoyancy, drag, added mass, terminal speed, the current-limited thrust), and `game/src/sim/hybridDrone.js` switches the drone between `flight.js` in the air and `swim.js` under water and steps `stepHybrid` in the medium the drone is in (every 0.1 s, the step the port is validated at, with the inputs in between averaged). Seven game assumptions are added there, not in the thermal model (§5.7 gives the research and numbers behind SW2 and SW5–SW7): **SW1** the sticks command a velocity through the same first-order autopilot as F6 (τ = 0.6 s); **SW2** thrust acts only along the body's rotor axis, either way (fixed-pitch props, reversible with the 3D-mode ESCs W7 already assumes), so to swim the drone pitches its rotor axis over toward horizontal, as the Loon Copter swims [A1]; drag is quadratic in body axes (W10: C_dA,v = 0.10 m² along the rotor axis, 0.05 m² across it), so flat out, with the props and arms flat on to the flow, it swims at 1.8 m/s, not the 2.5 m/s of §5.4's level body; the thrust is limited by the 30 A rating (4 × 41.5 N, less the SW7 trim); **SW3** geometry from the gear bottom: buoyancy, added mass and water drag grow linearly over the 0.24 m wetted span and the props sit 0.31 m up (top-mounted), so the motors are cut 0.05 m above the water on a descent and restart once the props are R = 0.19 m deep (W8); **SW4** the piston-tank pump moves 20 ml/s (estimate) and only with its inlet wet; **SW5** the attitude follows the force the autopilot asks for at most 45 °/s, the props reversing to brake and to sink but not to swim, and eases to level under about 1 N of demand; **SW6** next to the surface it stays level and dives before it pitches over, so no prop is tilted into the ventilation zone; **SW7** the hydrostatic moment from the parts' centres of mass and buoyancy (the drone is top-heavy by about 2 cm), held by a differential thrust that is taken off the 30 A limit. Tests: `game/test/swim.test.js` (terminal speed, neutral hold, current limit, energy, entry, breach, mass, and the attitude: thrust along the axis, level holding depth, tan(pitch) = horizontal/vertical force, the rate limit, the centres and trim, the surface), `game/test/dive.test.js` (the level) and `game/test-browser/swimtilt.test.js` (the drawn attitude in Chrome).
+
+The level's fast-forward (`game/src/sim/warp.js`) changes only the playback: after the last quiz gate the long swims are shown 4× faster, but every step is still the fixed 1/60 s of sim time, the clock, stars and par count sim time, and the same inputs give bit-identical states at 1× and 4× (`game/test/dive.test.js`). It drops back to real time for the hand-over, the breach, the landing, and whenever a motor is within 4 °C of its limit.
 
 The state vector keeps y[0..7] exactly as in `model.simulate`, with y[8] = film mass on one motor [kg] and y[9] = film mass on one sink [kg] appended. **Regression requirement:** `rates_hybrid(y, "air", throttle, control, refit=NONE)` must equal `model.rates(...)` to 1e-12 for every key (the implementation returns them bit for bit).
 
@@ -368,7 +370,8 @@ The 2.0 kg payload must therefore be a **sealed 2.37 L "rescue pod"** (density 8
 
 - Re on the 0.65 m frame is 4×10⁵ at 0.5 m/s in water and 4.2×10⁵ at 10 m/s in air (computed). That is the same regime, so keeping C_dA = 0.05 m² for forward motion is defensible (W10). For vertical motion the props and arms present more area: C_dA,v = 0.10 m² (estimate).
 - Terminal vertical speed v = √(2ΔF/(ρ C_dA)): with the tank fully blown or full (±2.0 N for the ±200 ml trim of §5.2), **0.20 m/s** at C_dA,v = 0.10 m² (0.28 m/s at 0.05 m²). Ballast alone moves the drone slowly. A breach needs thrust.
-- Maximum swim speed with all 4 × 41.5 N horizontal: **2.5 m/s** (computed). Published HAUV values are 0.5 m/s for Loon and 0.3–1 m/s for Naviator [A1, A2].
+- Maximum swim speed with all 4 × 41.5 N horizontal: **2.5 m/s** (computed) for a body that stays level. Published HAUV values are 0.5 m/s for Loon and 0.3–1 m/s for Naviator [A1, A2].
+- A quadrotor cannot point its thrust while staying level: its thrust is along the rotor axis, so to swim it pitches that axis horizontal (§5.7), and the flow then meets the props and arms flat on, C_dA,v = 0.10 m². With all four motors at the 30 A limit that is **1.80 m/s**, and **1.77 m/s** with the SW7 moment trim taken off the thrust (computed); this is the game's top swim speed.
 - **Added mass** (W11): m_a = C_a ρ V with C_a = 0.5 (sphere value, estimate), about 3.5 kg. Berkeley attributed their underwater tracking error to under-estimated drag and to the added mass they had neglected [A3].
 
 ### 5.5 Water exit (breach)
@@ -388,6 +391,41 @@ Gannets enter at up to **24 m/s** with a streamlined body [A26]. AquaMAV entered
 | 0.20 m (frame flat) | 0.8 g | 3.1 g | 19.7 g |
 
 **Rule for the game:** enter at no more than 2 m/s with the motors stopped (§4.4). Loon's controlled entry took about 25 s and its exit about 13 s [A1]. Folding the arms (R7) reduces the effective area, as the morphing-wing divers do [A4, A5].
+
+### 5.7 Swimming attitude (game assumptions SW2, SW5–SW7, `game/src/physics/swim.js`)
+
+**What the multirotor HAUVs do.** The Loon Copter swims with its **rotors perpendicular to the water surface** (rotor axis horizontal, [A1] §5.2.4, Fig. 12): rotors give roll, pitch, yaw, surge and sway, and heave comes from the ballast (§5.2.4; "Heave can be achieved using the ballast system while the rotors are stationary, or it can be coupled with pitch", §5.2). It gets to that attitude with the ballast, which moves its centre of gravity: the cylinder fills, the vehicle tilts about 90° and submerges (§3.1–3.2); measured, the air–water transition tilts from −13° at 15.9 s to −106° at 26.5 s (about 9 °/s, ballast alone; Fig. 17 left), and the water–air recovery, with the rotors pulsed, from −83° at 12.0 s to near level about 1.5 s later (about 50 °/s; Fig. 17 right). It "tilts quickly" only once fully submerged (§5.2.3). Underwater it holds its commanded angles within ±3° (Fig. 18), with an overdamped yaw step (8°, rise time about 2 s, Fig. 20) "due to water resistance"; its average underwater speed is 0.5 m/s (§2). Wang and Shang [A34] model a multirotor HAUV with the thrust along body z, keep it near vertical through the transition (attitude within ±5°) and use buoyancy plus cascade PID underwater; they give no attitude-rate limit. No source we read gives a rate limit for a quadrotor pitching under water.
+
+**The model.** The velocity autopilot (SW1) asks for a force **F** = (m + m_a)·a_cmd − **D** − (B − W) ŷ, as before. The thrust is **T** = T_b **b** along the rotor axis **b** only (SW2), T_b of either sign (W7), |T_b| ≤ 4 (T_max − ΔT_trim). In open water T_b = **F**·**b**, the projection used by Mellinger and Kumar's quadrotor controller [A32]; next to the surface a vertical error weighs up to 10× a horizontal one (weighted least squares, as in ROV thrust allocation [A33]; SW6). The axis turns toward ±**F̂** at most **45 °/s** (first order, 0.15 s, inside that limit): about midway between Loon's ballast-only 9 °/s and its rotor-pulsed 50 °/s, and under what the rotors could do (the prop discs' damping broadside allows 1.8–5 rad/s for a 9 N·m control moment, estimate), so it is a controller limit. Its sign: the least turn, plus 5× any part of the force that a 135° tilt cap leaves undelivered, plus up to 240° of turn for reversed thrust that pushes along the motion: the props reverse to brake and to sink, not to swim, so the drone swims nose first. Under about 1 N of demand (0.25 N a motor, ~23 rpm, under W7's ~50 rpm floor) it eases to level. Drag is quadratic in body axes (W10 as Fossen's diagonal damping [A33]): **D** = −½ρ|v|[C_dA **v** + (C_dA,v − C_dA)(**v**·**b**)**b**].
+
+Consequences (computed by the model, `game/test/swim.test.js`): holding depth, neutral or not, it sits level (tilt < 0.5°); at a steady swim the tilt is exactly atan(F_h/F_v) of the thrust it needs (light, neutral or heavy; 0.3–1.0 stick); neutral, any steady swim has the rotor axis horizontal (90°), because across the axis nothing balances drag's lift; from rest, full stick pitches it 45° in the first second and about 80° in two (then the first-order tail), and the thrust along the half-turned axis lifts it 1.2–1.4 m on the way (the honest cost of the rate limit; deep water, where the projection is unweighted). Let go at 1.8 m/s, it brakes on drag and reversed props and is level again within 8 s.
+
+**SW6 next to the surface.** Tilting lifts the highest prop: about the centre of mass, a prop c = 0.14 m up the axis and e = 0.23 m (fore-aft lean) to 0.325 m (diagonal) along it ends c cos θ + e sin θ up, at most 0.22–0.24 m more than level. So while the props (level) are less than 0.39 m under the W8 zone (that rise plus a 0.15 m margin; it leaves 0.3 m deeper) the controller keeps the drone level and turns a horizontal demand into a dive of up to 20 N, as Loon submerged before it tilted; asked to climb there, it only climbs (the breach). If a tilted prop reaches the zone anyway, the motors stop (W8 applied to the highest prop).
+
+**SW7 hydrostatic moment.** Every mass and every displaced litre of §5.1–5.2 placed at its part's height in the drawn drone (`render/droneParts.js`, `refitParts.js`; the frame centre 0.26 m above the gear bottom, the hull axis 75 mm and the pod 193 mm below it):
+
+| | Centre of mass | Centre of buoyancy | GB (mass above buoyancy) |
+|---|---|---|---|
+| Pod aboard, tank half | 0.173 m | 0.153 m | **+2.1 cm** |
+| Pod handed over | 0.215 m | 0.198 m | **+1.8 cm** |
+| Every kit, tank blown to full | | | +1.6 to +2.2 cm |
+
+The buoyant pod (845 kg/m³) and the hull (mean density about 0.94) hang lowest while the dense motors and frame sit on top, so the refit is **top-heavy**, not bottom-heavy: tilted by θ, buoyancy turns it further with B·GB·sin θ ≤ 1.5 N·m. (Loon placed its ballast cylinder low to put its own centre of gravity under the centre of buoyancy, [A1] §3.2.) The rotors hold it with a differential of up to 1.6 N per motor on a fore-aft lean (2.3 N on a diagonal), taken off the 30 A limit (the most loaded motor stays at 41.5 N). The thermal model is still fed one thrust per motor, the mean (so the battery current is right): flat out that motor runs 39.9 N, 28.9 A, and settles at 56.1 °C, 1.8 K under the most loaded one (41.5 N, 30 A, 57.9 °C); the total I²R heat is 0.13 % above the model's. With the motors stopped (at the surface, where the waterplane keeps it upright) it eases back to level; the slow capsize of a deep cut-out is not modelled.
+
+**Before and after** (the keyboard pilot, three seeds, `game/test/dive.test.js`; steady values from `steadyWater`):
+
+| | Free attitude (old SW2) | Thrust along the rotor axis |
+|---|---|---|
+| Drawn attitude, flat-out swim | level (0°) | rotor axis horizontal (90°; nose first, up to 135° in a steep dive) |
+| Holding depth | level | level |
+| Top speed | 2.54 m/s | 1.77 m/s |
+| Thrust per motor flat out | 41.5 N (30 A) | 39.9 N mean, 28.9 A (most loaded 41.5 N, 30 A) |
+| Steady motor / ESC flat out | 57.9 / 52.0 °C | 56.1 / 50.8 °C |
+| Swimming at 1.0 m/s | 6.4 N, 5.7 A, motor 34.2 °C | 12.8 N, 10.2 A, motor 36.1 °C |
+| Level, quick / sloppy pilot | 2:51–2:52 / 2:55–3:02 | 3:31–3:32 / 3:35–3:40 |
+| Level peaks: motor / ESC / battery | 57.3–58.0 / 51.6–51.8 / 43.0–43.1 °C | 57.3–58.0 / 50.7–51.0 / 43.1–43.2 °C |
+
+The motor peak is set by the air hop before the dive, so it does not change; under water the motors run a little cooler flat out (the trim takes 1.6 N per motor off the mean).
 
 ---
 
@@ -474,7 +512,7 @@ Each assumption gives a justification and its expected error or effect. F1–F8 
 | **W7** | The ESC can commutate and control torque down to about 50 rpm (sensored or FOC ESC). | Needed for the 56–290 rpm operating range (§4.4). | If false, a minimum rpm floor or dedicated props (R5b) is needed; the energy effect is small and the control effect is large. |
 | **W8** | Ventilation zone: with the props within R = 0.19 m of the surface, water thrust is not modelled; the game scripts the transition (timed switch, as Berkeley did [A3]). | No validated ventilation model exists for this case [A3, A27]. | Affects only the 1–3 s transition. |
 | **W9** | Underwater dynamics: point mass with buoyancy ρ_w g V, weight, thrust vector, quadratic drag and added mass; no free-surface wave forces. | Same level as F1/F4 in air; Berkeley used the same form [A3]. | Tracking-level fidelity, as in her flight game. |
-| **W10** | Forward C_dA = 0.05 m² (her F4) in water; vertical C_dA,v = 0.10 m² (estimate). | Same body and Reynolds regime (§5.4). | Drag ±50 %: swim power and current scale with it, and temperatures change < 1 K at swim speeds. |
+| **W10** | Forward C_dA = 0.05 m² (her F4) in water; vertical C_dA,v = 0.10 m² (estimate). In the game these are body axes: across and along the rotor axis (SW2, §5.7). | Same body and Reynolds regime (§5.4). | Drag ±50 %: swim power and current scale with it, and temperatures change < 1 K at swim speeds. |
 | **W11** | Added mass m_a = 0.5 ρ_w V ≈ 3.5 kg. | Sphere value; Berkeley's discrepancy note [A3]. | Affects acceleration only, not steady states. |
 | **W12** | Potting is a single 0.5 mm layer over the stator; the flooded gap's own resistance is neglected. | Industry practice [A16]; layer thickness is an estimate. | R_seal ∝ t; 0.25–1.0 mm gives 0.08–0.33 K/W with filled epoxy. |
 | **W13** | ESC heat in water is ∝ I_m² (conduction-dominated). | Calibrated to her 3 % at hover. | If switching (∝ I) dominates, water ESC heat is up to about 2× higher at 2–6 A, still < 3 W. |
@@ -564,6 +602,7 @@ Worked example (swim at 1 m/s): drag ½·1024.7·0.05·1.0² = 25.6 N, so 6.40 N
 | Loon: 7 A at 800 rpm; ballast 6 W vs rotors 450 W [A1] | | Model predicts far less rotor power at low rpm | **Not reproduced.** Loon ran sensorless ESCs at high rpm with cavitation or ventilation; our values are a lower bound that requires W7 |
 | Berkeley: the same command gives 0.42 N in water vs 0.03 N in air, a 14× difference [A3] | | A fixed command sets duty, not thrust; our model works in thrust and current space | consistent with the need for separate maps |
 | Berkeley: aeration within 20 mm of the surface; breach at 0.5 m/s [A3] | | W8 zone and dynamic breach (§5.5) | consistent |
+| Loon: underwater the rotors are perpendicular to the surface; it tilts only once fully submerged; tilt rates about 9 °/s (ballast) and 50 °/s (rotors pulsed) [A1 Fig. 17] | | Swimming, the rotor axis horizontal; level next to the surface (SW6); 45 °/s limit (SW5) | **consistent** |
 | T200 thruster: water cools the bearings; potted stator [A16] | | R1 design | consistent |
 
 ### 10.3 Tests the implementation must pass (all implemented and passing)
@@ -646,6 +685,10 @@ Worked example (swim at 1 m/s): drag ½·1024.7·0.05·1.0² = 25.6 N, so 6.40 N
 
 ---
 
+### 11.5 The level as built (compact map, measured 2026-12-03)
+
+The water level ("Atlantis Rescue", `game/src/sim/missions.js`) puts everything within 0.4 km of the take-off pad, which now stands on the Palm's crescent: a 67 m air hop to the dive point, about 110 m of swimming down through three quiz gates over the temple to the cave's portal, 41 m into the cave to the diver, 41 m leading the diver (at the scooter's 1.5 m/s) to the foot of the shaft, 27 m up the shaft, and a 65 m wet hop to the dive yacht's helideck. The keyboard test pilot (`game/src/sim/divePilot.js`, three seeds) finishes in 3:31–3:32 of sim time (quick) and 3:35–3:40 (sloppy); with the fast-forward that is about 2:32–2:41 of play (with the old free-attitude swim, §5.7, it was 2:51–3:02 and 2:02–2:12). The short hop is 21 s in the air, so the sealed motors reach only 57–58 °C before the dive; the heat danger of item 2 (§11.1) now shows when the player hovers: 40 s of hovering before the dive takes them to 73.5 °C, and 70 s or more cuts them out over the sea (75 s: at 1:31). The §11.2 "Burj → Palm air leg (≤ 90 s)" is no longer flown; its numbers stay as the reference for that pacing.
+
 ## 12. References
 
 Victoria's existing sources S1–S19 are in the project workbook (sheet "References"); the ones reused here are S1 (T-Motor MN4014), S4 (Noctua fan), S6 (T-Motor AIR 40A), S15 (Churchill–Bernstein), S16 (NASA rotor momentum theory), S17 (Shah–London) and S19 (Saemi et al.).
@@ -681,6 +724,9 @@ Victoria's existing sources S1–S19 are in the project workbook (sheet "Referen
 - **[A29]** Drake, S.J., et al. (2014). Measurement of anisotropic thermophysical properties of cylindrical Li-ion cells. *J. Power Sources* 252, 298–304 (radial conductivity about two orders of magnitude below axial).
 - **[A30]** Leishman, J.G. *Principles of Helicopter Aerodynamics*, ch. 2 (momentum theory; also her S16 and F7).
 - **[A31]** NBS Handbook 100, *Copper Wire Tables* (1966): resistance temperature coefficient of annealed copper, 0.00393 K⁻¹ at 20 °C.
+- **[A32]** Mellinger, D., Kumar, V. (2011). Minimum snap trajectory generation and control for quadrotors. *IEEE ICRA 2011*, 2520–2525 (the collective thrust is the desired force projected on the body z axis).
+- **[A33]** Fossen, T.I. (2011). *Handbook of Marine Craft Hydrodynamics and Motion Control*, Wiley (diagonal quadratic damping in body axes; control allocation by weighted least squares).
+- **[A34]** Wang, Y., Shang, J. (2025). Modeling and control of a low-cost multirotor hybrid aerial underwater vehicle. arXiv:2507.03869 (thrust along body z; near-vertical attitude through the transition, within ±5°; buoyancy and cascade PID underwater). https://arxiv.org/abs/2507.03869
 
 ---
 
@@ -706,5 +752,6 @@ The implementation reproduces every reference case. Where it does not match the 
 | 14 | W6 | G_m sensitivity to Becker's Re "about 12 %" | 10–23 % | 12 % holds only near the current limit. Added: Pr 7.0 at 21 °C is beyond Becker's 6.4 (flagged); swim-speed crossflow on the can not added (conservative) |
 | 15 | §1.2 | `surface` medium undefined | Floating, props clear: motors stopped in air, hull and sinks in water | Needed for float-and-fly (§5.5) |
 | 16 | prototype script | Mass budget labelled the tank "300 ml"; a second no-hull deficit of 1.68 kg | 400 ml; one deficit, 1.81 kg | Labels only; numbers unchanged |
+| 17 | §1.3, §5.4, game SW2 | Under water the attitude is free: the whole thrust vector points anywhere while the body stays level; 2.5 m/s top swim | Thrust only along the rotor axis; the body pitches to swim (rotor axis horizontal flat out, as Loon); 1.8 m/s top swim; SW5–SW7 added (§5.7) | A fixed-pitch quadrotor can only push along its rotor axis |
 
 Not changed (negligible): the copper coefficient 0.00393 K⁻¹ is quoted at 20 °C [A31] and applied from a 25 °C reference resistance, which is about 0.3 % on R at 58 °C.

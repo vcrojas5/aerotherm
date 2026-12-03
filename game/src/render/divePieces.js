@@ -2,7 +2,8 @@
 // The water level's own pieces, drawn (render only):
 //  - the dive marker: an orange buoy ring floating on the surface
 //  - the lost cave diver (sim/diver.js moves them): a diver in a black
-//    drysuit with twin tanks, fins and a scooter, a dim light, bubbles
+//    drysuit with twin tanks, fins and a scooter, a light (its beam seen
+//    in the water), bubbles
 //  - the foot of the shaft: a column of light up to the blue hole
 //  - the quiz rings' bubbles: each underwater ring breathes a thin
 //    stream of bubbles up to the surface, so it reads from afar
@@ -68,6 +69,18 @@ export function createDiver() {
   dpv.rotation.x = Math.PI / 2; dpv.position.set(0, -0.22, -0.95); g.add(dpv);
   const light = new THREE.PointLight(0xbfe9ff, 10, 12, 2);
   light.position.set(0, 0, -1.4); g.add(light);
+  // the light's beam in the water: a soft cone ahead of the scooter
+  // (additive: brightest on its axis and near the lamp, gone by 8 m)
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 2.0, 8, 20, 6, true).translate(0, -4, 0).rotateX(Math.PI / 2).translate(0, -0.2, -1.05),
+    new THREE.ShaderMaterial({
+      vertexShader: /* glsl */ `varying float vL; varying vec3 vN; varying vec3 vV;
+        void main() { vL = clamp((-position.z - 1.05) / 8.0, 0.0, 1.0); vec4 wp = modelMatrix * vec4(position, 1.0); vN = normalize(mat3(modelMatrix) * normal); vV = normalize(cameraPosition - wp.xyz); gl_Position = projectionMatrix * viewMatrix * wp; }`,
+      fragmentShader: /* glsl */ `varying float vL; varying vec3 vN; varying vec3 vV;
+        void main() { float a = 0.09 * pow(abs(dot(normalize(vN), vV)), 1.5) * pow(1.0 - vL, 2.0) * smoothstep(0.0, 0.06, vL); gl_FragColor = vec4(vec3(0.8, 0.95, 1.0) * a, a); }`,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true, fog: false,
+    }));
+  beam.name = "diver-beam"; beam.renderOrder = 3;
+  g.add(beam);
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: bubbleTex(), color: 0xcff4ff, transparent: true, depthWrite: false, opacity: 0.9 }));
   glow.scale.setScalar(0.9); glow.position.set(0, 0.06, -0.78); g.add(glow);
   // reflective tape on the tanks and the arms
@@ -107,7 +120,7 @@ export function updateDiver(d, diver, dt, still) {
 // A faint column of light up the shaft (the way out)
 export function shaftBeam(st, top) {
   const h = Math.max(4, top - st.roof);
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 3.4, h, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0x9fe6ff, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 3.4, h, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0x9fe6ff, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, blending: THREE.AdditiveBlending }));   // (additive: one pass is the same)
   m.position.set(st.x, st.roof + h / 2, st.z);
   return m;
 }

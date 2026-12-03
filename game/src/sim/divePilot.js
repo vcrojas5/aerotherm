@@ -19,6 +19,7 @@
 import { Session, DT } from "./session.js";
 import { polylineDist3 } from "./sea.js";
 import { propDepth } from "../physics/swim.js";
+import { fastForwardState, FF_RATE } from "./warp.js";
 
 const KEY_RAMP = 1 / 0.18;   // as autopilot.js and src/ui/input.js
 
@@ -121,15 +122,20 @@ export class DivePilot {
   }
 }
 
+// Flies the level step by step. Also counts the wall clock a player would
+// spend on it with the level's fast-forward (sim/warp.js) left on
+// (opts.ff false: off): result.wall, seconds.
 export function diveFly(mission, opts = {}) {
   const s = new Session(mission, { strategy: opts.strategy ?? mission.defaultStrategy, refit: opts.refit ?? null });
   const pilot = new DivePilot(opts), D = s.player;
   const log = [];
+  let wall = 0;
   while (!s.done) {
+    wall += opts.ff === false || !fastForwardState(s).on ? DT : DT / FF_RATE;
     s.step(pilot.input(s));
     if (opts.trace && Math.round(s.time / DT) % Math.round(opts.trace / DT) === 0) log.push({ t: s.time, mode: D.mode, medium: D.medium, pos: { ...D.flight.pos }, temps: D.temps.slice(), task: s.objective().kind === "stop" ? s.objective().task.kind : s.objective().kind, gate: s.playerRacer.nextGate });
     if (s.time > 900) break;
   }
-  if (s.result) s.result.trace = log;
+  if (s.result) { s.result.trace = log; s.result.wall = wall; }
   return { session: s, result: s.result };
 }

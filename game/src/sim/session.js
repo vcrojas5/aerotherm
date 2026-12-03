@@ -410,7 +410,8 @@ export class Session {
       const prev = { ...d.flight.pos };
       const bumpsBefore = d.bumps;
       d.step(input, DT, this.world);
-      if (racer.isPlayer && d.bumps > bumpsBefore && !this.mission.free) this.emit("bump", { count: d.bumps });
+      // what was hit (the water level's drone says: the water, rock, a ruin; else a building)
+      if (racer.isPlayer && d.bumps > bumpsBefore && !this.mission.free) this.emit("bump", { count: d.bumps, what: d.lastHit?.what ?? "building", under: !!d.lastHit?.under });
       this.checkGates(racer, prev);
       if (this.diver && racer.isPlayer) this.stepDive(racer);
       else if (this.tasks) this.stepDelivery(racer);

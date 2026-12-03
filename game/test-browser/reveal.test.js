@@ -69,12 +69,13 @@ describe("city reveal", { skip: SKIP, timeout: 30 * 60 * 1000 }, () => {
         while (A.game.state === "reveal" && out.n < 60 * (dur + 1)) {
           A.advance(1 / 30); out.n++;
           const c = A.scene.camera.position;
-          for (const [dx, dz] of [[0, 0], [1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]]) if (touches(c.x + dx, c.y, c.z + dz)) { out.bad.push([c.x, c.y, c.z].map(Math.round)); break; }
+          for (const [dx, dz] of [[0, 0], [1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]]) if (touches(c.x + dx, c.y, c.z + dz)) { out.bad.push([+A.game.reveal.t.toFixed(2), ...[c.x, c.y, c.z].map(Math.round)]); break; }
           out.maxUp = Math.max(out.maxUp, c.y - f.y);
         }
+        out.plan = A.game.reveal?.plan ?? null; out.drone = [f.x, f.y, f.z].map((v) => +v.toFixed(1));
         return out;
       }, REVEAL.duration);
-      assert.deepEqual(path.bad, [], `${id}: camera inside or touching a solid`);
+      assert.deepEqual(path.bad, [], `${id}: camera inside or touching a solid (plan ${JSON.stringify(path.plan)}, drone ${JSON.stringify(path.drone)})`);
       assert.ok(path.maxUp > 60, `${id}: rose only ${path.maxUp.toFixed(0)} m above the drone`);
       const s2 = await snap(page);
       assert.equal(s2.state, "results", `${id}: results after the reveal`);

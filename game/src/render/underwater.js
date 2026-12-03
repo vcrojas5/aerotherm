@@ -29,7 +29,7 @@ import { heightfieldIndex } from "../sim/sea.js";
 const REFRACT = 1 / 1.333;               // air to water
 const SHALLOW = new THREE.Color(0x46d3c6), MID = new THREE.Color(0x1696a8), DEEP = new THREE.Color(0x15668f);
 const DEPTH_SCALE = 51;                   // m: the depth map's full scale (0.2 m steps)
-const FOG_TOP = new THREE.Color(0x2f93a0), FOG_DEEP = new THREE.Color(0x0b3550), FOG_CAVE = new THREE.Color(0x041a24);
+const FOG_TOP = new THREE.Color(0x2f93a0), FOG_DEEP = new THREE.Color(0x0b3550), FOG_CAVE = new THREE.Color(0x06303e);
 
 // ---------------------------------------------------------------- caustics (GLSL)
 const CAUSTIC_GLSL = /* glsl */ `
@@ -357,7 +357,10 @@ export function createUnderwater({ scene, renderer, camera, world, map, sky, sun
     uFogScale: { value: 0.65 },
   }]);
   waterU.uDepth.value = depthTex;      // (merge clones textures' references; keep ours)
-  const waterMat = new THREE.ShaderMaterial({ uniforms: waterU, vertexShader: WATER_VERT, fragmentShader: WATER_FRAG, transparent: true, side: THREE.DoubleSide, fog: true, depthWrite: true });
+  const waterMat = new THREE.ShaderMaterial({ uniforms: waterU, vertexShader: WATER_VERT, fragmentShader: WATER_FRAG, transparent: true, side: THREE.DoubleSide, forceSinglePass: true, fog: true, depthWrite: true });
+  // (forceSinglePass: a flat plane looks the same in one pass, and three.js's
+  // back-then-front pass for transparent double-sided materials re-derives
+  // the program parameters twice a frame)
   const water = new THREE.Mesh(new THREE.PlaneGeometry(9000, 7400).rotateX(-Math.PI / 2).translate(0, level, -800), waterMat);
   water.name = "sea-surface";
   water.renderOrder = 1;
@@ -380,7 +383,7 @@ export function createUnderwater({ scene, renderer, camera, world, map, sky, sun
   rayGeo.setAttribute("aSeed", new THREE.InstancedBufferAttribute(seeds, 1));
   const rayMat = new THREE.ShaderMaterial({
     uniforms: { uTime: { value: 0 }, uStrength: { value: 0 }, uColor: { value: new THREE.Color(0.62, 0.92, 1.0) } },
-    vertexShader: RAY_VERT, fragmentShader: RAY_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
+    vertexShader: RAY_VERT, fragmentShader: RAY_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true, fog: false,
   });
   const rays = new THREE.InstancedMesh(rayGeo, rayMat, rayCount);
   rays.frustumCulled = false; rays.visible = false; rays.renderOrder = 3;
@@ -425,7 +428,9 @@ export function createUnderwater({ scene, renderer, camera, world, map, sky, sun
   disposables.push(bubGeo, bubMat, bubMat.map, sprGeo, sprMat, sprMat.map);
   for (let i = 0; i < BUB_N; i++) bub.pos[3 * i + 1] = -9999;
   for (let i = 0; i < SPRAY_N; i++) spr.pos[3 * i + 1] = -9999;
+  let emitted = 0;
   const emitBubble = (x, y, z, vy = 0.5, spread = 0.25) => {
+    emitted++;
     const i = bub.next; bub.next = (bub.next + 1) % BUB_N;
     bub.pos[3 * i] = x + (Math.random() - 0.5) * spread; bub.pos[3 * i + 1] = y; bub.pos[3 * i + 2] = z + (Math.random() - 0.5) * spread;
     bub.vel[3 * i] = (Math.random() - 0.5) * 0.3; bub.vel[3 * i + 1] = vy * (0.7 + Math.random() * 0.6); bub.vel[3 * i + 2] = (Math.random() - 0.5) * 0.3;
@@ -445,6 +450,23 @@ export function createUnderwater({ scene, renderer, camera, world, map, sky, sun
   const lamp = new THREE.SpotLight(0xd8f4ff, 0, 45, 0.85, 1, 1.0);
   lamp.castShadow = false;
   root.add(lamp, lamp.target);
+  // ...and its beam, seen in the water: a soft cone (additive, brightest
+  // along its axis and near the lamp, fading out by 16 m)
+  const beamGeo = new THREE.CylinderGeometry(0.12, 5.2, 16, 24, 8, true).translate(0, -8, 0).rotateX(-Math.PI / 2);
+  // (its tip at the lamp, opening along +z: lookAt turns +z to the target)
+  const beamMat = new THREE.ShaderMaterial({
+    uniforms: { uStrength: { value: 0 }, uColor: { value: new THREE.Color(0.75, 0.93, 1.0) } },
+    vertexShader: /* glsl */ `varying float vL; varying vec3 vN; varying vec3 vV;
+      void main() { vL = position.z / 16.0; vec4 wp = modelMatrix * vec4(position, 1.0); vN = normalize(mat3(modelMatrix) * normal); vV = normalize(cameraPosition - wp.xyz); gl_Position = projectionMatrix * viewMatrix * wp; }`,
+    fragmentShader: /* glsl */ `uniform float uStrength; uniform vec3 uColor; varying float vL; varying vec3 vN; varying vec3 vV;
+      void main() { float edge = pow(abs(dot(normalize(vN), vV)), 1.5); float a = uStrength * edge * pow(1.0 - clamp(vL, 0.0, 1.0), 2.2) * smoothstep(0.0, 0.08, vL);
+        gl_FragColor = vec4(uColor * a, a); }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true, fog: false,
+  });
+  const beam = new THREE.Mesh(beamGeo, beamMat);
+  beam.name = "lamp-beam"; beam.frustumCulled = false; beam.visible = false; beam.renderOrder = 3;
+  root.add(beam);
+  disposables.push(beamGeo, beamMat);
 
   // ---------------------------------------------------------- the look above water (restored on the way up)
   const above = {
@@ -463,7 +485,8 @@ export function createUnderwater({ scene, renderer, camera, world, map, sky, sun
     U.refr.value.copy(refr);
   }
   const state = { under: false, depth: 0, inCave: false, splashes: [] };
-  let droneWasUnder = null, lastBubble = 0;
+  let droneWasUnder = null, lastBubble = 0, sinceDive = Infinity;
+  const TRAIL_TAU = 1.5, TRAIL_END = 5;      // s: the trapped-air trail after a submersion
   const tmpC = new THREE.Color(), tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3(), tmpP = new THREE.Vector3();
   const Y_AXIS = new THREE.Vector3(0, 1, 0), lean = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), new THREE.Vector3()), rayScale = new THREE.Vector3();
   const rockAbove = (x, y, z) => {
@@ -500,14 +523,41 @@ export function createUnderwater({ scene, renderer, camera, world, map, sky, sun
 
   return {
     root, state, uniforms: U,
+    // the drone's bubbles, for the tests: live now, emitted so far, and the time since it went under
+    bubbleCount: () => { let n = 0; for (let i = 0; i < BUB_N; i++) if (bub.age[i] <= bub.life[i]) n++; return n; },
+    bubblesEmitted: () => emitted,
+    sinceDive: () => sinceDive,
+    // Build every shader at load (scene.js load calls it once the whole
+    // scene is built), so none is built on the frame it first shows:
+    //  - going under swaps the scene's linear fog for exponential fog, which
+    //    changes the program of every fogged material: built on the first
+    //    frame under water, a stall of ~260-300 ms (headless Chrome, M4
+    //    Pro) right at the splash. compile() builds the programs for every
+    //    material in the scene, visible or not, in both looks;
+    //  - a program is finished on its first use (three.js reads its link
+    //    status and info log then, and the driver completes it): the landing
+    //    marker first shown in the cave still cost an 70-280 ms frame after
+    //    compile() alone. getUniforms() does that first use now, for all of
+    //    them (~150-600 ms more at load, behind the level's countdown).
+    precompile() {
+      const fog = scene.fog;
+      scene.fog = fogUnder;
+      renderer.compile(scene, camera);
+      scene.fog = fog;
+      renderer.compile(scene, camera);
+      for (const p of renderer.info.programs) p.getUniforms();
+    },
     update(dt, t, cam, drone) {
       U.time.value = t;
       waterU.uTime.value = t;
       rayMat.uniforms.uTime.value = t;
       snowMat.uniforms.uTime.value = t;
       const cp = cam.position;
+      // under or above, with 5 cm of hysteresis: the chase camera keeps out
+      // of a band round the surface (scene.js waterSide), so this switches
+      // once per crossing, never back and forth on a bob or a shake
       const overWater = F.at(cp.x, cp.z) < level;
-      setUnder(cp.y < level - 0.02 && overWater);
+      setUnder(overWater && cp.y < level + (state.under ? 0.05 : -0.05));
       const depth = state.under ? level - cp.y : 0;
       state.depth = depth;
       state.inCave = state.under && rockAbove(cp.x, cp.y, cp.z);
@@ -517,11 +567,12 @@ export function createUnderwater({ scene, renderer, camera, world, map, sky, sun
         const k = Math.exp(-depth * 0.032), cave = state.inCave ? 1 : 0;
         tmpC.copy(FOG_TOP).lerp(FOG_DEEP, Math.min(1, depth / 42)).lerp(FOG_CAVE, cave * 0.85);
         fogUnder.color.copy(tmpC); bgUnder.copy(tmpC);
-        fogUnder.density = 0.016 + depth * 0.00012 + cave * 0.012;
+        fogUnder.density = 0.016 + depth * 0.00012 + cave * 0.006;
         waterU.uUnder.value.copy(FOG_TOP).multiplyScalar(0.75 + 0.25 * k);
         sun.intensity = above.sun * (0.25 + 0.75 * k) * (1 - 0.6 * cave);
+        // (in the cave the walls' own glow and the lamps light it; the sky light dims less than it did)
         sun.color.copy(above.sunColor).lerp(tmpC.setRGB(0.55, 0.9, 1.0), 0.55);
-        hemi.intensity = above.hemi * (0.55 + 0.35 * k) * (1 - 0.5 * cave);
+        hemi.intensity = above.hemi * (0.55 + 0.35 * k) * (1 - 0.35 * cave);
         hemi.color.setRGB(0.45, 0.78, 0.85); hemi.groundColor.setRGB(0.12, 0.22, 0.26);
         scene.environmentIntensity = 0.12;
         renderer.toneMappingExposure = above.exposure * (1.08 + 0.12 * (1 - k));
@@ -551,6 +602,8 @@ export function createUnderwater({ scene, renderer, camera, world, map, sky, sun
 
       // the drone: bubbles under water, a splash where it crosses the
       // surface, rotor wash on the water under a low drone, its lamp
+      // the drone's position, for the map's animals (fish part round it)
+      cam.userData.drone = drone ?? null;
       if (drone) {
         const dUnder = drone.y < level && F.at(drone.x, drone.z) < level;
         if (droneWasUnder !== null && dUnder !== droneWasUnder) {
@@ -559,10 +612,23 @@ export function createUnderwater({ scene, renderer, camera, world, map, sky, sun
           emitSpray(drone.x, drone.z, dUnder ? 70 : 50, dUnder ? 3.2 : 2.4);
           for (let k = 0; k < 50; k++) emitBubble(drone.x, level - 0.3 - Math.random() * 1.6, drone.z, 0.9, 1.4);
         }
+        if (dUnder && droneWasUnder !== true) sinceDive = 0;     // a new submersion re-arms the trail
         droneWasUnder = dUnder;
+        // Trapped air: the drone is sealed (no air to vent), so after the
+        // entry burst it only sheds the air caught in its frame and props,
+        // a trail that fades over the first seconds (as Naviator / Loon
+        // Copter footage shows: a few seconds of bubbles, then clean). Its
+        // props do not cavitate: docs/aquatic_model.md §4.4, the tip
+        // cavitation number sigma = (p_atm + rho g z - p_v) / (rho V_tip^2 / 2)
+        // is 17.9 at 164 rpm and 5.9 at 287 rpm (it reaches 1.5 only at
+        // 567 rpm), and the props turn 110-290 rpm under water: no
+        // cavitation bubbles either. Rate 20/s x exp(-t / 1.5 s), none after 5 s.
         if (dUnder) {
-          lastBubble += dt;
-          while (lastBubble > 0.05) { lastBubble -= 0.05; emitBubble(drone.x, drone.y + 0.15, drone.z, 0.55, 0.5); }
+          sinceDive += dt;
+          if (sinceDive < TRAIL_END) {
+            lastBubble += dt * Math.exp(-sinceDive / TRAIL_TAU);
+            while (lastBubble > 0.05) { lastBubble -= 0.05; emitBubble(drone.x, drone.y + 0.15, drone.z, 0.55, 0.5); }
+          } else lastBubble = 0;
         }
         const alt = drone.y - level;
         waterU.uDrone.value.set(drone.x, drone.z, alt, !dUnder && alt < 6 ? Math.max(0, 1 - alt / 6) : 0);
@@ -573,7 +639,13 @@ export function createUnderwater({ scene, renderer, camera, world, map, sky, sun
         const fx = -Math.sin(drone.yaw ?? 0), fz = -Math.cos(drone.yaw ?? 0);
         lamp.position.set(drone.x + fx * 0.4, drone.y + 0.1, drone.z + fz * 0.4);
         lamp.target.position.set(drone.x + fx * 10, drone.y - 1.5, drone.z + fz * 10);
-      }
+        beam.visible = lamp.intensity > 0.3;
+        if (beam.visible) {
+          beam.position.copy(lamp.position);
+          beam.lookAt(lamp.target.position);
+          beamMat.uniforms.uStrength.value = 0.05 * Math.min(1, lamp.intensity / 9) * (state.inCave ? 1.6 : 1);
+        }
+      } else beam.visible = false;
       for (let i = 0; i < 2; i++) {
         const s = state.splashes[i], v = waterU.uSplash.value[i];
         if (s) { const age = t - s.t0; if (age > 6) state.splashes.splice(i, 1); else v.set(s.x, s.z, age, s.s); }

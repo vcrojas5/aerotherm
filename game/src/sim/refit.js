@@ -183,6 +183,10 @@ export function refitSteps(kit = DEFAULT_REFIT, P = makeParams(), opts = {}) {
       short: "Seawater shorts open windings and boards. The battery and ESCs move into a sealed box.",
       stats: [["4", "open motors"], ["4", "Noctua fans"], [`−${g(fanMass)}`, "fans off"]],
       remove: [
+        // props first (you never pull a motor with its prop on); they are
+        // kept on a tray, not binned: the same props go back on the potted
+        // motors (the spec runs the same props in air and water, W4)
+        { type: "prop", label: "Propeller", n: P.system.n_motors, mass: 0, keep: true },
         { type: "motor", label: "Open motor", n: P.system.n_motors, mass: 0 },        // re-fitted potted: mass in the motor step
         { type: "fan", label: "Noctua fan", n: P.system.n_fans, mass: -P.fan.mass },
         { type: "shell", label: "Open shell", n: 1, mass: 0 },                       // the shell is not in her mass budget
