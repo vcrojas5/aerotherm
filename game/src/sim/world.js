@@ -4,6 +4,8 @@
 // Coordinates: x east, y up, z south (three.js); metres.
 // ============================================================
 
+import { prepareSea } from "./sea.js";
+
 export const RING_RADIUS = 5;      // m  (10 m diameter gates)
 export const QUIZ_SPACING = 16;    // m  between A / B / C rings
 export const DRONE_RADIUS = 0.45;  // m  (650 mm wheelbase / 2 + margin)
@@ -63,7 +65,23 @@ export function solidTop(b, x, z) {
     const r = Math.max(Math.abs(x - b.x), Math.abs(z - b.z));
     return r > b.w / 2 ? -Infinity : b.h * (1 - r / (b.w / 2));
   }
+  if (b.rot) { const [lx, lz] = boxLocal(b, x, z); return Math.abs(lx) <= b.w / 2 && Math.abs(lz) <= b.d / 2 ? b.h : -Infinity; }
   return Math.abs(x - b.x) <= b.w / 2 && Math.abs(z - b.z) <= b.d / 2 ? b.h : -Infinity;
+}
+
+// A box may be turned about its centre (b.rot, radians, as three.js's
+// rotation.y: its width w then runs along (cos rot, 0, -sin rot)). Its
+// local coordinates of the point (x, z), and its axis-aligned extent.
+export function boxLocal(b, x, z) {
+  const dx = x - b.x, dz = z - b.z;
+  if (!b.rot) return [dx, dz];
+  const c = Math.cos(b.rot), s = Math.sin(b.rot);
+  return [dx * c - dz * s, dx * s + dz * c];
+}
+export function boxExtent(b) {
+  if (!b.rot) return [b.w / 2, b.d / 2];
+  const c = Math.abs(Math.cos(b.rot)), s = Math.abs(Math.sin(b.rot));
+  return [(c * b.w + s * b.d) / 2, (s * b.w + c * b.d) / 2];
 }
 
 // Build a world from a course description.
@@ -106,13 +124,13 @@ const QUIZ_PLAZA = { before: 80, after: 18, half: 25 }; // open square around a 
 // nearest `near` if it names a point, else the highest roof, then the most
 // open point. Returns { x, z, roof, clear } or null.
 export function landmarkPad(landmarks, { kind, near = null, clear = 1.5, tol = 0.05, maxRoof = ALTITUDE_CEILING - 8 }) {
-  const own = landmarks.filter((b) => b.kind === kind && b.shape !== "pyramid" && b.h <= maxRoof);
+  const own = landmarks.filter((b) => b.kind === kind && b.shape !== "pyramid" && !b.rot && b.h <= maxRoof);
   let best = null;
   for (const b of own) {
     const R = 8;
-    const nearby = landmarks.filter((o) => o.shape !== "pyramid" && Math.abs(o.x - b.x) <= (o.w + b.w) / 2 + R && Math.abs(o.z - b.z) <= (o.d + b.d) / 2 + R);
+    const nearby = landmarks.filter((o) => o.shape !== "pyramid" && Math.abs(o.x - b.x) <= boxExtent(o)[0] + b.w / 2 + R && Math.abs(o.z - b.z) <= boxExtent(o)[1] + b.d / 2 + R);
     // the highest solid surface over (x, z), counting raised solids as columns
-    const top = (x, z) => { let t = 0; for (const o of nearby) if (Math.abs(x - o.x) <= o.w / 2 && Math.abs(z - o.z) <= o.d / 2) t = Math.max(t, o.h); return t; };
+    const top = (x, z) => { let t = 0; for (const o of nearby) { const [lx, lz] = boxLocal(o, x, z); if (Math.abs(lx) <= o.w / 2 && Math.abs(lz) <= o.d / 2) t = Math.max(t, o.h); } return t; };
     const flat = (x, z) => Math.abs(top(x, z) - b.h) < tol;
     // how far the flat, open top reaches round (x, z), up to R
     const openTo = (x, z) => {
@@ -152,6 +170,8 @@ export function resolveStops(course, landmarks) {
       Object.assign(st, { x: course.finish.x, z: course.finish.z, roof: course.finish.roof, own: false });
     } else if (s.ground) {
       Object.assign(st, { roof: 0, own: false });
+    } else if (s.point) {
+      st.own = false;                             // a place, not a pad (the water level: a dive point, a diver in a cave)
     } else st.own = true;                         // a building of its own
     return st;
   });
@@ -165,6 +185,14 @@ export const gateLeg = (course, g) => g.leg ?? ((course.stops ?? []).length ? 1 
 
 export function buildWorld(course, { map = null, corridor = course.corridor ?? (course.stops && (course.courier || !course.gates?.length) ? 0 : LANE) } = {}) {
   const city = { ...DEFAULT_CITY, ...(map?.city ?? {}) };
+  // A map with a sea (src/sim/sea.js): the ground is its heightfield
+  // (land above the water level, seabed below), rock may hold caves, and
+  // a solid with no y0 reaches down into the ground. Without a sea the
+  // ground is flat at 0 and every query below is exactly as before.
+  const sea = map?.sea ? prepareSea(map.sea) : null;
+  const floorAt = sea ? (x, z) => sea.floor.at(x, z) : () => 0;
+  const base = sea ? -Infinity : 0;        // the bottom of a solid with no y0
+  const isUnderwater = (pos) => !!sea && pos.y < sea.level && floorAt(pos.x, pos.z) < sea.level;
   const rand = mulberry32(city.seed);
   const landmarks = (city.landmarks ?? []).map((l) => ({ ...l, d: l.d ?? l.w }));
   const stops = resolveStops(course, landmarks);
@@ -371,8 +399,9 @@ export function buildWorld(course, { map = null, corridor = course.corridor ?? (
       index = new Map(); indexed = buildings.length;
       for (const b of buildings) {
         const m = DRONE_RADIUS + 0.01;
-        const i0 = Math.floor((b.x - b.w / 2 - m) / CELL), i1 = Math.floor((b.x + b.w / 2 + m) / CELL);
-        const j0 = Math.floor((b.z - b.d / 2 - m) / CELL), j1 = Math.floor((b.z + b.d / 2 + m) / CELL);
+        const [ex, ez] = b.rot ? boxExtent(b) : [b.w / 2, b.d / 2];
+        const i0 = Math.floor((b.x - ex - m) / CELL), i1 = Math.floor((b.x + ex + m) / CELL);
+        const j0 = Math.floor((b.z - ez - m) / CELL), j1 = Math.floor((b.z + ez + m) / CELL);
         for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const k = i * 100003 + j; let l = index.get(k); if (!l) index.set(k, (l = [])); l.push(b); }
       }
     }
@@ -383,13 +412,27 @@ export function buildWorld(course, { map = null, corridor = course.corridor ?? (
     course, gates, finish, stops, buildings, pathPoints, start: course.start, water, river, hub, streets, corridor,
     grid: { minX, maxX, minZ, maxZ, block: Math.min(A.spacing, S.spacing) }, emptyCells,
 
+    // ---- the sea (null on a map without one)
+    sea,
+    // ground height at (x, z): the land or seabed (0 everywhere without a sea)
+    floorAt,
+    seabedAt: floorAt,
+    // is the point under the water surface (and over water, not inside land)?
+    isUnderwater,
+    // how far below the surface the point is (0 above it, or without a sea)
+    depthAt: (pos) => (isUnderwater(pos) ? sea.level - pos.y : 0),
+    // depth of the water column at (x, z) (0 on land, or without a sea)
+    waterDepthAt(x, z) { return sea ? Math.max(0, sea.level - floorAt(x, z)) : 0; },
+
     // Highest roof under (x, z) that the drone is above (1 m tolerance
     // for landing penetration); terrain is flat at 0.
     // A sloped face (pyramid) is ground only where the drone was already
     // at or above it before this step (`yPrev`): landing on it, or flying
     // downhill. Flying into it is a wall (collide), never a free ramp.
     groundHeight(x, z, y = Infinity, yPrev = y) {
-      let g = 0;
+      let g = sea ? floorAt(x, z) : 0;
+      // rock (caves): its highest surface at or below the drone (1 m tolerance)
+      if (sea?.rock) g = Math.max(g, sea.rock.topBelow(x, z, y + 1.0));
       for (const b of near_(x, z)) {
         const top = solidTop(b, x, z);
         if (b.shape === "pyramid" ? top <= yPrev + 0.05 : top <= y + 1.0) g = Math.max(g, top);
@@ -403,10 +446,12 @@ export function buildWorld(course, { map = null, corridor = course.corridor ?? (
     // full column, which is right for landing but wrong for "is this point
     // free": the camera uses this to stay out of walls but fly under arches.)
     solidAt(x, y, z, pad = 0) {
-      if (y < pad) return true;
+      if (y < (sea ? floorAt(x, z) : 0) + pad) return true;
+      if (sea?.rock && sea.rock.solidAt(x, y, z, pad)) return true;
       for (const b of near_(x, z)) {
         if (b.shape === "pyramid") { if (y < solidTop(b, x, z) + pad) return true; continue; }
-        if (Math.abs(x - b.x) <= b.w / 2 + pad && Math.abs(z - b.z) <= b.d / 2 + pad && y < b.h + pad && y > (b.y0 ?? 0) - pad) return true;
+        const [lx, lz] = b.rot ? boxLocal(b, x, z) : [x - b.x, z - b.z];
+        if (Math.abs(lx) <= b.w / 2 + pad && Math.abs(lz) <= b.d / 2 + pad && y < b.h + pad && y > (b.y0 ?? base) - pad) return true;
       }
       return false;
     },
@@ -427,12 +472,36 @@ export function buildWorld(course, { map = null, corridor = course.corridor ?? (
           inside = r <= b.w / 2;
           top = b.h * (1 - r / (b.w / 2));
           allow = 0.05;
+        } else if (b.rot) {
+          const [lx, lz] = boxLocal(b, p.x, p.z);
+          inside = Math.abs(lx) <= b.w / 2 + DRONE_RADIUS && Math.abs(lz) <= b.d / 2 + DRONE_RADIUS;
         } else inside = Math.abs(p.x - b.x) <= b.w / 2 + DRONE_RADIUS && Math.abs(p.z - b.z) <= b.d / 2 + DRONE_RADIUS;
+        // Sea maps: a solid with a y0 (a lintel, a cave roof, a hull) is a
+        // ceiling to a drone that comes up under it: it stops below it.
+        if (sea && b.y0 != null && inside && b.shape !== "pyramid" && prev.y + DRONE_HALF_HEIGHT <= b.y0 + 1e-9 && p.y + DRONE_HALF_HEIGHT > b.y0 && p.y < top) {
+          p.y = b.y0 - DRONE_HALF_HEIGHT;
+          if (flight.vel.y > 0) flight.vel.y = 0;
+          hit = true;
+          continue;
+        }
         // a raised solid: clear underneath it (the drone is about 0.3 m tall)
-        if (b.y0 > 0 && p.y + DRONE_HALF_HEIGHT < b.y0) inside = false;
+        if ((sea ? b.y0 != null : b.y0 > 0) && p.y + DRONE_HALF_HEIGHT < b.y0) inside = false;
         if (inside && p.y < top - allow) {
           p.x = prev.x; p.z = prev.z;
           flight.vel.x = 0; flight.vel.z = 0;
+          hit = true;
+        }
+      }
+      // rock (caves): the drone's box (radius sideways, its 0.3 m height)
+      // may not enter a solid cell. A move that only fails sideways is a
+      // wall; one that only fails vertically, a floor or a ceiling.
+      if (sea?.rock) {
+        const R = sea.rock, r = DRONE_RADIUS;
+        const touches = (x, y, z) => R.boxHits(x - r, x + r, y + 0.05, y + DRONE_HALF_HEIGHT, z - r, z + r);
+        if (touches(p.x, p.y, p.z)) {
+          if (!touches(prev.x, p.y, prev.z)) { p.x = prev.x; p.z = prev.z; flight.vel.x = 0; flight.vel.z = 0; }
+          else if (!touches(p.x, prev.y, p.z)) { p.y = prev.y; flight.vel.y = 0; }
+          else { p.x = prev.x; p.y = prev.y; p.z = prev.z; flight.vel.x = 0; flight.vel.y = 0; flight.vel.z = 0; }
           hit = true;
         }
       }

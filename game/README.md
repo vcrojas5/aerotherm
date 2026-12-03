@@ -159,6 +159,28 @@ Performance, measured in the browser:
 | Flight dynamics (stick inputs to thrust, drag, tilt limit) | New; assumptions F1–F6 and F3b in `src/physics/flight.js` | `test/flight.test.js` |
 | Climb and forward-flight power (rotor momentum theory, Glauert) | New; assumption F7, citing S16 | `test/flight.test.js`, `test/game.test.js` |
 | Quiz, lesson and explanation numbers | Computed at run time from the same functions | `test/game.test.js`, `test/features.test.js` check every claim. |
+| Air / water / air thermal model (seawater, thrust-driven water propulsion, potted motors, sealed hull, wet-exit evaporation, buoyancy) | Port of `aerotherm_model/aquatic.py`, spec `docs/aquatic_model.md`; assumptions W1–W16 below. The air legs call `thermal.js` unchanged | `test/aquatic.test.js`: properties, coefficients and `ratesHybrid` key by key within 1e-9 of the Python, and 11 full runs (air, dive, float, wet exit) within 0.02 °C every second. Worst: 0.0023 °C. |
+
+**Water assumptions** (full text, justification and expected error in `docs/aquatic_model.md` §9; F1–F8 above still hold in the air):
+
+| # | Assumption | In the code |
+|---|---|---|
+| W1 | Her air model unchanged in every air leg; the refit only adds a potting resistance, the hull path, no fans, and the wet film | `ratesAir` → `thermal.rates` |
+| W2 | Seawater properties: Sharqawy et al. (2010), S = 40 g/kg | `seawater()` |
+| W3 | Sea at 33 °C, uniform with depth | `makeSea()` |
+| W4 | Prop C_T, C_Q as in air (Reynolds similarity), uncertainty k_CT 0.73–1 | `propellerOperatingPoint`, `circuit.ct_factor` |
+| W5 | Water losses from the motor circuit, calibrated to her heats at hover (k_cal 1.643, R_esc 39.7 mΩ) | `continuityCalibration` |
+| W6 | Motor h in water = max(rotation, crossflow, natural at the can) | `motorConvectionWater` |
+| W7 | Sensored/FOC ESC: torque control down to ~50 rpm | (operating range) |
+| W8 | Within one prop radius of the surface, water thrust is not modelled (scripted transition) | `inVentilationZone` |
+| W9 | Underwater point-mass dynamics: buoyancy, weight, thrust, quadratic drag, added mass | `netBuoyancy`, `dragForce`, `addedMass` |
+| W10 | C_dA 0.05 m² forward (her F4), 0.10 m² vertical | `dragForce`, `terminalSpeed` |
+| W11 | Added mass 0.5 ρV ≈ 3.5 kg | `addedMass` |
+| W12 | Potting: one 0.5 mm layer over the stator | `sealResistance` |
+| W13 | ESC loss in water ∝ I² | `propellerOperatingPoint` |
+| W14 | Air properties at her 25 °C values, even in Dubai | (her parameters) |
+| W15 | No sun, no avionics load | (her scope) |
+| W16 | Wet exit: 0.1 mm film on motors and sinks, evaporating until dry | `applyTransition`, `evaporationFlux` |
 
 One flight-only assumption is worth knowing (F3b). Below the lowest motor test point (50 % throttle), the flight dynamics may reduce thrust along a straight-line extension of the published curve down to 30 % throttle, so the drone can brake and descend like a real multirotor. Without it, releasing climb at 2 kg left the drone rising about 7 m. The thermal model never sees this: those moments are computed at the 50 % data point, which slightly over-predicts heat.
 

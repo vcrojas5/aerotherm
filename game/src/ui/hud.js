@@ -15,6 +15,7 @@ import { bearing, turnCue } from "../render/guide.js";
 import { RING_RADIUS } from "../sim/world.js";
 import { quizLead, quizCardOn, QUIZ_CUE } from "./quizCue.js";
 import { coach, windAt, windWord } from "./coach.js";
+import { DiveHud } from "./diveHud.js";
 
 // coaching tips a non-urgent heat reminder steps aside for (updateAct)
 const WIND_TIPS = new Set(["wind-intro", "headwind"]);
@@ -256,6 +257,8 @@ export class Hud {
     this.setEngineer(this.engineer);
     this.sbBoost = this.status.querySelector(".sb-boost");
     this.sbBoost.hidden = !m.boost;
+    // the water level: ballast, the medium, depth (src/ui/diveHud.js)
+    this.dive = m.aquatic ? new DiveHud(this, session) : null;
 
     // Radar (heading-up minimap)
     this.radar = el("div", "panel radar");
@@ -605,6 +608,7 @@ export class Hud {
   setFans(strategy) {
     const p = this.session.player;
     if (p.finished) return;
+    if (this.dive?.sealed) { this.toast("No fans: the drone is sealed", "", "", 2); return; }
     if (p.fanHealth() === 0) { this.toast(p.chargeEmpty ? "The cooling charge is empty" : "The fans are broken", "The fans can't run for the rest of this flight.", "warn", 2.5); return; }
     p.setStrategy(strategy);
     this.toast(`Fans: ${STRATEGY_INFO[strategy].short}`, "", "", 1.6);
@@ -622,6 +626,10 @@ export class Hud {
   // only cure is less power.
   actionFor(p, part) {
     const keys = (...ks) => ks.map(([k, n]) => `<kbd>${k}</kbd>${n}`).join(" ");
+    // the sealed refit (the water level) has no fans to switch on
+    if (part === "ESC" && this.dive?.sealed) return { head: "ESCs hot", act: p.mode === "air" ? "Get into the sea: it cools the sinks" : "Ease off: less current", why: "Sealed, no fans: in air only natural convection cools the sinks", always: true };
+    if (part === "Motor" && this.dive && p.mode !== "air") return { head: "Motors hot", act: "Ease off W: less current", why: "Copper heat grows with current² · the potting holds it in", always: true };
+    if (part === "Motor" && this.dive) return { head: "Motors hot", act: "Dive: the sea cools them", why: "Sealed, no fans: in Dubai air the motors only heat up", always: true };
     if (part === "ESC") {
       const fan = p.lastRates?.fan_speed ?? 0, charge = p.coolingCharge !== null;
       if (p.fanHealth() === 0) return { head: "ESCs hot", act: "Fly fast and level", why: p.chargeEmpty ? "No charge left for the fans: only less power cools the ESCs" : "Fans failed: only less power cools the ESCs", always: true };
@@ -676,7 +684,15 @@ export class Hud {
     // line), each for its 4.5 s: on San
     // Francisco the ESCs are handed over within 8 °C of their limit, and that
     // reminder could otherwise fill the whole first 30 s aloft.
-    if (live && (!msg || soft)) {
+    // the water level: its own coaching (coach.js diveCoach) before the heat lines
+    const dc = live && this.dive ? this.dive.coach() : null;
+    if (dc && (!msg || soft || dc.level === "warn")) {
+      const tip = dc.level === "tip" ? (this.tips[dc.id] ??= { on: false, shown: -Infinity, off: -Infinity }) : null;
+      if (!tip) { msg = dc; level = "warn"; tmp = dc.tmp; }
+      else if (!tip.on && p.t - tip.shown >= 30) { msg = dc; level = "tip"; tmp = dc.tmp; tip.shown = p.t; hold = 4500; }
+      for (const [id, t] of Object.entries(this.tips)) { const on = dc.id === id; if (t.on && !on) t.off = p.t; t.on = on; }
+    } else if (this.dive) for (const t of Object.values(this.tips)) { if (t.on) t.off = p.t; t.on = false; }
+    if (live && !this.dive && (!msg || soft)) {
       const esc = p.margins().find((x) => x.label === "ESC");
       const c = coach({
         wind: windAt(p), escMargin: esc ? esc.margin : Infinity,
@@ -782,7 +798,11 @@ export class Hud {
       case "lab": this.showLabEffect(e); break;
       case "rival-failed": this.toast(`${e.name}: ${e.failure.kind === "battery" ? "battery cut-off" : `${e.failure.component.toLowerCase()} thermal cut-out`}`, e.failure.kind === "battery" ? "Its battery reached the reserve and the power was cut." : `Its ${e.failure.component.toLowerCase()} reached ${e.failure.limit} °C and the protection stopped the motors.`, "warn", 5); break;
       case "rival-delivered": this.toast(`${e.name} delivered in ${fmtClock(e.time)}`, "", "", 4); break;
-      case "player-delivered": this.toast(s.tasks && !s.endsAtDrop ? "Back at the hub" : "Package delivered", "", "good", 4); break;
+      case "player-delivered": this.toast(this.dive ? "Landed on the yacht" : s.tasks && !s.endsAtDrop ? "Back at the hub" : "Package delivered", "", "good", 4); break;
+      // the water level (sim/session.js stepDive, sim/hybridDrone.js)
+      case "splash": if (e.hard) { this.popup("−25", "bad"); this.toast(`Hard entry: ${Math.round(e.g)} g`, "Come down slower: under 2 m/s.", "warn", 4); } break;
+      case "pod-delivered": this.popup("Pod handed over", "ok"); this.toast("Rescue pod handed over", `Heavier in the water now: ${(e.after >= 0 ? "+" : "−")}${Math.abs(e.after).toFixed(1)} N.`, "good", 5); break;
+      case "diver-safe": this.popup("Diver safe", "ok"); this.toast("The diver is at the shaft", "They go up slowly, with a stop at 5 m. Breach and fly to the yacht.", "good", 6); break;
       case "player-failed": this.cutout(e.failure); break;
       case "player-crashed": if (this.cutEl && e.crash.height > 0.5) this.cutEl.querySelector(".d2").textContent = `It fell ${Math.round(e.crash.height)} m.`; break;
       default: break;
@@ -839,7 +859,12 @@ export class Hud {
       if (this.quizGate !== g.index) { this.quizGate = g.index; this.quizShown = false; this.quizLead = quizLead(q); }
       quizOn = this.quizShown = (winching && d <= QUIZ_CUE.maxDist) || quizCardOn({ dist: d, closing, lead: this.quizLead, shown: this.quizShown });
     } else { this.quizGate = null; this.quizShown = false; }
-    if (s.mission.free) {
+    const diveObj = this.dive ? this.dive.objective(pos) : null;
+    if (!diveObj) this.objHtml = null;
+    if (diveObj) {
+      if (this.objHtml !== diveObj.html) { this.objHtml = diveObj.html; this.objBody.innerHTML = diveObj.html; }
+      target = diveObj.target;
+    } else if (s.mission.free) {
       this.objBody.innerHTML =`<div class="big">Free flight</div><div class="small">${fx(p.ambient, 0)} °C air, ${p.payload.toFixed(1)} kg payload, ${p.strategy === "Manual" ? `fans ${Math.round(p.control.speed * 100)} %` : `fans ${fanName(p.strategy)}`}</div>`;
     } else if (s.currentTask || (s.tasks && !g && !s.endsAtDrop)) {
       // the pickup and drop-off panel, the same on every level
@@ -920,7 +945,11 @@ export class Hud {
 
     // Drone diagram
     const fanDead = p.fanHealthAt(p.t) < 1, empty = p.chargeEmpty;
-    const { hot: tight } = this.dia.update({ temps: p.temps, ambient: p.ambient, fan: { speed: p.lastRates?.fan_speed ?? 0, dead: fanDead, empty } });
+    // (the water level: no fans on the sealed refit, and the parts sit in air or in the sea)
+    const { hot: tight } = this.dia.update({
+      temps: p.temps, ambient: p.ambient, fan: { speed: p.lastRates?.fan_speed ?? 0, dead: fanDead, empty, none: !!this.dive?.sealed },
+      env: this.dive ? (p.mode === "air" ? null : { label: p.medium === "water" ? "Sea" : "Sea (sinks)", t: p.sea.sea_temp }) : null,
+    });
     // Heat vignette: grows as the tightest part nears its limit, pulses under 3 °C
     const heat = Math.max(0, Math.min(1, (10 - tight.margin) / 10));
     this.vignette.style.opacity = String(heat);
@@ -1027,6 +1056,8 @@ export class Hud {
     this.vAlt.innerHTML = `${Math.round(pos.y)}<small>m</small>`;
     this.vAlt.title = `${Math.round(pos.y - ground)} m above the surface below`;
     this.vSpeed.innerHTML = `${Math.hypot(p.flight.vel.x, p.flight.vel.z).toFixed(1)}<small>m/s</small>`;
+    // the water level writes its readouts over these (depth, current, ballast, mass)
+    this.dive?.update();
 
     // Quiz card (the decision of when it shows is made above, with the objective)
     if (quizOn) {
@@ -1196,9 +1227,9 @@ export class Hud {
       ${row("Heat sink", r.esc_to_sink_W, r.sink_rejection_W, caps[3])}
       ${row("Battery (whole pack)", r.battery_heat_W, r.battery_rejection_W, caps[0])}</table>
       <p>First Law per part: <b>m·c·dT/dt = Q̇ in − Q̇ out</b>.</p>
-      <p>Each motor gets ${(r.branch_power_W * p.P.esc.efficiency).toFixed(0)} W and wastes ${Math.round((1 - p.P.motor.efficiency) * 100)} %. Propeller wash at <b>${fx(r.induced_velocity_m_s)} m/s</b> carries motor heat away.</p>
+      ${this.dive?.balanceNotes(r) ?? `<p>Each motor gets ${(r.branch_power_W * p.P.esc.efficiency).toFixed(0)} W and wastes ${Math.round((1 - p.P.motor.efficiency) * 100)} %. Propeller wash at <b>${fx(r.induced_velocity_m_s)} m/s</b> carries motor heat away.</p>
       <p>Fans at <b>${Math.round(fan * 100)} %</b> push ${(r.air_mass_flow_kg_s * 1000).toFixed(2)} g/s of air through each heat sink. Steady-flow balance: air leaves at <b>${outlet}</b>.</p>
-      <p>Battery current ${r.battery_current_A.toFixed(1)} A gives I²R = ${r.battery_heat_W.toFixed(1)} W.</p>`;
+      <p>Battery current ${r.battery_current_A.toFixed(1)} A gives I²R = ${r.battery_heat_W.toFixed(1)} W.</p>`}`;
   }
 
   // ------------------------------------------------------------ telemetry (T)
@@ -1247,6 +1278,7 @@ export class Hud {
       ${row("Channel Reynolds number", r.sink_Re ? Math.round(r.sink_Re) : "–", r.sink_Re ? " laminar" : "")}
       ${row("h in the channel", r.sink_h_W_m2K ? fx(r.sink_h_W_m2K) : "–", r.sink_h_W_m2K ? " W/m²K" : "")}
       ${row("Air out", Number.isFinite(r.air_outlet_C) ? fx(r.air_outlet_C) : "–", Number.isFinite(r.air_outlet_C) ? " °C" : "")}
+      ${this.dive?.telemetryRows(row, sec) ?? ""}
       ${sec("First Law, whole aircraft")}
       ${row("Heat stored in parts", fx(stored / 1000, 2), " kJ")}
       ${row("Energy residual", residual.toExponential(1), " J")}

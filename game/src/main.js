@@ -14,12 +14,14 @@ import { Input } from "./ui/input.js";
 import { Session, DT } from "./sim/session.js";
 import { TEST_RANGE, FLIGHTS } from "./sim/missions.js";
 import { AIPilot } from "./sim/ai.js";
+import { DivePilot } from "./sim/divePilot.js";
 import { GameAudio } from "./ui/audio.js";
 import { Tutorial } from "./ui/tutorial.js";
 import { Intro } from "./render/intro.js";
 import { Reveal } from "./render/reveal.js";
 import { showHowto } from "./ui/howtoCard.js";
 import { hasHowto } from "./sim/howto.js";
+import { refitFor } from "./sim/refit.js";
 
 const canvas = document.getElementById("view");
 const hudRoot = document.getElementById("hud");
@@ -113,6 +115,7 @@ function start() {
     "los-angeles": { kind: "la-wheel", hover: 24 },
     paris: { kind: "eiffel", hover: 28 },
     giza: { kind: "giza-khafre", hover: 20 },
+    dubai: { kind: "sail", hover: 24 },
   };
   const MENU_SCENES = FLIGHTS.map((m) => ({ map: m.map, route: m.route, ambient: m.ambient, theme: m.theme, focus: MENU_FOCUS[m.map] ?? null }));
   let menuScene = -1;
@@ -216,7 +219,8 @@ function start() {
     game.howto?.remove(); game.howto = null;
     game.setup = { mission, opts };
     game.session = new Session(mission, opts);
-    scene.load(game.session);
+    // the water level's drone wears its waterproof refit (opts.refit)
+    scene.load(game.session, { refit: refitFor(mission, opts) });
     scene.setXray(false);
     hud.engineer = true;
     hud.build(game.session);
@@ -290,6 +294,13 @@ function start() {
   input.on("KeyF", () => toggleFullscreen());
   input.on("KeyM", () => { const m = audio.toggleMute(); music?.setEnabled(!m); if (game.state === "play") hud.toast(m ? "Sound off" : "Sound on", "Press M to toggle.", "", 2); });
   input.on("KeyR", () => { if (game.state === "play") hud.radar.classList.toggle("off"); });
+  // the water level: B floods or blows the ballast tank (races use B for boost)
+  input.on("KeyB", () => {
+    const p = game.session?.player;
+    if (game.state !== "play" || !p?.toggleBallast || p.finished) return;
+    const mode = p.toggleBallast();
+    hud.toast(mode === "flood" ? "Ballast: flood" : "Ballast: blow", "", "", 1.6);
+  });
   // preventDefault: otherwise the same key press goes on to "click" the
   // results screen's focused Fly again button and starts a new flight
   input.on("Enter", (e) => { if (game.state === "play" && game.session?.mission.free) { e.preventDefault?.(); endTest(); } });
@@ -368,7 +379,8 @@ function start() {
 
     if (game.state === "play" && s) {
       let stick = input.update(dtReal);
-      if (autopilot) { const g = s.guidance(); stick = autopilot.input(s.player, g.target, g.landing); }
+      if (autopilot instanceof DivePilot) stick = autopilot.input(s);
+      else if (autopilot) { const g = s.guidance(); stick = autopilot.input(s.player, g.target, g.landing); }
       let simDt = dtReal;
       if (game.countdown !== null) {
         const before = game.countdown;
@@ -468,5 +480,8 @@ function start() {
     for (let i = 0; i < n; i++) { virtualNow += 1000 / 60; tick(1 / 60, virtualNow); }
   }
   window.__aerotherm = { setIntros: (on) => { introsOn = !!on; }, setHowtos: (on) => { howtosOn = !!on; }, setCutscenes: (on) => { screens.cutscenesOn = !!on; }, skipIntro, setReveals: (on) => { revealsOn = !!on; }, skipReveal, music: () => music, audio, game, scene, hud, input, screens, progress, beginFlight, toMenu, endTest, advance, realtime: () => { manual = false; },
-    autopilot: (on, opts = { aggression: 0.85, climbStyle: "paced", heatCaution: 8 }) => { autopilot = on ? new AIPilot(opts) : null; } };
+    autopilot: (on, opts = { aggression: 0.85, climbStyle: "paced", heatCaution: 8 }) => { autopilot = on ? new AIPilot(opts) : null; },
+    // the water level's keyboard pilot (src/sim/divePilot.js), for the play-tests
+    divePilot: (on, opts = {}) => { autopilot = on ? new DivePilot(opts) : null; },
+    missionById: (id) => FLIGHTS.find((m) => m.id === id) ?? null };
 }

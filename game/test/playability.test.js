@@ -46,8 +46,11 @@ test("every level is a short, dense flight: 1 to about 4 minutes for a quick pil
     assert.equal(r.status, "delivered", m.id);
     // First Delivery (the first hop) and Street Race (one lap) take about
     // 2 minutes; the San Francisco relay (1.4 km and its pickup) about 2:35;
-    // Dinner Rush (four orders, 2.1 km) a little over 4 (measured 4:22)
-    const cap = { "dinner-rush": 290 }[m.id] ?? 240;
+    // Dinner Rush (four orders, 2.1 km) a little over 4 (measured 4:22).
+    // Atlantis Rescue is the long one (measured 5:40): 0.9 km in the air,
+    // 0.5 km swum at most 2.5 m/s (the motors' 30 A, physics/swim.js) and
+    // 129 m at the diver's scooter speed (test/dive.test.js)
+    const cap = { "dinner-rush": 290, "deep-dive": 360 }[m.id] ?? 240;
     assert.ok(r.time > (["first-delivery", "street-race"].includes(m.id) ? 60 : 90) && r.time < cap, `${m.id}: ${r.time} s`);
   }
 });

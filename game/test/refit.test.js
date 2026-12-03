@@ -1,0 +1,176 @@
+// The waterproof refit step (src/sim/refit.js, src/render/refitParts.js):
+// the kit -> the preset the flight gets, the build sheet's masses against
+// the model's refitMass, the trade-off numbers against the spec
+// (docs/aquatic_model.md §5, §8), the "no dive unsealed" rule, and the
+// refit geometry against the spec's dimensions.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  REFIT_KITS, DEFAULT_REFIT, needsRefit, refitPreset, refitFlightOptions, refitFor, kitFacts, kitCard, refitSteps,
+  buildSheetMass, sealedKit, stepDone, podFacts, herFacts,
+} from "../src/sim/refit.js";
+import { REFITS, refitMass, hoverThrottle, displacedVolume } from "../src/physics/aquatic.js";
+import { makeParams, aircraftMass } from "../src/physics/params.js";
+import { MISSIONS } from "../src/sim/missions.js";
+import { refitLayout, refitBranches, TANK_D } from "../src/render/refitParts.js";
+import { layout } from "../src/render/droneParts.js";
+
+const P = makeParams();
+const allDone = (steps) => {
+  const d = {};
+  for (const st of steps) {
+    if (st.kind === "remove") for (const r of st.remove) d[`${st.id}:${r.type}`] = true;
+    else d[st.id] = st.slots.length;
+  }
+  return d;
+};
+
+test("kits are the model's presets; her unchanged drone is never one", () => {
+  assert.deepEqual(REFIT_KITS, ["filled", "unfilled", "fans", "aluminium"]);
+  assert.equal(DEFAULT_REFIT, "filled");
+  for (const k of REFIT_KITS) assert.equal(refitPreset(k), REFITS[k]);
+  assert.throws(() => refitPreset("none"), /cannot dive/);
+  assert.throws(() => refitPreset("titanium"), RangeError);
+  // each non-standard kit changes exactly one thing from the standard (§8)
+  const base = REFITS.filled, keys = ["potting", "fans", "hull", "ballast", "pod"];
+  for (const k of ["unfilled", "fans", "aluminium"]) {
+    const diff = keys.filter((x) => REFITS[k][x] !== base[x]);
+    assert.equal(diff.length, 1, `${k} differs in ${diff}`);
+  }
+});
+
+test("the choice reaches the flight as a plain preset name", () => {
+  const m = { id: "w", refit: true, defaultStrategy: "Optimized", payload: 2.0, ambient: 41.9 };
+  for (const k of REFIT_KITS) {
+    const o = refitFlightOptions(m, k);
+    assert.equal(o.refit, k);
+    assert.equal(typeof o.refit, "string");
+    assert.equal(REFITS[o.refit], refitPreset(k));
+    assert.equal(o.strategy, "Optimized");
+    assert.equal(o.design, null);
+  }
+  assert.throws(() => refitFlightOptions(m, "none"));
+  // the renderer: the chosen kit on the water level, the standard if none came, nothing elsewhere
+  assert.equal(refitFor(m, { refit: "aluminium" }), "aluminium");
+  assert.equal(refitFor(m, {}), "filled");
+  assert.equal(refitFor({ ...m, refit: undefined, aquatic: true }, null), "filled");
+  assert.equal(refitFor({ id: "x" }, { refit: "fans" }), null);
+});
+
+test("only the water level has the refit step", () => {
+  assert.equal(needsRefit({ aquatic: true }), true);
+  assert.equal(needsRefit({ refit: true }), true);
+  assert.equal(needsRefit({ refit: "filled" }), false);   // the flag, not a kit name
+  assert.equal(needsRefit(null), false);
+  for (const m of MISSIONS) assert.equal(needsRefit(m), !!(m.aquatic || m.refit === true), m.id);
+  for (const m of MISSIONS.filter((x) => x.map !== "dubai")) assert.equal(needsRefit(m), false, `${m.id} is an air level`);
+});
+
+test("the build sheet sums to the model's refitMass for every kit", () => {
+  for (const k of REFIT_KITS) {
+    const steps = refitSteps(k, P);
+    assert.ok(Math.abs(buildSheetMass(steps, {}, P) - aircraftMass(P, false)) < 1e-12, "starts at her empty drone");
+    const full = buildSheetMass(steps, allDone(steps), P);
+    assert.ok(Math.abs(full - refitMass(REFITS[k], P)) < 1e-9, `${k}: ${full} vs ${refitMass(REFITS[k], P)}`);
+    assert.ok(Math.abs(full - kitFacts(k).mass) < 1e-9);
+  }
+  // §5.1: 5.705 -> 7.085 kg for the standard refit
+  assert.ok(Math.abs(refitMass(REFITS.filled) - 7.085) < 0.001);
+  assert.ok(Math.abs(herFacts().mass - 5.705) < 0.001);
+  // aluminium +260 g, fans kept +80 g (§8 R3b, R2b)
+  assert.ok(Math.abs(kitFacts("aluminium").massDelta - 0.26) < 1e-9);
+  assert.ok(Math.abs(kitFacts("fans").massDelta - 0.08) < 1e-9);
+});
+
+test("the essential parts: strip motors, fans, shell; fit hull, four potted motors, tank, pod", () => {
+  const steps = refitSteps("filled", P);
+  assert.deepEqual(steps.map((s) => s.id), ["strip", "drybox", "motors", "ballast", "pod"]);
+  assert.deepEqual(steps[0].remove.map((r) => [r.type, r.n]), [["motor", 4], ["fan", 4], ["shell", 1]]);
+  assert.deepEqual(steps.slice(1).map((s) => [s.piles[0].type, s.slots.length]), [["hull", 1], ["potted", 4], ["tank", 1], ["rescuepod", 1]]);
+  // the potting the motor step offers follows the kit
+  assert.equal(refitSteps("unfilled", P)[2].piles[0].potting, "unfilled");
+  assert.match(refitSteps("aluminium", P)[1].piles[0].label, /Aluminium/);
+});
+
+test("no dive unsealed: the flight can't start until every step is done", () => {
+  const steps = refitSteps("fans", P);
+  assert.throws(() => sealedKit("fans", steps, {}), /Not sealed/);
+  const d = allDone(steps);
+  assert.equal(sealedKit("fans", steps, d), "fans");
+  for (const st of steps) {
+    const partial = { ...d };
+    if (st.kind === "remove") delete partial[`${st.id}:${st.remove[1].type}`];
+    else partial[st.id] = st.slots.length - 1;
+    assert.equal(stepDone(st, partial), false);
+    assert.throws(() => sealedKit("fans", steps, partial), new RegExp(st.title));
+  }
+  assert.throws(() => sealedKit("none", steps, d));
+});
+
+test("trade-off numbers match the spec (§5.1, §8, RC-6)", () => {
+  const f = kitFacts("filled"), u = kitFacts("unfilled"), fa = kitFacts("fans"), al = kitFacts("aluminium");
+  assert.equal(f.ambient, 41.9);
+  assert.ok(Math.abs(f.throttle - 0.6943) < 1e-4, f.throttle);
+  assert.ok(Math.abs(f.hoverPowerW - 922) < 1, f.hoverPowerW);
+  assert.ok(Math.abs(f.thrustToWeight - 1.479) < 0.001);
+  assert.equal(Math.round(f.motorLimitS), 98);                // spec: 98 s
+  assert.equal(Math.round(u.motorLimitS), 67);                // spec: 67 s
+  assert.ok(Math.abs(f.escLimitS - 328) < 1, f.escLimitS);    // spec: 328 s (first logged second)
+  assert.ok(Math.abs(f.motorEndC - 91.3) < 0.15);             // spec: steady 91.3 °C
+  assert.ok(Math.abs(u.motorEndC - 128) < 0.5);               // spec: 128 °C
+  assert.ok(Math.abs(f.sealKW - 0.166) < 0.001 && Math.abs(u.sealKW - 0.83) < 0.005);
+  assert.ok(Math.abs(f.batteryG - 0.174) < 0.001);            // §7: 0.258 -> 0.174 W/K
+  // the fans kit keeps the ESCs cooler in air; its own +80 g is in its throttle
+  assert.ok(fa.escLimitS > f.escLimitS + 150 && fa.throttle > f.throttle);
+  // neutral at half tank, +2.0 N with it blown (§5.2); aluminium sinks even blown
+  assert.ok(Math.abs(f.netHalfN) < 0.01, f.netHalfN);
+  assert.ok(Math.abs(f.netBlownN - 2.0) < 0.05);
+  assert.ok(al.netBlownN < 0 && al.netHalfN < f.netHalfN);
+  // her drone: 57 % hover; the refit's 69 %
+  assert.ok(Math.abs(herFacts().throttle - 0.5697) < 1e-4);
+  // the cards show these same numbers
+  assert.deepEqual(kitCard("filled").key, [["Motors 80 °C", "98 s"], ["ESCs 85 °C", `${Math.round(f.escLimitS)} s`]]);
+  assert.equal(kitCard("unfilled").key[0][1], "67 s");
+  assert.equal(kitCard("fans").key[1][1], "+80 g");
+  assert.equal(kitCard("aluminium").key[1][1], `−${Math.abs(al.netBlownN).toFixed(1)} N`);
+  // the pod (§5.2): 2.37 L, 845 kg/m³, 0.43 kg heavier once handed over
+  const pod = podFacts();
+  assert.ok(Math.abs(pod.density - 845) < 1 && Math.abs(pod.heavierAfterDropKg - 0.426) < 0.001);
+});
+
+test("refit geometry follows the spec's dimensions and fits", () => {
+  const R = REFITS.filled, L = refitLayout(P, R), base = layout(P);
+  assert.equal(L.R, 0.1143 / 2);
+  assert.ok(Math.abs(2 * L.half - (0.300 + 2 * 0.027)) < 1e-12, "tube + two flanges");
+  // slung under the bottom plate (props above the hull, §5.2) and clear of the ground
+  assert.ok(L.hullY + L.R <= -0.014 - 0.003);
+  assert.ok(L.podY - L.podR > base.groundY + 0.005, `pod bottom ${L.podY - L.podR} vs ground ${base.groundY}`);
+  assert.ok(base.propY > L.hullY + L.R);
+  // the pod capsule holds exactly the spec's 2.367 L
+  const v = Math.PI * L.podR ** 2 * L.podLen + (4 / 3) * Math.PI * L.podR ** 3;
+  assert.ok(Math.abs(v - R.pod_volume) < 1e-9);
+  // the tank is 400 ml and fits the 101.6 mm bore; battery, ESCs and tank don't overlap along the tube
+  assert.ok(Math.abs((Math.PI / 4) * TANK_D ** 2 * L.tankL - R.tank_volume) < 1e-12);
+  assert.ok(TANK_D / 2 + 0.006 < L.Ri);
+  assert.ok(Math.hypot(P.battery.width / 2, P.battery.height / 2 + 0.004) < L.Ri, "battery section fits the bore");
+  const tankFront = L.tankZ - L.tankL / 2, tankBack = L.tankZ + L.tankL / 2;
+  const batFront = L.batteryZ - P.battery.length / 2, batBack = L.batteryZ + P.battery.length / 2;
+  assert.ok(tankFront > -L.escZ + 0.004 && tankBack < batFront && batBack < L.escZ - 0.004);
+  // two 40 x 40 mm sinks per end cap, inside the cap
+  for (const b of refitBranches(P, R)) {
+    assert.ok(Math.hypot(Math.abs(b.sink.x) + P.heatsink.width / 2, P.heatsink.length / 2) < L.R);
+    assert.equal(Math.abs(b.sink.z), L.half);
+  }
+  // the volume the model budgets includes this hull envelope (§5.2)
+  assert.ok(displacedVolume(R) > Math.PI * L.R ** 2 * 2 * L.half);
+  assert.ok(Number.isFinite(hoverThrottle(refitMass(R))));
+});
+
+test("the numbers follow the level's air (spec RC-6 table: motor to 80 °C at 38 / 45 °C)", () => {
+  assert.equal(Math.round(kitFacts("filled", { ambient: 45 }).motorLimitS), 82);
+  assert.equal(Math.round(kitFacts("filled", { ambient: 38 }).motorLimitS), 126);
+  assert.ok(Math.abs(kitFacts("filled", { ambient: 45 }).escLimitS - 298) < 1);
+  // the steps' numbers come from the same air
+  assert.equal(refitSteps("filled", P, { ambient: 45 })[2].stats[2][0], "82 s");
+});

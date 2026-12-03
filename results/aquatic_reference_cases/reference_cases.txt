@@ -1,0 +1,232 @@
+
+======================================================================
+1. ENVIRONMENT (spec 2, RC-1)
+======================================================================
+summer 33C S40 {'t': '33', 'S': '40', 'rho': '1024.7', 'cp': '3979.3', 'k': '0.61909', 'mu': '0.00081889', 'nu': '7.9912e-07', 'alpha': '1.5182e-07', 'Pr': '5.2635', 'beta': '0.00035028'}
+winter 21C S40 {'t': '21', 'S': '40', 'rho': '1028.5', 'cp': '3973.9', 'k': '0.60283', 'mu': '0.001063', 'nu': '1.0336e-06', 'alpha': '1.475e-07', 'Pr': '7.0076', 'beta': '0.00025646'}
+rho_w(33,40) = 1024.7433 kg/m3 (pure-water part 994.62)
+density ratio rho_w/rho_a = 865.5; sqrt = 29.42
+water/air: k x23.5, rho cp x3427, nu 1/19.6, Pr x7.4
+Dubai Aug air: 41.9 C, dew 27.2 C -> e=3609 Pa, es=8165 Pa, RH=44.2 %
+moist air density at 41.9 C: 1.1053 vs model 1.184 (-6.6 %)
+depth   0.0 m: gauge    0.0 kPa, abs 1.013 bar
+depth   3.0 m: gauge   30.2 kPa, abs 1.315 bar
+depth  10.5 m: gauge  105.6 kPa, abs 2.069 bar
+depth  15.0 m: gauge  150.8 kPa, abs 2.521 bar
+depth  20.0 m: gauge  201.1 kPa, abs 3.024 bar
+depth  30.0 m: gauge  301.6 kPa, abs 4.029 bar
+salinity: rho(33, 35) = 1021.0 -> Gulf floats 0.37 % more
+pure water 25 C: rho 996.89 (IAPWS 997.05), mu 8.9015e-04 (8.90e-4), p_sat 3169.2 Pa (3169.9), h_fg 2441.8 kJ/kg (2441.7)
+
+======================================================================
+2. HER AIR PROPULSION -> PROP COEFFICIENTS AND MOTOR CIRCUIT (spec 4.1, 4.5)
+======================================================================
+Kt = 0.02387 N m/A
+thr 0.50: T= 12.26 N rpm=4500 CT=0.0873 CP(her eta)=0.0230 CP(circuit)=0.0252 eta_m(circuit)=0.823
+thr 0.65: T= 15.98 N rpm=5200 CT=0.0853 CP(her eta)=0.0238 CP(circuit)=0.0268 eta_m(circuit)=0.846
+thr 0.75: T= 19.12 N rpm=5800 CT=0.0820 CP(her eta)=0.0226 CP(circuit)=0.0258 eta_m(circuit)=0.856
+thr 0.85: T= 23.24 N rpm=6400 CT=0.0819 CP(her eta)=0.0221 CP(circuit)=0.0254 eta_m(circuit)=0.863
+thr 1.00: T= 25.69 N rpm=6700 CT=0.0826 CP(her eta)=0.0228 CP(circuit)=0.0263 eta_m(circuit)=0.865
+mean CT=0.0838, CP(her)=0.0228, CQ=0.00364
+torque per thrust Q/T = 16.52 mm; (I-I0)/T = 0.692 A/N
+baseline mass 5.7047 kg, hover T/motor 13.991 N, throttle 0.5697, branch 161.63 W, rpm 4825, total 647 W
+hover: Q=0.2327 N m, I_m=11.05 A, her motor heat=39.20 W, circuit=23.86 W -> k_cal=1.643
+her ESC heat=4.849 W -> R_esc=39.7 mOhm
+
+======================================================================
+3. WATER PROPULSION (spec 4.2-4.4, 4.6, RC-2, RC-10)
+======================================================================
+same-thrust rpm by similarity from her 4825 rpm: 164.0 rpm
+blade Re(0.75R, c=0.1D): air 1.76e+05; water 1.17e+05
+ideal power ratio same thrust = sqrt(rho_a/rho_w) = 0.0340 (1/29.4)
+model operating point at 13.99 N (mean C_T): air 4907 rpm, water 166.8 rpm; torque 0.2312 N m both; current 10.98 A both
+  water: shaft 4.04 W, motor heat 14.17 W, ESC heat 4.79 W, branch 23.0 W; air her shaft 117.6 W
+I_m=18.7 A -> T=25.1 N/motor (2.56 kgf), rpm=224, shaft 9.7 W, motor heat (25 C copper) 39.7 W, ESC heat 13.9 W, duty 0.082
+I_m=30.0 A -> T=41.5 N/motor (4.23 kgf), rpm=287, shaft 20.6 W, motor heat (25 C copper) 100.6 W, ESC heat 35.8 W, duty 0.123
+sigma_tip at 100 rpm: depth 0.2 m 48.26; depth 10 m 96.57
+sigma_tip at 164 rpm: depth 0.2 m 17.94; depth 10 m 35.91
+sigma_tip at 287 rpm: depth 0.2 m 5.86; depth 10 m 11.72
+sigma_tip at 300 rpm: depth 0.2 m 5.36; depth 10 m 10.73
+sigma_tip at 500 rpm: depth 0.2 m 1.93; depth 10 m 3.86
+sigma_tip at 800 rpm: depth 0.2 m 0.75; depth 10 m 1.51
+rpm at sigma_tip=1.5 (0.2 m depth): 567 rpm
+Loon 8in: CT air 0.0957, CT water 0.0702, ratio 0.73
+Loon 12in 12 N @800 rpm -> CT=0.0078; sigma_tip 800 rpm 0.2 m: 1.23
+Loon 8in 'cavitation' at 200 rpm, 0.2 m deep: sigma=44.2
+spec 4.6, raw circuit (k_cal = 1, copper at 25 C), 6.40 N per motor (swim 1 m/s):
+  15 in: rpm 113, I_m 5.73 A, shaft 1.25 W, copper 2.20 W, motor in 3.8 W, sigma 37.9, eRPM 1354
+   8 in: rpm 397, I_m 3.66 A, shaft 2.35 W, copper 0.90 W, motor in 4.5 W, sigma 10.8, eRPM 4761
+   6 in: rpm 705, I_m 3.07 A, shaft 3.13 W, copper 0.63 W, motor in 6.1 W, sigma 6.1, eRPM 8465
+props entering water at refit hover 5466 rpm: torque x865, 248.2 N m -> 10397 A
+
+======================================================================
+4. MASS / VOLUME BUDGET (spec 5.1, 5.2)
+======================================================================
+base 5.7047 kg -> refit 7.0847 kg (+1380 g)
+refit hover T/motor 17.38 N = 1.772 kgf, throttle 0.6943, branch 230.5 W (922 W, +43 %), T/W max 1.479 (base 1.836)
+baseline hover endurance to the 20 % reserve (177.6 Wh): terminal 647 W -> 16.5 min; her accounting incl. pack I2R (657 W) -> 16.2 min
+refit hover endurance to the 20 % reserve (177.6 Wh): terminal 922 W -> 11.6 min; her accounting incl. pack I2R (943 W) -> 11.3 min
+R3b aluminium hull (+260 g): hover throttle 0.7146 (+0.0203)
+R6 prop guards (+200 g): hover throttle 0.7099 (+0.0156)
+R4 ballast system (250 g): hover throttle +0.0195
+outside solids 0.914 L; hull envelope 3.632 L; hull internal 2.43 L
+neutral needs 6.914 L at rho 1024.7; payload pod must displace 2.367 L -> density 845 kg/m3; design value 2.367 L, net buoyancy at half tank -0.0037 N
+winter (rho 1028.5) neutral volume 6.888 L -> difference 25 ml
+battery 0.678 L, section diagonal 87.9 mm vs bore 101.6 mm
+tank trim range +-2.01 N
+pod drop: 2.367 L x 1024.7 = 2.426 kg vs 2.0 kg -> 0.426 kg heavy (-4.18 N net)
+RC-3b: un-hulled potted drone 5.665 kg displacing 3.77 L -> 1.81 kg heavy
+
+======================================================================
+5. HEAT-TRANSFER COEFFICIENTS (spec 3.2, 3.3, 3.5)
+======================================================================
+motor water    0.0 rpm, T  0.00 N, can 43 C: h=670 (natural; rot 0 Re 0, CB 0, nat 670); if Re=wD^2/nu: rot 0
+motor water    0.0 rpm, T  0.00 N, can 53 C: h=872 (natural; rot 0 Re 0, CB 0, nat 872); if Re=wD^2/nu: rot 0
+motor water   56.4 rpm, T  1.60 N, can 33.3 C: h=1264 (rotation; rot 1264 Re 7384, CB 1039, nat 226); if Re=wD^2/nu: rot 2025
+motor water  112.9 rpm, T  6.40 N, can 34.2 C: h=2026 (rotation; rot 2026 Re 14781, CB 1513, nat 338); if Re=wD^2/nu: rot 3247
+motor water  164.0 rpm, T 13.99 N, can 53 C: h=2612 (rotation; rot 2612 Re 21471, CB 1881, nat 872); if Re=wD^2/nu: rot 4185
+motor water  287.2 rpm, T 41.46 N, can 57.9 C: h=3824 (rotation; rot 3824 Re 37600, CB 2570, nat 956); if Re=wD^2/nu: rot 6126
+her Saemi motor h in air at throttle 0.5697: 254 W/m2K, G 1.231 W/K
+her Saemi motor h in air at throttle 0.6943: 288 W/m2K, G 1.394 W/K
+motor natural in air dT=20: Churchill-Chu 5.3 (her 8)
+motor natural in air dT=40: Churchill-Chu 6.3 (her 8)
+sink water natural, sink at 36 C: h=447, eta 0.765, G 4.3 W/K
+sink water natural, sink at 43 C: h=629, eta 0.703, G 5.7 W/K
+sink water natural, sink at 53 C: h=787, eta 0.658, G 6.8 W/K
+sink water swim 0.5 m/s: h=2828 (Re_L 2.5e+04), eta 0.396, G 17.3 W/K
+sink natural AIR dT=20: Bar-Cohen h=4.09 (her 5.0)
+sink natural AIR dT=60: Bar-Cohen h=8.02 (her 5.0)
+her air passive G = 0.0596 W/K (fin-weighted 0.0594, eta 0.996); fans 100 %: 0.142 W/K
+R_seal (0.5 mm): filled 0.166 K/W, unfilled 0.829 K/W; A_stator 30.2 cm2; A_lat 48.45 cm2
+
+======================================================================
+6. STEADY STATES IN 33 C WATER, FILLED POTTING (RC-3, RC-4)
+======================================================================
+swim 0.5 m/s: T/motor 1.60 N rpm 56 I_m 2.41 A | Q_m 0.96 W h 1265 G 3.04 W/K -> Tm 33.3 C | Q_e 0.23 W -> Te 33.1 C | all 4: 5.4 W, duty 0.014
+swim 1.0 m/s: T/motor 6.40 N rpm 113 I_m 5.73 A | Q_m 4.35 W h 2026 G 3.74 W/K -> Tm 34.2 C | Q_e 1.31 W -> Te 33.7 C | all 4: 27.6 W, duty 0.031
+no buoyancy hull, hold depth (1.81 kg heavy): T/motor 4.43 N rpm 94 I_m 4.36 A | Q_m 2.67 W h 1787 G 3.55 W/K -> Tm 33.8 C | Q_e 0.76 W -> Te 33.7 C | all 4: 16.6 W, duty 0.024
+30 A current limit: T/motor 41.46 N rpm 287 I_m 30.00 A | Q_m 113.41 W h 3823 G 4.55 W/K -> Tm 57.9 C | Q_e 35.76 W -> Te 57.7 C | all 4: 679.1 W, duty 0.135
+
+======================================================================
+7. COOL-DOWN AFTER A DIVE, PROPS STOPPED (RC-5)
+======================================================================
+motor 80 C -> 60 C in 16.6 s, 45 C in 44.6 s, 40 C in 65.9 s, 35 C in 126.1 s
+ESC 85 C (sink 81 C) -> 60 C in 11.8 s, 45 C in 24.7 s, 40 C in 33.7 s, 35 C in 56.6 s
+at the start: motor h 979 at can 59.3 C (node 80 C), G_m 2.65 W/K
+air, her h_natural 8: tau 1174 s; 80->45 C at 41.9 C: 2946 s
+ESC+sink passive air time constant: 740 s
+motor Biot (h 1000, Lc 5.16 mm, k 50): 0.103
+
+======================================================================
+8. BATTERY IN THE HULL (spec 7)
+======================================================================
+her G = 0.2578 W/K; acrylic hull: G air 0.1738, G water 0.2380 W/K; aluminium: 0.1834 / 0.2563
+refit hover: I 41.5 A, Q_b 20.7 W, 0.83 K/min adiabatic
+battery in water: tau 6285 s (105 min)
+
+======================================================================
+9. WET EXIT: EVAPORATION (spec 6, RC-9)
+======================================================================
+Le = 0.850; wet-bulb at 41.9 C / dew 27.2 C: 30.15 C
+motor Ts 45: h 288, h_m 0.2695 m/s, rho_v 0.06403 vs 0.02482, flux 10.57 g/m2s, q_evap 25.3 kW/m2 (123 W on A_lat), sensible 0.89 kW/m2; a 0.1 mm film lasts 9.5 s locally
+motor Ts 60: h 288, h_m 0.2695 m/s, rho_v 0.12712 vs 0.02482, flux 27.57 g/m2s, q_evap 65.0 kW/m2 (315 W on A_lat), sensible 5.21 kW/m2; a 0.1 mm film lasts 3.6 s locally
+0.1 mm film on the whole motor: 0.80 g -> 1.91 kJ -> at most 25.5 K; sink film 1.19 g
+sink 50 C passive (h 5): q_evap 628 W/m2 vs sensible 41 W/m2
+film 0.05 mm on 0.6 m2: 30 g (0.4 %); hover throttle +0.0023; T/W 1.473
+film 0.1 mm on 0.6 m2: 60 g (0.8 %); hover throttle +0.0047; T/W 1.466
+film 0.2 mm on 0.6 m2: 120 g (1.7 %); hover throttle +0.0094; T/W 1.454
+
+======================================================================
+10. HYDROSTATICS, DRAG, ENTRY, EXIT (spec 5.3-5.6)
+======================================================================
+terminal vertical speed, net 1.47 N: CdA 0.05 0.240, CdA 0.10 0.169 m/s
+terminal vertical speed, net 2.0 N: CdA 0.05 0.279, CdA 0.10 0.198 m/s
+swim 0.3 m/s: drag 2.3 N (0.58 N/motor), Re(0.65 m) 2.44e+05
+swim 0.5 m/s: drag 6.4 N (1.60 N/motor), Re(0.65 m) 4.07e+05
+swim 1.0 m/s: drag 25.6 N (6.40 N/motor), Re(0.65 m) 8.13e+05
+swim 1.5 m/s: drag 57.6 N (14.41 N/motor), Re(0.65 m) 1.22e+06
+air 10 m/s: drag 2.96 N, Re 4.16e+05
+max swim speed at 4 x 41.5 N: 2.54 m/s; added mass 3.54 kg
+entry, a=0.1 m: 1.0 m/s 0.2 g, 2.0 m/s 0.8 g, 5.0 m/s 4.9 g
+entry, a=0.2 m: 1.0 m/s 0.8 g, 2.0 m/s 3.1 g, 5.0 m/s 19.7 g
+ballistic coast at 0.5 m/s 1.3 cm, 1 m/s 5.1 cm; to lift 0.15 m: 1.72 m/s
+depth 10.5 m: hoop stress 0.95 MPa; 300 ml bladder -> 147 ml
+depth 20 m: hoop stress 1.81 MPa; 300 ml bladder -> 101 ml
+
+======================================================================
+11. DUBAI AIR LEG WITH HER ENGINE, UNCHANGED (RC-6)
+======================================================================
+refit sealed ESC (passive) @ 0.6943: ESC 85 C at 328.0 s; motor 80 C at 162.0 s, motor at 900 s 82.0 C
+fans continuous @ 0.6943: ESC 85 C at 550.0 s; motor 80 C at 162.0 s, motor at 900 s 82.0 C
+her mission, passive, 41.9 C: peaks ESC 98.7, motor 78.8; limits met False
+her mission, continuous, 41.9 C: peaks ESC 80.0, motor 78.8; limits met True
+her mission, optimized, 41.9 C: peaks ESC 81.5, motor 78.8; limits met True
+
+======================================================================
+12. MOTOR TIME-TO-LIMIT IN AIR (RC-7, closed form)
+======================================================================
+no potting @ 0.6943, 41.9 C: G 1.394 W/K, steady 82.0 C, time to 80 C 161 s
+filled     @ 0.6943, 41.9 C: G 1.132 W/K, steady 91.3 C, time to 80 C 98 s
+unfilled   @ 0.6943, 41.9 C: G 0.647 W/K, steady 128.3 C, time to 80 C 67 s
+pod delivered: mass 5.085 kg, throttle 0.5085, 523 W, steady motor (filled) 74.6 C
+ambient 30.0: motor->80 C [pod+filled, pod no potting, no pod+filled] = ['never', 'never', 'never'] s; ESC passive->85 C at 454.0 s
+ambient 35.0: motor->80 C [pod+filled, pod no potting, no pod+filled] = [161, 'never', 'never'] s; ESC passive->85 C at 399.0 s
+ambient 38.0: motor->80 C [pod+filled, pod no potting, no pod+filled] = [126, 'never', 'never'] s; ESC passive->85 C at 367.0 s
+ambient 41.9: motor->80 C [pod+filled, pod no potting, no pod+filled] = [98, 161, 'never'] s; ESC passive->85 C at 328.0 s
+ambient 45.0: motor->80 C [pod+filled, pod no potting, no pod+filled] = [82, 111, 'never'] s; ESC passive->85 C at 298.0 s
+
+======================================================================
+13. AIR -> WATER -> AIR CYCLE (RC-8, aquatic.simulate_hybrid)
+======================================================================
+A: filled potting, wet exit
+   t=   0 s [air  ] batt  41.9  ESC  41.9  motor  41.9  sink  41.9  films 0.00/0.00 g
+   t=  60 s [air  ] batt  42.7  ESC  52.0  motor  71.3  sink  50.1  films 0.00/0.00 g
+   t= 150 s [water] batt  44.0  ESC  64.5  motor  86.1  sink  62.4  films 0.00/0.00 g
+   t= 160 s [water] batt  43.9  ESC  47.9  motor  68.6  sink  34.7  films 0.00/0.00 g
+   t= 180 s [water] batt  43.9  ESC  35.8  motor  49.0  sink  33.3  films 0.00/0.00 g
+   t= 210 s [water] batt  43.9  ESC  33.3  motor  38.0  sink  33.0  films 0.00/0.00 g
+   t= 270 s [air  ] batt  43.8  ESC  33.1  motor  33.7  sink  33.0  films 0.80/1.19 g
+   t= 300 s [air  ] batt  44.2  ESC  38.1  motor  43.6  sink  35.9  films 0.28/1.17 g
+   t= 330 s [air  ] batt  44.6  ESC  41.4  motor  55.8  sink  38.9  films 0.00/1.14 g
+   t= 360 s [air  ] batt  45.0  ESC  43.9  motor  68.7  sink  41.2  films 0.00/1.10 g
+   t= 420 s [air  ] batt  45.8  ESC  47.4  motor  82.1  sink  44.4  films 0.00/0.99 g
+   motor >= 80 C: first 98.0 s; after the exit 137.0 s; ESC >= 85: None; motor film gone 43.0 s after exit; max |First Law residual| 7.9e-10 J
+A without evaporative film
+   t=   0 s [air  ] batt  41.9  ESC  41.9  motor  41.9  sink  41.9  films 0.00/0.00 g
+   t=  60 s [air  ] batt  42.7  ESC  52.0  motor  71.3  sink  50.1  films 0.00/0.00 g
+   t= 150 s [water] batt  44.0  ESC  64.5  motor  86.1  sink  62.4  films 0.00/0.00 g
+   t= 160 s [water] batt  43.9  ESC  47.9  motor  68.6  sink  34.7  films 0.00/0.00 g
+   t= 180 s [water] batt  43.9  ESC  35.8  motor  49.0  sink  33.3  films 0.00/0.00 g
+   t= 210 s [water] batt  43.9  ESC  33.3  motor  38.0  sink  33.0  films 0.00/0.00 g
+   t= 270 s [air  ] batt  43.8  ESC  33.1  motor  33.7  sink  33.0  films 0.00/0.00 g
+   t= 300 s [air  ] batt  44.2  ESC  39.0  motor  54.7  sink  37.2  films 0.00/0.00 g
+   t= 330 s [air  ] batt  44.6  ESC  43.8  motor  68.0  sink  42.0  films 0.00/0.00 g
+   t= 360 s [air  ] batt  45.0  ESC  48.4  motor  76.5  sink  46.6  films 0.00/0.00 g
+   t= 420 s [air  ] batt  45.8  ESC  57.2  motor  85.3  sink  55.2  films 0.00/0.00 g
+   motor >= 80 C: first 98.0 s; after the exit 108.0 s; ESC >= 85: None; motor film gone None s after exit; max |First Law residual| 6.5e-10 J
+B: 420 s air only
+   t=   0 s [air  ] batt  41.9  ESC  41.9  motor  41.9  sink  41.9  films 0.00/0.00 g
+   t=  60 s [air  ] batt  42.7  ESC  52.0  motor  71.3  sink  50.1  films 0.00/0.00 g
+   t= 150 s [air  ] batt  44.0  ESC  64.5  motor  86.1  sink  62.4  films 0.00/0.00 g
+   t= 160 s [air  ] batt  44.1  ESC  65.8  motor  86.9  sink  63.6  films 0.00/0.00 g
+   t= 180 s [air  ] batt  44.4  ESC  68.3  motor  88.0  sink  66.1  films 0.00/0.00 g
+   t= 210 s [air  ] batt  44.8  ESC  72.0  motor  89.2  sink  69.7  films 0.00/0.00 g
+   t= 270 s [air  ] batt  45.6  ESC  78.9  motor  90.4  sink  76.6  films 0.00/0.00 g
+   t= 300 s [air  ] batt  46.0  ESC  82.1  motor  90.7  sink  79.8  films 0.00/0.00 g
+   t= 330 s [air  ] batt  46.4  ESC  85.3  motor  90.9  sink  82.9  films 0.00/0.00 g
+   t= 360 s [air  ] batt  46.8  ESC  88.3  motor  91.1  sink  85.8  films 0.00/0.00 g
+   t= 420 s [air  ] batt  47.6  ESC  93.9  motor  91.2  sink  91.4  films 0.00/0.00 g
+   motor >= 80 C: first 98.0 s; after the exit None s; ESC >= 85: 328.0; motor film gone None s after exit; max |First Law residual| 1.0e-09 J
+C: pod delivered under water
+   t=   0 s [air  ] batt  41.9  ESC  41.9  motor  41.9  sink  41.9  films 0.00/0.00 g
+   t=  60 s [air  ] batt  42.7  ESC  52.0  motor  71.3  sink  50.1  films 0.00/0.00 g
+   t= 150 s [water] batt  44.0  ESC  64.5  motor  86.1  sink  62.4  films 0.00/0.00 g
+   t= 160 s [water] batt  43.9  ESC  47.9  motor  68.6  sink  34.7  films 0.00/0.00 g
+   t= 180 s [water] batt  43.9  ESC  35.8  motor  49.0  sink  33.3  films 0.00/0.00 g
+   t= 210 s [water] batt  43.9  ESC  33.3  motor  38.0  sink  33.0  films 0.00/0.00 g
+   t= 270 s [air  ] batt  43.8  ESC  33.1  motor  33.7  sink  33.0  films 0.80/1.19 g
+   t= 300 s [air  ] batt  43.9  ESC  35.7  motor  38.7  sink  34.4  films 0.44/1.17 g
+   t= 330 s [air  ] batt  44.0  ESC  37.4  motor  40.4  sink  36.0  films 0.00/1.15 g
+   t= 360 s [air  ] batt  44.1  ESC  38.8  motor  51.4  sink  37.2  films 0.00/1.12 g
+   t= 420 s [air  ] batt  44.4  ESC  40.7  motor  63.9  sink  39.0  films 0.00/1.05 g
+   motor >= 80 C: first 98.0 s; after the exit None s; ESC >= 85: None; motor film gone 60.0 s after exit; max |First Law residual| 4.4e-10 J

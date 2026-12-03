@@ -21,6 +21,8 @@ import { hoverPoint } from "./explain.js";
 import { prewarmState } from "./session.js";
 import { designParams, checkDesign, BASELINE_DESIGN } from "./design.js";
 import { flightPayload } from "./missions.js";
+import { REFITS, makeAquaticModel, dubaiParams, simulateHybrid, refitMass, hoverThrottle as aquaticHover, waterInput } from "../physics/aquatic.js";
+import { waterFacts } from "./quiz.js";
 
 const PASSIVE = makeControl({ mode: "passive", speed: 0 });
 const HALF = makeControl({ mode: "constant", speed: 0.5 });   // Auto's ceiling (Optimized caps the fans at 50 %)
@@ -262,6 +264,61 @@ const LEVELS = {
         { areaRatio: aB / aS, still, stillB, addG, dHeat })] : []),
     ];
   },
+};
+
+// The water level (docs/aquatic_model.md): the refit's air legs, the sea
+// as a heat sink (RC-5), and a propeller in water (§4.2). Every number is
+// the aquatic model's, for the standard refit at the level's 41.9 °C air
+// and 33 °C sea.
+function curveTo(rows, part, limit = Infinity) {
+  const pts = [];
+  for (const r of rows) { pts.push([r.t, r.y[part]]); if (r.y[part] >= limit) break; }
+  return pts;
+}
+function crossTime(rows, part, value, rising = true) {
+  for (let k = 1; k < rows.length; k++) {
+    const a = rows[k - 1].y[part], b = rows[k].y[part];
+    if (rising ? a < value && b >= value : a > value && b <= value) return rows[k - 1].t + ((value - a) / (b - a)) * (rows[k].t - rows[k - 1].t);
+  }
+  return null;
+}
+LEVELS["deep-dive"] = (m) => {
+  const refit = REFITS.filled, P = dubaiParams({}, m.ambient), lim = P.motor.temp_limit;
+  const cfg = makeAquaticModel({ P, refit });
+  const mass = refitMass(refit);
+  // hovering in Dubai air: the refit, and her drone as built (her model, unchanged)
+  const air = simulateHybrid([["air", 240, aquaticHover(mass)]], cfg, { dt: 0.1, outputStep: 2 });
+  const her = makeAquaticModel({ P: dubaiParams({}, m.ambient), refit: REFITS.none });
+  const herRows = simulateHybrid([["air", 240, aquaticHover(refitMass(REFITS.none))]], her, { dt: 0.1, outputStep: 2 });
+  const tHit = crossTime(air, 2, lim);
+  // RC-5: from motor 80, ESC 85, sink 81 °C, props stopped: in the sea, and in still Dubai air
+  const hot = [P.system.initial_temp, 85, 80, 81];
+  const sea = simulateHybrid([["water", 120, waterInput({ thrust: 0 })]], cfg, { dt: 0.1, outputStep: 2, initial: hot });
+  const still = simulateHybrid([["air", 120, 0]], cfg, { dt: 0.1, outputStep: 2, initial: hot });
+  const t45 = crossTime(sea, 2, 45, false);
+  const w = waterFacts({ refit });
+  return [
+    card("sealed", "Sealed for the sea, hot in the air",
+      `The refit is heavier, its motors are potted and its fans are gone. In ${fmt.int(m.ambient)} °C air, keep every flight short.`,
+      { value: fmt.int(tHit), unit: "s", label: "hovering until the motors hit 80 °C" },
+      { type: "curve", unit: "°C", xMax: 240, yMin: Math.floor(m.ambient - 4), yMax: lim + 6, limit: lim, limitLabel: `Motor limit ${lim} °C`, air: m.ambient,
+        series: [{ label: "Sealed refit", tone: "hot", pts: curveTo(air, 2, lim) }, { label: "Her drone, open", tone: "air", pts: curveTo(herRows, 2) }] },
+      { tHit, mass, herEnd: herRows[herRows.length - 1].y[2] }),
+    card("sea-sink", "The sea is a heat sink",
+      `Seawater carries heat off the parts far better than still air. Dive and the motors cool within a minute. The battery, sealed in its hull, barely changes.`,
+      { value: fmt.int(t45), unit: "s", label: "for the motors to cool from 80 to 45 °C in the sea" },
+      { type: "curve", unit: "°C", xMax: 120, yMin: 30, yMax: lim + 6, limit: lim, limitLabel: `Motor limit ${lim} °C`, air: m.ambient,
+        series: [{ label: "In the sea", tone: "air", pts: curveTo(sea, 2) }, { label: "In still air", tone: "hot", pts: curveTo(still, 2) }] },
+      { t45, seaEnd: sea[sea.length - 1].y[2], airEnd: still[still.length - 1].y[2] }),
+    card("same-current", "Same push, same current",
+      `Water is ${fmt.int(w.rhoW / w.rhoA)} times denser than air, so a propeller turns far slower for the same thrust. Its torque, current and copper heat stay the same.`,
+      { value: `${fmt.one(w.waterCurrent)}`, unit: "A", label: "per motor, in water as in air" },
+      { type: "bars", unit: "rpm", rows: [
+        { label: "In air", value: w.hoverRpm, tone: "hot", sub: `${fmt.one(w.airCurrent)} A` },
+        { label: "In seawater", value: w.hoverRpm / w.ratio, tone: "air", sub: `${fmt.one(w.waterCurrent)} A` },
+      ], caption: "Propeller speed for the same thrust (her hover)" },
+      { airRpm: w.hoverRpm, waterRpm: w.hoverRpm / w.ratio, airA: w.airCurrent, waterA: w.waterCurrent, ratio: w.ratio }),
+  ];
 };
 
 // ---------------------------------------------------------------- public

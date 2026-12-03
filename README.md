@@ -36,14 +36,17 @@ The built game is committed (`game/dist/`), so the website needs no Node. To wor
 
 The drone is modelled as four lumped thermal nodes (battery, ESC, motor, heat sink) whose energy balances are integrated with SciPy, using the motor manufacturer's data, a finned heat sink with fans, and a choice of cooling strategies. The analysis scripts validate the model (the First Law closes to about 1e-8 J) and run the investigations and optimizations behind the project's findings. The website reruns the model live, and the game uses a JavaScript copy of it that the tests hold to the Python within 0.0001 °C.
 
+An aquatic extension (`aerotherm_model/aquatic.py`, specified in `docs/aquatic_model.md`) lets the drone dive in the Arabian Gulf and fly out wet. The air legs call the validated model unchanged; under water the motors are driven by thrust, cooled by seawater through their potting, and the battery sits in a sealed hull. Its water assumptions W1–W16 sit next to the flight assumptions F1–F8 in `game/README.md`.
+
 ```
 aerotherm.py         the website (Streamlit)
-aerotherm_model/     the model: parameters.py, model.py, live_engine.py
+aerotherm_model/     the model: parameters.py, model.py, live_engine.py; aquatic.py (air/water/air)
 analysis/            validation, investigations, optimization, ... -> results/
 results/             generated CSV and PNG files, one folder per script
 archive/             the first version's code and results
 game/                the 3D flight game (Three.js), see game/README.md
 tests/               pytest checks for the model and the website
+docs/aquatic_model.md  the air/water/air extension: physics spec, W1-W16, reference cases
 docs/images/         these screenshots (node scripts/screenshots.mjs)
 ```
 

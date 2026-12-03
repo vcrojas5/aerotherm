@@ -77,7 +77,8 @@ test("flying into a pyramid face is a wall, not a free ramp; landing on a face w
 // its top: the keyboard pilots fly these legs without a bump). Rooftop
 // deliveries fly over the city by design (the playability tests).
 // (Dinner Rush's legs fly over the rooftops: test/location-los-angeles.test.js)
-for (const m of FLIGHTS.filter((x) => x.route.gates.length && !x.route.courier)) {
+// (the water level dives: its lines are checked against the rock and the ruins in test/dive.test.js)
+for (const m of FLIGHTS.filter((x) => x.route.gates.length && !x.route.courier && !x.aquatic)) {
   test(`${m.id}: the straight gate line is clear of every building`, () => {
     const w = worldOf(m);
     const up = w.stops[0];
@@ -106,7 +107,8 @@ for (const m of FLIGHTS.filter((x) => x.route.gates.length && !x.route.courier))
 test("every course runs between buildings, not over them: the buildings beside each leg are taller than its gates", () => {
   // First Delivery is a chain of quiz squares one block apart: fewer
   // buildings line it, but those that do are still taller than its gates
-  for (const m of FLIGHTS.filter((x) => x.route.gates.length && !x.route.courier)) {
+  // (not the water level: its gates are in the sea, over drowned ruins)
+  for (const m of FLIGHTS.filter((x) => x.route.gates.length && !x.route.courier && !x.aquatic)) {
     const minNear = m.route.quizPlaza ? 5 : 25;
     const w = worldOf(m);
     const pts = [{ ...m.route.start, y: 0 }, ...m.route.gates];
@@ -137,6 +139,8 @@ test("maps are compact: each district is about a kilometre across, built wall to
     const w = worldOf(m), G = w.grid;
     assert.ok(G.maxX - G.minX < 1200 && G.maxZ - G.minZ < 2200, `${m.id}: ${G.maxX - G.minX} x ${G.maxZ - G.minZ} m`);
     const blocks = w.buildings.filter((b) => b.kind === "block");
+    // (a sea map has no street grid: the Palm's apartment rows and the coast's hotels are its blocks)
+    if (w.sea) continue;
     // lots, not mega-blocks: most fronts are a normal building's width
     const fronts = blocks.map((b) => b.w).sort((a, b) => a - b);
     assert.ok(fronts[Math.floor(fronts.length / 2)] < (m.map === "midtown" ? 60 : 32), `${m.id}: median frontage ${fronts[fronts.length >> 1]}`);
@@ -145,7 +149,7 @@ test("maps are compact: each district is about a kilometre across, built wall to
 
 test("the delivery map lists every mission once, with a place and a goal", () => {
   assert.deepEqual(ROADMAP.map((r) => r.id), MISSIONS.map((m) => m.id), "the map and the mission list share one order");
-  assert.deepEqual(MISSIONS.map((m) => m.id), ["first-delivery", "cool-budget", "dinner-rush", "street-race", "fan-failure"]);
+  assert.deepEqual(MISSIONS.map((m) => m.id), ["first-delivery", "cool-budget", "dinner-rush", "street-race", "fan-failure", "deep-dive"]);
   for (const r of ROADMAP) { assert.ok(r.place && r.goal); assert.ok(r.x > 0 && r.x < 1000 && r.y > 0 && r.y < 600); }
 });
 

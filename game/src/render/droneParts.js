@@ -96,7 +96,9 @@ export const armAngle = (sx, sz) => Math.atan2(sx, sz);
 // skids. Hardware (dark anodised aluminium / rubber): arm-fold clamps,
 // motor mounts, gear clamps and tee joints, skid end caps, the payload
 // release under the bottom plate.
-export function frameGeometries(P, corners) {
+// release: false leaves out the payload release (the refit's hull hangs
+// there and carries the rescue pod instead: refitParts.js).
+export function frameGeometries(P, corners, { release = true } = {}) {
   const L = layout(P);
   const carbon = [], hardware = [];
   // plates: 160 mm squares with the corners cut where the arms leave
@@ -139,7 +141,7 @@ export function frameGeometries(P, corners) {
     }
   }
   // payload release (servo hook) between the bottom plate and the box
-  const rel = new THREE.BoxGeometry(0.05, 0.046, 0.044); rel.translate(0, -0.037, 0); hardware.push(rel);
+  if (release) { const rel = new THREE.BoxGeometry(0.05, 0.046, 0.044); rel.translate(0, -0.037, 0); hardware.push(rel); }
   return { carbon: merge(carbon), hardware: merge(hardware) };
 }
 

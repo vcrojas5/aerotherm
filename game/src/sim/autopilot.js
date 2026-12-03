@@ -12,12 +12,15 @@
 // stick inputs; the physics is the same Session every flight uses.
 // ============================================================
 import { Session, DT } from "./session.js";
+import { diveFly } from "./divePilot.js";
 
 // full stick deflection in 0.18 s, as src/ui/input.js RAMP (a test checks they agree)
 export const KEY_RAMP = 1 / 0.18;
 
 // Fly `mission` to the end. Returns the finished session and its result.
 export function autoFly(mission, opts = {}) {
+  // the water level has its own jobs (dive, cave, breach): its own pilot
+  if (mission.aquatic) return diveFly(mission, opts);
   opts = { react: 0.15, yawTol: 5, answer: (q) => q.answer, pace: false, pauses: 0, wait: 0, seed: 1, ...opts };
   let seed = opts.seed; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const s = new Session(mission, { strategy: opts.strategy ?? mission.defaultStrategy, design: opts.design ?? null });

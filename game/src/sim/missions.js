@@ -7,6 +7,8 @@
 
 import { LA_STOPS, BURGER as LA_BURGER, USC as LA_USC } from "../locations/los-angeles.js";
 import { BRIDGES as PARIS_BRIDGES, SEINE } from "../locations/paris.js";
+import { PAD as PALM_PAD, CAVE, YACHT } from "../locations/dubai.js";
+import { DUBAI_AIR_TEMP } from "../physics/aquatic.js";
 
 // ---------------------------------------------------------------- routes
 // Every route runs along the streets of its district (see the map's grid
@@ -272,6 +274,37 @@ export const ROUTE_LA_DELIVERY = {
     ...["r1", "h1", "r2", "h2", "r3", "h3"].map((id) => ({ ...LA_STOPS[id] })),
   ],
   finish: { x: LA_DEPOT.x, z: LA_DEPOT.z, roof: 0, kind: "hub" },
+};
+
+// Dubai and drowned Atlantis (src/locations/dubai.js): the water level.
+// Take off from the pad on the Palm's head, fly north up the lagoon, over
+// the yacht and between the twin towers of the resort on the crescent's
+// apex (under their sky bridge), to the dive point in open water over
+// Atlantis (450 m). Dive. Three quiz gates as you swim down through the
+// ruins: over the roofless temple (Poseidon below you), past its west
+// gable, and in front of the cave's portal. Into the Cave of Poseidon
+// along its line to the chamber (178 m), where the diver waits; hand over
+// the rescue pod; lead the diver through the sump to the foot of the shaft
+// (129 m); up the shaft (27 m) and out through the blue hole; and a wet
+// hop of 460 m to the yacht's helideck. Every ring and leg was checked for
+// clearance against the map's solids (test/dive.test.js).
+const CAVE_AT = (tag) => CAVE.line.find((p) => p.tag === tag);
+export const ROUTE_DUBAI = {
+  start: { x: PALM_PAD.x, z: PALM_PAD.z },          // facing north, up the lagoon
+  yard: 20,
+  stops: [
+    { id: "dive", kind: "dive", name: "Dive point", point: true, x: 20, z: -420, roof: 0 },
+    { id: "diver", kind: "diver", name: "Lost diver", point: true, x: CAVE.chamber.x, z: CAVE.chamber.z, roof: CAVE.chamber.y },
+    { id: "shaft", kind: "shaft", name: "Foot of the shaft", point: true, x: CAVE_AT("shaft").x, z: CAVE_AT("shaft").z, roof: CAVE_AT("shaft").y },
+  ],
+  // every gate is a quiz gate, all on the leg from the dive to the diver
+  gates: [
+    { x: 40, y: -12, z: -470, quiz: 0, leg: 1 },    // over the temple, its god 9 m below you
+    { x: -15, y: -13, z: -470, quiz: 1, leg: 1 },   // past the west gable, the ruins behind
+    { x: -55, y: -28, z: -470, quiz: 2, leg: 1 },   // in front of the cave's portal
+  ],
+  // the yacht's helideck (a hub finish: no hospital is built; the H is drawn on the deck)
+  finish: { x: YACHT.x + YACHT.heli.x, z: YACHT.z, roof: YACHT.heli.top, kind: "hub", helipad: true, name: "the yacht's helideck" },
 };
 
 // ---------------------------------------------------------------- delivery
@@ -570,6 +603,69 @@ export const MISSIONS = [
       { label: "Deliver without overheating", test: (r) => r.delivered },
       { label: "Deliver within 1:45 (time on the pad counts)", test: (r) => r.delivered && r.time <= 105 },
       { label: "Keep the ESCs 2 °C below their limit", test: (r) => r.delivered && r.peakMargins.find((m) => m.label === "ESC").margin >= 2 },
+    ],
+  },
+  {
+    id: "deep-dive",
+    // the professor's brief (12/2): a drone that flies, dives and flies out;
+    // cave divers get lost, and a drone that swims can lead them out
+    map: "dubai",
+    title: "Atlantis Rescue",
+    tagline: "A cave diver is lost under drowned Atlantis. Fly out over the Palm in 42 °C heat, dive, find the diver and lead them out.",
+    // Dubai in August (docs/aquatic_model.md §2): 41.9 °C air (the mean
+    // daily maximum, dew point 27.2 °C), 33 °C Gulf water at 40 g/kg; the
+    // drone starts heat-soaked at the air temperature
+    ambient: DUBAI_AIR_TEMP,
+    // her 2.0 kg payload, as the sealed 2.37 L rescue pod (§5.2)
+    payload: 2.0,
+    aquatic: true,
+    refit: true,
+    route: ROUTE_DUBAI,
+    dive: {
+      pod: { id: "pod", item: "Rescue pod", mass: 2.0 },
+      hold: 3,                                     // s beside the diver to hand the pod over
+      zone: { radius: 4, maxSpeed: 1.0 },          // m (3-D, from the diver), m/s
+      line: CAVE.line, start: "chamber", end: "shaft",
+      speed: 1.5,                                  // m/s: the diver's scooter (sim/diver.js: 1.1-1.7 m/s listed)
+      follow: 3,                                   // m behind the drone's light
+      leadMax: 10,                                 // m: further ahead than this, the drone waits (its speed is held to the diver's)
+    },
+    rivals: [],
+    // every gate a quiz gate: what a propeller does in water (rpm, then
+    // current) on the way down, and Archimedes before the pod changes hands
+    quiz: ["water-rpm", "water-current", "pod-buoyancy"],
+    // the sealed refit has no fans (the "fans" kit keeps them: then they follow keys 1-4)
+    defaultStrategy: "Optimized",
+    // Measured with the keyboard pilot (src/sim/divePilot.js; test/dive.test.js;
+    // seeds 7919/15838/23757; the standard refit): a quick pilot (react 0.15 s,
+    // yaw tolerance 5 deg) lands at 5:40-5:43, a sloppy one (0.35 s, 10 deg)
+    // at 5:43-5:53. Where the time goes (quick): 44 s in the air to the
+    // splash; 69 s through the three quiz gates (175 m, swum at the 2.5 m/s
+    // the motors' 30 A allow); 82 s in the cave to the diver (178 m); 3 s
+    // handing over the pod; 89 s leading the diver to the shaft (129 m at the
+    // diver's 1.5 m/s); 17 s up the shaft (27 m at 1.5 m/s); 40 s of wet
+    // flight to the yacht and the landing. That floor is the map's: 0.5 km of
+    // swimming at a physical 2.5 m/s and 129 m at a scooter's pace.
+    // Heat: the sealed motors reach 64-66 °C on the first air leg (45 s in
+    // 41.9 °C air) and settle at 57-58 °C swimming flat out (30 A, RC-4); the
+    // ESCs peak at 52 °C, the battery at 43.5 °C; 22-23 % of the battery is
+    // used. Loitering 30 s in the air before the dive takes the motors to
+    // 74 °C (no motor star); 75 s cuts them out over the sea, before the
+    // dive (at 1:50). The unfilled-potting kit (0.83 K/W) cannot swim flat
+    // out: at 30 A its motors pass 80 °C under water at 0:59; easing off as
+    // the "Motors hot" line says, it finishes in 9:53. The fans and
+    // aluminium kits finish like the standard one.
+    timeLimit: 720,
+    par: 345,
+    brief: [
+      "A cave diver is lost in the Cave of Poseidon, under drowned Atlantis. Fly north from the Palm, dive at the marker, swim through three quiz gates and into the cave.",
+      "Hand the rescue pod to the diver in the chamber, then lead them through the sump to the foot of the shaft. Breach through the blue hole and land on the yacht.",
+      "The sealed drone overheats in Dubai air: keep the air legs short. The sea cools it. B floods or blows the ballast tank.",
+    ],
+    stars: [
+      { label: "Bring the diver out and land on the yacht", test: (r) => r.delivered },
+      { label: "Keep the motors 10 °C under their limit", test: (r) => r.delivered && r.peakMargins.find((m) => m.label === "Motor").margin >= 10 },
+      { label: "Finish within 5:45", test: (r) => r.delivered && r.time <= 345 },
     ],
   },
 ];

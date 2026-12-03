@@ -659,7 +659,7 @@ export function buildEnvironment(scene, world, map, { renderer, sky, sun, ambien
 
   // ---------------------------------------------------------- chasing lights around landing pads
   {
-    const padsLit = [{ x: world.start.x, z: world.start.z, y: 0.2 }];
+    const padsLit = [{ x: world.start.x, z: world.start.z, y: (world.floorAt?.(world.start.x, world.start.z) ?? 0) + 0.2 }];
     if (!world.hub) padsLit.push({ x: world.finish.x, z: world.finish.z, y: world.finish.roof + 0.2 });
     for (const st of world.stops) padsLit.push({ x: st.x, z: st.z, y: st.roof + 0.2, r: 5.6 });
     const per = 16;

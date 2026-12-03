@@ -11,6 +11,8 @@ import { COMPONENTS } from "./droneSim.js";
 
 // only: one component's label (e.g. "ESC") to forecast that part alone
 export function timeToLimit(drone, { horizon = 900, dt = 0.5, only = null } = {}) {
+  // a drone with its own model (the water level's hybrid drone) answers for itself
+  if (drone.timeToLimit) return drone.timeToLimit({ horizon, dt, only });
   const r = drone.lastRates;
   if (!r || drone.finished) return null;
   const throttle = r.throttle;

@@ -8,8 +8,10 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { createDrone } from "./droneModel.js";
 import { buildEnvironment, glassTexture, glowTexture } from "./environment.js";
 import { GameFx } from "./fx.js";
+import { createUnderwater } from "./underwater.js";
 import { tempToCss } from "./thermalColor.js";
 import { RING_RADIUS, PAD_RADIUS } from "../sim/world.js";
+import { diveMarker, createDiver, updateDiver, shaftBeam, ringBubbles } from "./divePieces.js";
 
 const OPTION_COLORS = [0x5fd3f3, 0xf2c14e, 0xb59cff]; // A, B, C
 const _toCam = new THREE.Vector3(), _q = new THREE.Quaternion();
@@ -320,8 +322,9 @@ export class GameScene {
     this.resize(this.size.w, this.size.h);
   }
 
-  // Build the static world for a session.
-  load(session) {
+  // Build the static world for a session. refit: the player's waterproof
+  // refit kit on the water level (a REFITS name, src/sim/refit.js), else null.
+  load(session, { refit = null } = {}) {
     // a new world starts without x-ray (its veil and tags would otherwise linger)
     this.xrayVeil?.classList.remove("on");
     this.xrayLines?.classList.remove("on");
@@ -384,7 +387,7 @@ export class GameScene {
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.95 }));
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
-    this.scene.add(ground);
+    if (session.world.sea) disposeTree(ground); else this.scene.add(ground);   // a sea map draws its own ground (render/underwater.js)
 
     // Harbor water
     const water = session.world.water;
@@ -475,18 +478,23 @@ export class GameScene {
       }
     }
     this.stopMeshes = new Map();
+    this.diverModel = null;
     for (const st of session.world.stops) this.addStop(st, theme);
 
     // Roads, traffic, lights, parks, rooftops, sky, map set pieces
     this.env = buildEnvironment(this.scene, session.world, session.map, { renderer: this.renderer, sky: this.sky, sun: this.sun, ambient: session.ambient, quality: this.quality });
+    // a map with a sea: its water, seabed and the underwater look (render/underwater.js)
+    this.underwater?.dispose();
+    this.underwater = session.world.sea ? createUnderwater({ scene: this.scene, renderer: this.renderer, camera: this.camera, world: session.world, map: session.map, sky: this.sky, sun: this.sun, hemi: this.hemi }) : null;
 
     // Pads: depot (D) and hospital roof (H)
     const start = session.world.start;
     const depot = new THREE.Mesh(new THREE.CircleGeometry(PAD_RADIUS, 48), new THREE.MeshStandardMaterial({ map: padTexture("D", "#5fd3f3") }));
-    depot.rotation.x = -Math.PI / 2; depot.position.set(start.x, 0.11, start.z); // above roads and plazas
+    depot.rotation.x = -Math.PI / 2; depot.position.set(start.x, session.world.floorAt(start.x, start.z) + 0.11, start.z); // above roads and plazas
     this.scene.add(depot);
     const f = session.world.finish;
-    if (!session.world.hub) {
+    // (a hub finish has no H pad, unless it lands on a helideck: the water level's yacht)
+    if (!session.world.hub || f.helipad) {
       const helipad = new THREE.Mesh(new THREE.CircleGeometry(PAD_RADIUS, 48), new THREE.MeshStandardMaterial({ map: padTexture("H", "#f2c14e"), emissive: 0x222222 }));
       helipad.rotation.x = -Math.PI / 2; helipad.position.set(f.x, f.roof + 0.03, f.z);
       this.scene.add(helipad);
@@ -517,10 +525,16 @@ export class GameScene {
           this.scene.add(label);
         }
         // pole to the ground so gates read as placed in the city
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, ring.y - RING_RADIUS, 6), new THREE.MeshStandardMaterial({ color: 0x5b6470 }));
+        // (under the sea a ring floats free: a stream of bubbles marks it instead)
+        const sunk = !!session.world.sea && ring.y + RING_RADIUS < session.world.sea.level;
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, Math.max(0.01, ring.y - RING_RADIUS), 6), new THREE.MeshStandardMaterial({ color: 0x5b6470 }));
         pole.position.set(ring.x, (ring.y - RING_RADIUS) / 2, ring.z);
-        this.scene.add(pole);
+        if (!sunk) this.scene.add(pole);
         meshes.push({ torus, mat, label, pole });
+      }
+      if (session.world.sea && gate.rings.every((r) => r.y + RING_RADIUS < session.world.sea.level)) {
+        meshes.bubbles = ringBubbles(gate.rings, session.world.sea.level, RING_RADIUS);
+        this.scene.add(meshes.bubbles.points);
       }
       this.gateMeshes.push(meshes);
     }
@@ -528,7 +542,7 @@ export class GameScene {
     // Drones
     for (const racer of session.racers) {
       const skin = racer.isPlayer ? this.skin : null;
-      const model = createDrone({ color: skin?.color ?? racer.color, accent: skin?.accent, params: racer.drone.P, pod: session.mission.delivery ? "food" : "parcel", rival: racer.isPlayer ? null : { night: !!theme.night } });
+      const model = createDrone({ color: skin?.color ?? racer.color, accent: skin?.accent, params: racer.drone.P, pod: session.mission.delivery ? "food" : "parcel", rival: racer.isPlayer ? null : { night: !!theme.night }, refit: racer.isPlayer ? refit : null });
       this.scene.add(model.group);
       let tag = null;
       if (!racer.isPlayer) {
@@ -546,6 +560,8 @@ export class GameScene {
   // A restaurant or home: building, roof pad with pictogram, name sign,
   // and the winch-zone beacon shown while it is the current stop.
   addStop(st, theme) {
+    // the water level's places: a buoy ring to dive at, the lost diver, the shaft's light
+    if (st.kind === "dive" || st.kind === "diver" || st.kind === "shaft") return this.addDiveStop(st);
     const zone = this.session.mission.delivery?.zone ?? { radius: 5, maxHeight: 14 };
     const R = st.radius ?? zone.radius;
     // pickups glow gold, drop-offs green, on every level
@@ -587,6 +603,39 @@ export class GameScene {
     beacon.position.set(st.x, st.roof + zone.maxHeight / 2, st.z);
     this.scene.add(beacon);
     this.stopMeshes.set(st.id, { beacon, sign });
+  }
+
+  addDiveStop(st) {
+    const sign = labelSprite(st.name, { color: "#10151d", bg: st.kind === "diver" ? "#f2c14e" : "#7fdc9a", size: 60, scale: 0.03, screen: true });
+    let beacon;
+    if (st.kind === "dive") {
+      beacon = diveMarker(st);
+      sign.position.set(st.x, 9, st.z);
+    } else if (st.kind === "diver") {
+      this.diverModel = createDiver();
+      this.diverModel.group.position.set(st.x, st.roof, st.z);   // in the chamber until the session moves them
+      this.scene.add(this.diverModel.group, this.diverModel.bubbles.points);
+      beacon = new THREE.Group();
+      sign.position.set(st.x, st.roof + 4, st.z);
+    } else {
+      beacon = shaftBeam(st, this.session.world.sea.level - 1);
+      sign.position.set(st.x, st.roof + 3, st.z);
+    }
+    this.scene.add(beacon, sign);
+    const diver = st.kind === "diver";
+    // the diver's sign follows the diver; every sign shows only while its job is the objective
+    this.stopMeshes.set(st.id, {
+      beacon, sign, dive: true,
+      update: (t, s) => {
+        const task = s.currentTask, active = !!task && task.stop.id === st.id;
+        if (diver && s.diver) sign.position.set(s.diver.pos.x, s.diver.pos.y + 2.4, s.diver.pos.z);
+        // (a screen-size label shows through rock: only when it is near)
+        const c = this.camera.position;
+        sign.visible = active && (st.kind === "dive" || Math.hypot(sign.position.x - c.x, sign.position.y - c.y, sign.position.z - c.z) < 40);
+        if (st.kind === "dive") { beacon.visible = active; beacon.userData.ring.material.emissiveIntensity = 0.3 + 0.25 * Math.sin(t * 4); }
+        if (st.kind === "shaft") beacon.visible = active || (s.diver?.safe && !s.player.finished && s.player.mode === "water");
+      },
+    });
   }
 
   addBoats(water) {
@@ -818,7 +867,10 @@ export class GameScene {
     const next = s.playerRacer.nextGate;
     // on the way to the pickup no gate counts yet: every gate stays dim
     const lit = s.tasks && s.objective(s.playerRacer).kind === "stop" ? -1 : next;
+    if (this.diverModel && s.diver) updateDiver(this.diverModel, s.diver, dt, s.diver.state === "lost");
+    for (const [, m] of this.stopMeshes ?? []) m.update?.(this.clockTime, s);
     this.gateMeshes.forEach((meshes, i) => {
+      meshes.bubbles?.update(this.clockTime, i >= next);
       for (const m of meshes) {
         const passed = i < next;
         m.torus.visible = !passed; m.pole.visible = !passed;
@@ -832,6 +884,7 @@ export class GameScene {
       const task = s.currentTask;
       const hold = s.mission.delivery ? Math.min(1, s.hold / s.mission.delivery.hold) : 0;
       for (const [id, m] of this.stopMeshes) {
+        if (m.dive) continue;              // the water level's own (addDiveStop) update themselves
         const active = !!task && task.stop.id === id;
         m.beacon.visible = active;
         // fade out as the camera closes in, so you don't look through it
@@ -981,6 +1034,7 @@ export class GameScene {
       }
     }
     this.env?.update(dt, this.clockTime, this.camera);
+    this.underwater?.update(dt, this.clockTime, this.camera, fp);
     this.fx?.update(dt, this.camera, () => this.player.anchors(), fp);
     for (const b of this.boats ?? []) { b.position.y = Math.sin(this.clockTime * 0.9 + b.userData.phase) * 0.25; b.rotation.z = Math.sin(this.clockTime * 0.7 + b.userData.phase) * 0.03; }
 

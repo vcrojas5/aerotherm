@@ -7,6 +7,11 @@
 import { makeParams, aircraftMass, escCapacitance, POWER_DATA, THROTTLE_DATA } from "../physics/params.js";
 import { rates, makeControl, interp } from "../physics/thermal.js";
 import { hoverThrottle, climbPowerRatio, powerRatio, hoverInducedVelocity, throttleForFlight, FLIGHT } from "../physics/flight.js";
+import {
+  REFITS, DUBAI as GULF, seaRho, refitMass, propellerCoefficients, continuityCalibration, propellerOperatingPoint, hydrostaticPressure,
+  sinkConvectionWater, wetBulb, dragForce, dubaiParams,
+} from "../physics/aquatic.js";
+import { heatsinkCooling } from "../physics/thermal.js";
 
 const r1 = (x) => Math.round(x * 10) / 10;
 const r0 = (x) => Math.round(x);
@@ -69,7 +74,112 @@ export function levelFlightRatio(P, V) {
   return powerRatio(T / P.system.n_motors, V * sinA, V * Math.sqrt(1 - sinA * sinA), P);
 }
 
+// The water level's numbers (docs/aquatic_model.md §11.3), from the
+// aquatic model with Victoria's parameters, the standard refit and the
+// level's sea (33 °C, 40 g/kg) and air (41.9 °C, dew point 27.2 °C).
+// `depth` is the Atlantis floor the level dives to.
+export function waterFacts({ refit = REFITS.filled, sea = GULF, depth = 40 } = {}) {
+  const P = makeParams(), Pd = dubaiParams();
+  const rhoA = P.system.air_density, rhoW = seaRho(sea);
+  const prop = propellerCoefficients(P), cal = continuityCalibration(P);
+  const ratio = Math.sqrt(rhoW / rhoA);                                     // same thrust: n_w / n_a = sqrt(rho_a / rho_w)
+  const water = propellerOperatingPoint(cal.hover_thrust, rhoW, 25, P);      // her hover thrust, in seawater
+  const shaftAir = cal.hover_branch_power * P.esc.efficiency * P.motor.efficiency;
+  const mass = refitMass(refit, P);
+  const podBuoyancy = refit.pod_volume * rhoW;
+  // the ESC heat sinks: her passive air path (fans removed) and with fans at 100 %, vs still seawater at 43 °C
+  const Ta = Pd.system.ambient_temp;
+  const gPassive = heatsinkCooling(Ta + 1, Ta, 0, Pd.system, Pd.fan, Pd.heatsink).q;
+  const gFans = heatsinkCooling(Ta + 1, Ta, 1, Pd.system, Pd.fan, Pd.heatsink).q;
+  const sinkW = sinkConvectionWater(43, 0, sea, P.system, P.heatsink);
+  const hAir = P.heatsink.h_natural ?? 5;
+  return {
+    rhoA, rhoW, ratio, hoverRpm: cal.hover_rpm, waterRpm: water.rpm, airCurrent: cal.hover_current, waterCurrent: water.phase_current_A,
+    shaftAir, shaftWater: water.shaft_W, prop,
+    mass, neutralL: (mass / rhoW) * 1000,
+    depth, gaugeKPa: (hydrostaticPressure(depth, sea, P.system) - sea.p_atm) / 1000, absBar: hydrostaticPressure(depth, sea, P.system) / 1e5,
+    gPassive, gFans, hSinkWater: sinkW.h, hSinkAir: hAir,
+    wetBulb: wetBulb(sea, Pd.system), airT: Ta, dew: sea.dew_point,
+    podMass: P.system.payload_mass, podL: refit.pod_volume * 1000, podBuoyancy, heavier: podBuoyancy - P.system.payload_mass,
+    swimDrag: dragForce(1.0, sea, 0.05), flyDrag: 0.5 * rhoA * FLIGHT.cdA * 10 ** 2,
+  };
+}
+
+function waterQuestions() {
+  const w = waterFacts();
+  return {
+    "water-rpm": {
+      concept: "Propellers in water",
+      prompt: "A propeller makes the same thrust in seawater as in air. How much slower does it spin?",
+      options: ["About 3× slower", `About ${r0(w.ratio)}× slower`, `About ${r0(w.rhoW / w.rhoA)}× slower`],
+      answer: 1,
+      explain: `Thrust ∝ ρ·n²·D⁴, so n falls with √ρ: √(${r1(w.rhoW)} / ${w.rhoA}) = ${r1(w.ratio)}. Her hover at ${r0(w.hoverRpm)} rpm becomes about ${r0(w.hoverRpm / w.ratio)} rpm. The ideal power falls by the same factor: ${r1(w.shaftAir)} W of shaft power becomes ${w.shaftWater.toFixed(1)} W.`,
+    },
+    "water-current": {
+      concept: "Same push, same current",
+      prompt: "And the motor current for that same thrust, in water instead of air?",
+      options: [`About 1/${r0(w.ratio)} of it`, `The same, about ${r0(w.airCurrent)} A`, `${r0(w.ratio)}× more`],
+      answer: 1,
+      explain: `Torque per newton of thrust is (C_Q/C_T)·D in both media, and current follows torque: ${w.airCurrent.toFixed(2)} A in air, ${w.waterCurrent.toFixed(2)} A in water. So the copper heats the same, at 1/${r0(w.ratio)} of the shaft power: under water the motor is a torque source.`,
+    },
+    "pod-buoyancy": {
+      concept: "Buoyancy (Archimedes)",
+      prompt: `The drone hands the diver its sealed ${w.podMass.toFixed(1)} kg, ${w.podL.toFixed(2)} L rescue pod under water. The drone then gets…`,
+      options: [`${w.podMass.toFixed(1)} kg lighter in the water`, `${w.heavier.toFixed(2)} kg heavier in the water`, "No change: it was neutral"],
+      answer: 1,
+      explain: `The pod displaced ${w.podL.toFixed(2)} L × ${r1(w.rhoW)} kg/m³ = ${w.podBuoyancy.toFixed(2)} kg of seawater but weighed only ${w.podMass.toFixed(1)} kg. Hand it over and the drone loses ${w.podBuoyancy.toFixed(2)} kg of lift for ${w.podMass.toFixed(1)} kg of mass: ${w.heavier.toFixed(2)} kg heavy, more than the tank can trim.`,
+    },
+    "neutral-volume": {
+      concept: "Neutral buoyancy",
+      prompt: `What volume must the ${w.mass.toFixed(3)} kg refitted drone displace to float neutrally in 33 °C Gulf water?`,
+      options: [`${(w.mass / 1000 * 1000).toFixed(2)} L`, `${w.neutralL.toFixed(2)} L`, `${(w.neutralL * 1.2).toFixed(2)} L`],
+      answer: 1,
+      explain: `V = m / ρ = ${w.mass.toFixed(3)} / ${r1(w.rhoW)} = ${w.neutralL.toFixed(2)} L. Gulf water is salty (40 g/kg), so it is denser than fresh water and floats the drone a little better.`,
+    },
+    "atlantis-pressure": {
+      concept: "Hydrostatic pressure",
+      prompt: `Atlantis lies ${w.depth} m down. What is the pressure on the hull there?`,
+      options: [`About ${(w.absBar / 2).toFixed(1)} bar`, `About ${w.absBar.toFixed(1)} bar (${r0(w.gaugeKPa)} kPa gauge)`, `About ${r0(w.depth)} bar`],
+      answer: 1,
+      explain: `p = p_atm + ρ·g·z = 101.3 kPa + ${r1(w.rhoW)} × 9.81 × ${w.depth} = ${r0(w.gaugeKPa + 101.325)} kPa, ${w.absBar.toFixed(1)} bar. Every 10 m of seawater adds about one atmosphere. A rigid tank keeps its volume here; an air bladder would shrink to a fifth.`,
+    },
+    "esc-fans": {
+      concept: "Cooling paths",
+      prompt: "Why do the refit's ESCs overheat in Dubai air?",
+      options: ["Seawater got inside", "The fans are gone: only natural convection cools the sinks", "The hull blocks the sun"],
+      answer: 1,
+      explain: `The fans came out for the dry box. The sinks' conductance falls from ${gFix(w.gFans)} W/K (fans 100 %) to ${gFix(w.gPassive)} W/K (natural convection), so the ESCs heat up in ${r1(w.airT)} °C air.`,
+    },
+    "sink-water": {
+      concept: "Convection in water",
+      prompt: "How much larger is the heat-transfer coefficient on the heat-sink fins in still seawater than in still air?",
+      options: ["About 2×", `About ${r0(w.hSinkWater / w.hSinkAir)}×`, "About 3,400×"],
+      answer: 1,
+      explain: `About ${r0(w.hSinkWater)} W/(m²·K) in water (Bar-Cohen & Rohsenow, sink at 43 °C) vs ${w.hSinkAir} in air: water conducts 24× better and its boundary layers are thinner. 3,400× is the ratio of heat stored per cubic metre, not h.`,
+    },
+    "wet-bulb": {
+      concept: "Evaporative cooling",
+      prompt: `A wet drone climbs out into ${r1(w.airT)} °C air with a ${w.dew} °C dew point. How cold can a wet surface get?`,
+      options: [`${r1(w.airT)} °C, the air temperature`, `About ${r0(w.wetBulb)} °C, the wet-bulb temperature`, `${w.dew} °C, the dew point`],
+      answer: 1,
+      explain: `Evaporating seawater carries away its latent heat, so a wet part can cool below the air until it dries: the wet-bulb temperature, ${r1(w.wetBulb)} °C here.`,
+    },
+    "swim-drag": {
+      concept: "Drag in water",
+      prompt: "Same drone, same drag area: which has more drag, swimming at 1 m/s or flying at 10 m/s?",
+      options: ["Flying at 10 m/s", `Swimming: ${r1(w.swimDrag)} N vs ${w.flyDrag.toFixed(2)} N`, "About the same"],
+      answer: 1,
+      explain: `Drag = ½ρ·CdA·v². Seawater is ${r0(w.rhoW / w.rhoA)}× denser than air, which outweighs the 100× from v²: ${r1(w.swimDrag)} N swimming vs ${w.flyDrag.toFixed(2)} N flying.`,
+    },
+  };
+}
+const gFix = (x) => x.toFixed(3);
+
 export function buildQuestions(P = makeParams()) {
+  return { ...airQuestions(P), ...waterQuestions() };
+}
+
+function airQuestions(P) {
   const f = modelFacts(P);
   const net = 1.5; // W, illustrative imbalance used in Q "first-law"
   return {
@@ -168,4 +278,7 @@ export function buildQuestions(P = makeParams()) {
   };
 }
 
-export const ALL_QUIZ_IDS = ["heat-source", "fan-law", "first-law", "fans-cool", "sssf", "bernoulli", "climb-power", "translational-lift", "ambient", "payload", "drag-cube", "boost-heat"];
+export const ALL_QUIZ_IDS = ["heat-source", "fan-law", "first-law", "fans-cool", "sssf", "bernoulli", "climb-power", "translational-lift", "ambient", "payload", "drag-cube", "boost-heat",
+  "water-rpm", "water-current", "pod-buoyancy", "neutral-volume", "atlantis-pressure", "esc-fans", "sink-water", "wet-bulb", "swim-drag"];
+// the water level's questions (they do not depend on the level's air or payload)
+export const WATER_QUIZ_IDS = ALL_QUIZ_IDS.slice(12);

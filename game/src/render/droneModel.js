@@ -12,6 +12,13 @@
 // shell); a part only glows when it gets really hot. X-ray (key X and
 // the inset camera): the shell fades and the thermal parts are
 // coloured on the inferno scale by their live simulated temperature.
+//
+// refit (the water level, docs/aquatic_model.md §8): a REFITS preset
+// name (or object). The shell, fans and arm-mounted ESC stacks give
+// way to the sealed hull under the frame (battery, ESCs and ballast
+// tank inside, sinks through the end caps, IP68 fans only for "fans"),
+// the motors get their potting collar and the parcel becomes the
+// rescue pod. Geometry: refitParts.js, shared with the refit workshop.
 // ============================================================
 
 import * as THREE from "three";
@@ -21,6 +28,11 @@ import {
   layout, boxSide, GROUND_CLEARANCE, ESC_Z, armAngle, frameGeometries, motorGeometry, propGeometry, propDiscGeometry,
   escGeometry, sinkGeometry, fanFrameGeometry, fanRotorGeometry, createCanopy, payloadGeometry, merge, MATERIALS, THERMAL_LOOK,
 } from "./droneParts.js";
+import { REFITS } from "../physics/aquatic.js";
+import {
+  refitBranches, hullGeometries, strapGeometry, hullEscGeometry, capSinkGeometry, capFanGeometry, capFanRotorGeometry,
+  batteryInHull, tankGeometry, tankPosition, rescuePodGeometry, rescuePodPosition, pottingGeometry, gpsMastGeometry, REFIT_MATERIALS,
+} from "./refitParts.js";
 
 // Props are drawn as a faint motion-blur disc while spinning (a real
 // 6000 rpm prop is invisible to the eye and to a 60 fps frame); the solid
@@ -69,9 +81,11 @@ const CORNERS = [[-1, -1, "CW"], [1, -1, "CCW"], [1, 1, "CW"], [-1, 1, "CCW"]]; 
 // rival: { night } for an AI racer: it gets a beacon in its own colour,
 // bigger position lights and a faintly lit shell, so it can be picked out
 // against a busy (or dark) city. The player's drone never gets these.
-export function createDrone({ color = 0xc34b30, accent = 0xf2efe8, params, pod = "parcel", rival = null }) {
+export function createDrone({ color = 0xc34b30, accent = 0xf2efe8, params, pod = "parcel", rival = null, refit = null }) {
   const P = params;
   const L = layout(P);
+  // the waterproof refit (her unchanged drone, "none", draws as built)
+  const R = (() => { const r = typeof refit === "string" ? REFITS[refit] : refit; return r && r.hull !== "none" ? r : null; })();
   const group = new THREE.Group();
   group.rotation.order = "YXZ";
   const half = L.half;                                 // 0.325 m centre-to-motor
@@ -79,7 +93,7 @@ export function createDrone({ color = 0xc34b30, accent = 0xf2efe8, params, pod =
 
   // ---------------- frame: carbon plates, arms, landing gear + hardware
   const corners = CORNERS.map(([sx, sz, dir]) => ({ sx, sz, dir }));
-  const frame = frameGeometries(P, corners);
+  const frame = frameGeometries(P, corners, { release: !R });
   const carbonMat = MATERIALS.carbon();
   group.add(new THREE.Mesh(frame.carbon, carbonMat));
   group.add(new THREE.Mesh(frame.hardware, MATERIALS.hardware()));
@@ -93,11 +107,39 @@ export function createDrone({ color = 0xc34b30, accent = 0xf2efe8, params, pod =
   ghostCanopy.traverse((o) => { if (o.isMesh) { o.material = ghostShellMat; o.castShadow = false; } });
   ghostCanopy.visible = false;
   group.add(ghostCanopy);
+  if (R) canopy.group.visible = false;      // the refit has no shell: the hull is the box
+
+  // ---------------- refit: the sealed hull and what hangs on it
+  const refitParts = { solid: [], ghost: [] };
+  let flangeMat = null;
+  if (R) {
+    const hg = hullGeometries(P, R);
+    const hullMat = R.hull === "aluminium" ? REFIT_MATERIALS.aluminium() : REFIT_MATERIALS.acrylic();
+    flangeMat = REFIT_MATERIALS.flange(color);
+    const tube = new THREE.Mesh(hg.tube, hullMat);
+    tube.renderOrder = 3;                          // clear acrylic draws after what is inside it
+    const metal = new THREE.Mesh(hg.metal, flangeMat);
+    const straps = new THREE.Mesh(strapGeometry(P, R), REFIT_MATERIALS.strap());
+    const tank = new THREE.Mesh(tankGeometry(R), REFIT_MATERIALS.tank());
+    tank.position.copy(tankPosition(P, R));
+    const gps = new THREE.Mesh(gpsMastGeometry(), new THREE.MeshStandardMaterial({ color: 0x2a2d33, vertexColors: true, roughness: 0.5, metalness: 0.2 }));
+    group.add(tube, metal, straps, tank, gps);
+    refitParts.solid.push(tube, metal);
+    refitParts.tube = tube;
+    // x-ray twins: the hull and caps as ghost glass
+    const ghostHull = ghostMaterial(0x8fdcff);
+    for (const m of [tube, metal]) {
+      const gm = new THREE.Mesh(m.geometry, ghostHull);
+      gm.visible = false; gm.castShadow = false;
+      group.add(gm); refitParts.ghost.push(gm);
+    }
+  }
 
   // Battery under the shell: 177 (along z) x 66 (x) x 58 (y) mm
   const batteryMat = thermalMaterial(THERMAL_LOOK.battery);
   const battery = new THREE.Mesh(merge([new THREE.BoxGeometry(P.battery.width, P.battery.height, P.battery.length)]), batteryMat);
   battery.position.y = L.batteryY;
+  if (R) battery.position.copy(batteryInHull(P, R));
   group.add(battery);
 
   // Payload hanging under the body. A cardboard parcel, or for food
@@ -105,7 +147,9 @@ export function createDrone({ color = 0xc34b30, accent = 0xf2efe8, params, pod =
   const payloadMat = new THREE.MeshStandardMaterial(pod === "food"
     ? { color: 0x1f8a7a, roughness: 0.45, vertexColors: true, transparent: true }
     : { color: 0xc49a5e, roughness: 0.92, vertexColors: true, transparent: true });
-  const payload = new THREE.Mesh(payloadGeometry(pod), payloadMat);
+  // (refit: the sealed rescue pod, a fixed 2.37 L can, §5.2)
+  const payload = R ? new THREE.Mesh(rescuePodGeometry(R), REFIT_MATERIALS.pod()) : new THREE.Mesh(payloadGeometry(pod), payloadMat);
+  const podMat = payload.material;
   group.add(payload);
   const ghostPayload = new THREE.Mesh(payload.geometry, ghostMaterial(0xf2c98a, { base: 0.02, strength: 0.6, power: 2.0 }));
   ghostPayload.visible = false;
@@ -114,10 +158,18 @@ export function createDrone({ color = 0xc34b30, accent = 0xf2efe8, params, pod =
   label.rotation.y = Math.PI;
   label.position.set(0.22, 0.04, -0.507);
   payload.add(label);
+  if (R) label.visible = false;
   let shownMass = null;
   function sizePayload(kg) {
     if (kg === shownMass) return;
     shownMass = kg;
+    if (R) {
+      // the pod is there until it is handed over (payload 0); its
+      // x-ray twin is a child, so this hides both
+      payload.position.copy(rescuePodPosition(P, R));
+      payload.visible = kg > 0.01;
+      return;
+    }
     const side = boxSide(kg);
     payload.scale.set(side, side, side);
     payload.position.y = L.podY(kg);
@@ -130,7 +182,7 @@ export function createDrone({ color = 0xc34b30, accent = 0xf2efe8, params, pod =
   const escMat = thermalMaterial(THERMAL_LOOK.esc);
   const sinkMat = thermalMaterial(THERMAL_LOOK.sink);
   const motorGeo = motorGeometry(P), escGeo = escGeometry(), sinkGeo = sinkGeometry(P), fanGeo = fanFrameGeometry();
-  const motors = [], escs = [], sinks = [], fans = [];
+  const motors = [], escs = [], sinks = [], fans = [], potting = [];
   const branches = [];
   const navLights = [];
   const blades = { [-1]: propGeometry(P, -1), [1]: propGeometry(P, 1) };
@@ -145,9 +197,11 @@ export function createDrone({ color = 0xc34b30, accent = 0xf2efe8, params, pod =
     const m = new THREE.Matrix4().makeRotationY(ang);
     const place = (geo, y, z) => geo.clone().applyMatrix4(new THREE.Matrix4().makeTranslation(0, y, z).premultiply(m));
     motors.push(place(motorGeo, L.motorY, half));
-    escs.push(place(escGeo, L.escY, ESC_Z));
-    sinks.push(place(sinkGeo, L.sinkY, ESC_Z));
-    fans.push(place(fanGeo, L.fanY, L.fanZ));
+    if (!R) {
+      escs.push(place(escGeo, L.escY, ESC_Z));
+      sinks.push(place(sinkGeo, L.sinkY, ESC_Z));
+      fans.push(place(fanGeo, L.fanY, L.fanZ));
+    } else if (R.potting !== "none") potting.push(place(pottingGeometry(P), L.motorY, half));
 
     const arm = new THREE.Group();
     arm.rotation.y = ang;          // local +z points out along the arm
@@ -167,9 +221,13 @@ export function createDrone({ color = 0xc34b30, accent = 0xf2efe8, params, pod =
     b.prop.add(b.disc);
 
     // Fan impeller at the inboard end of the sink, blowing outward
-    b.fanRotor = new THREE.Mesh(rotorGeo, rotorMat);
-    b.fanRotor.position.set(0, L.fanY, L.fanZ - 0.0035);
-    arm.add(b.fanRotor);
+    // (refit: on the end caps, only with the IP68 fans kept)
+    b.fanRotor = null;
+    if (!R) {
+      b.fanRotor = new THREE.Mesh(rotorGeo, rotorMat);
+      b.fanRotor.position.set(0, L.fanY, L.fanZ - 0.0035);
+      arm.add(b.fanRotor);
+    }
 
     b.propAngle = Math.random() * Math.PI;
     b.fanAngle = 0;
@@ -183,10 +241,28 @@ export function createDrone({ color = 0xc34b30, accent = 0xf2efe8, params, pod =
     branches.push(b);
   }
   group.add(new THREE.Mesh(merge(motors), motorMat));
-  group.add(new THREE.Mesh(merge(escs), escMat));
-  group.add(new THREE.Mesh(merge(sinks), sinkMat));
-  group.add(new THREE.Mesh(merge(fans), MATERIALS.fanFrame()));
-  for (const g of [...motors, ...escs, ...sinks, ...fans]) g.dispose();
+  if (!R) {
+    group.add(new THREE.Mesh(merge(escs), escMat));
+    group.add(new THREE.Mesh(merge(sinks), sinkMat));
+    group.add(new THREE.Mesh(merge(fans), MATERIALS.fanFrame()));
+  } else {
+    // ESCs inside on the end caps, their sinks through the caps (R2)
+    group.add(new THREE.Mesh(hullEscGeometry(P, R), escMat));
+    group.add(new THREE.Mesh(capSinkGeometry(P, R), sinkMat));
+    if (potting.length) group.add(new THREE.Mesh(merge(potting), REFIT_MATERIALS.potting(R.potting)));
+    if (R.fans) {
+      // IP68 fans over the sinks (R2b), axis vertical
+      group.add(new THREE.Mesh(capFanGeometry(P, R), REFIT_MATERIALS.ip68Fan()));
+      const rg = capFanRotorGeometry();
+      refitBranches(P, R).forEach((rb, i) => {
+        const rotor = new THREE.Mesh(rg, rotorMat);
+        rotor.position.set(rb.fan.x, rb.fan.y + 0.0035, rb.fan.z);
+        group.add(rotor);
+        branches[i].fanRotor = rotor;
+      });
+    }
+  }
+  for (const g of [...motors, ...escs, ...sinks, ...fans, ...potting]) g.dispose();
 
   // nav LEDs: small lenses (one mesh) plus a small glow each
   const lampGeo = merge(lampCol.map(({ m, z, color }) => {
@@ -199,6 +275,9 @@ export function createDrone({ color = 0xc34b30, accent = 0xf2efe8, params, pod =
   group.add(lamps);
 
   group.traverse((o) => { if (o.isMesh && o.material !== discMat && o !== lamps) o.castShadow = true; });
+  // clear acrylic casts no solid shadow; ghost twins none at all
+  if (refitParts.tube && R.hull !== "aluminium") refitParts.tube.castShadow = false;
+  for (const g of refitParts.ghost) g.castShadow = false;
   const navGlows = navLights.map((n) => {
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: n.color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     sp.scale.setScalar(n.strobe ? 0.065 : 0.055);
@@ -241,10 +320,11 @@ export function createDrone({ color = 0xc34b30, accent = 0xf2efe8, params, pod =
     parent.add(sp);
     return sp;
   };
+  const escAt = R ? refitBranches(P, R).map((rb) => rb.esc) : null;
   const halos = {
     motor: branches.map((b) => halo(b.arm, 0, L.motorY, half, 0.12)),
-    esc: branches.map((b) => halo(b.arm, 0, L.escY, ESC_Z, 0.1)),
-    battery: [halo(group, 0, L.batteryY, 0, 0.22)],
+    esc: R ? escAt.map((p) => halo(group, p.x, p.y, p.z, 0.1)) : branches.map((b) => halo(b.arm, 0, L.escY, ESC_Z, 0.1)),
+    battery: [halo(group, battery.position.x, battery.position.y, battery.position.z, 0.22)],
   };
   const PART_INDEX = { battery: 0, esc: 1, motor: 2 };
 
@@ -278,17 +358,20 @@ export function createDrone({ color = 0xc34b30, accent = 0xf2efe8, params, pod =
   function setXray(on) {
     xrayOn = on;
     // the painted shell and the parcel give way to ghost-glass twins
-    canopy.group.visible = !on;
-    ghostCanopy.visible = on;
-    payloadMat.visible = !on;
-    label.visible = !on;
+    canopy.group.visible = !on && !R;
+    ghostCanopy.visible = on && !R;
+    podMat.visible = !on;
+    label.visible = !on && !R;
     ghostPayload.visible = on;
+    // the refit's hull and caps turn to ghost glass, so the battery, ESCs and tank show
+    for (const m of refitParts.solid) m.visible = !on;
+    for (const m of refitParts.ghost) m.visible = on;
     // the carbon frame picks up a faint blueprint glow so the structure reads
     carbonMat.emissive?.setHex(on ? 0x12324a : 0x000000);
     applyThermal();
   }
 
-  function setColors(c, a) { canopy.shellMat.color.set(c); if (a !== undefined) canopy.accentMat.color.set(a); }
+  function setColors(c, a) { canopy.shellMat.color.set(c); flangeMat?.color.set(c); if (a !== undefined) canopy.accentMat.color.set(a); }
 
   // Apply simulated state to the model.
   function update(sim, dt) {
@@ -336,13 +419,24 @@ export function createDrone({ color = 0xc34b30, accent = 0xf2efe8, params, pod =
       b.blades.visible = showBlades;
       b.disc.visible = spin > 0;
       b.fanAngle += (fan * 5000 > 0 ? Math.min(fan * 5000, VISUAL_MAX_RPM) : 0) / 60 * Math.PI * 2 * dt;
-      b.fanRotor.rotation.z = b.fanAngle;
+      if (b.fanRotor) { if (R) b.fanRotor.rotation.y = b.fanAngle; else b.fanRotor.rotation.z = b.fanAngle; }
     }
   }
 
   // World positions used by the airflow particle systems.
+  // (refit: the fans and sinks are on the end caps; air goes down the channels)
+  const capFlow = R ? refitBranches(P, R) : null;
   function anchors() {
     group.updateMatrixWorld(true);
+    if (R) {
+      const down = new THREE.Vector3(0, -1, 0).transformDirection(group.matrixWorld);
+      return branches.map((b, i) => {
+        const prop = new THREE.Vector3(0, L.propY, b.local.half).applyMatrix4(new THREE.Matrix4().makeRotationY(b.local.armAngle)).applyMatrix4(group.matrixWorld);
+        const c = capFlow[i];
+        const fanOut = new THREE.Vector3(c.sink.x, c.fan.y - 0.01, c.sink.z + c.sz * 0.01).applyMatrix4(group.matrixWorld);
+        return { prop, fanOut, along: down.clone() };
+      });
+    }
     return branches.map((b) => {
       const prop = new THREE.Vector3(0, L.propY, b.local.half);
       const fanOut = new THREE.Vector3(0, b.local.fanY, b.local.escZ - sink.length / 2);
@@ -363,6 +457,6 @@ export function createDrone({ color = 0xc34b30, accent = 0xf2efe8, params, pod =
   }
 
   setXray(false);
-  return { group, update, setXray, setColors, anchors, partAnchors, beacon, get xray() { return xrayOn; } };
+  return { group, update, setXray, setColors, anchors, partAnchors, beacon, refit: R ? { ...R } : null, get xray() { return xrayOn; } };
 }
 

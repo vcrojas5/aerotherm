@@ -118,6 +118,11 @@ export class GameFx {
     const s = this.session, p = s.player.flight.pos;
     if (s.mission.free) return null;
     // a pickup or drop-off pad (on a gate course, between them come the gates)
+    // the water level, in the cave: follow the passage (sim/session.js caveGuide)
+    const cg = s.caveGuide?.();
+    if (cg) return { x: cg.x, y: cg.y, z: cg.z, pad: null };
+    // ...and still under water with every job done: up to the surface first
+    if (s.diver && s.player.mode === "water" && s.deliveriesDone && s.playerRacer.nextGate >= s.world.gates.length) return { x: p.x, y: s.world.sea.level, z: p.z, pad: null };
     const task = s.currentTask;
     if (task) {
       const st = task.stop;

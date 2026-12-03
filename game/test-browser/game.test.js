@@ -376,7 +376,7 @@ describe("AeroTherm in Chrome", { skip: SKIP, timeout: 15 * 60 * 1000 }, () => {
     await page.waitForSelector('.hg-panel [data-a="go"]');
     await page.click('.hg-panel [data-a="go"]');
     await page.waitForSelector("#screen .rm-map");
-    assert.equal(await page.$$eval("#screen .rm-pin", (p) => p.length), 5);
+    assert.equal(await page.$$eval("#screen .rm-pin", (p) => p.length), 6);   // six cities (Dubai, the water level, last)
     assert.equal(await page.$(".hangar3d"), null, "the hangar is closed and disposed");
     assert.deepEqual(page.errors, []);
     await page.close();

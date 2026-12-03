@@ -134,8 +134,10 @@ export class DroneDiagram {
     if (prop === "text") node.textContent = value; else if (prop === "class") node.setAttribute("class", value); else node.style.setProperty(prop, value);
   }
 
-  // temps [battery, ESC, motor, sink]; fan: { speed 0..1, mode name, dead, empty }
-  update({ temps, ambient, fan }) {
+  // temps [battery, ESC, motor, sink]; fan: { speed 0..1, mode name, dead, empty, none }
+  // (fan.none: a drone built without fans, the water level's sealed refit;
+  // env: { label, t } when the parts sit in something other than the air)
+  update({ temps, ambient, fan, env = null }) {
     const P = this.P;
     const parts = partsByMargin(temps, P);
     const hot = parts[0], st = stateFor(hot.margin);
@@ -158,17 +160,18 @@ export class DroneDiagram {
     if (this.last.sinkC !== sinkC) { this.last.sinkC = sinkC; for (const s of this.sinks) s.style.fill = sinkC; }
     this.set("sink-c", this.sinkRow, "--c", sinkC);
     this.set("sink-v", this.sinkRow.children[2], "text", `${Math.round(temps[3])}°`);
-    this.set("air-v", this.airRow.children[2], "text", `${Math.round(ambient)}°`);
+    this.set("air-n", this.airRow.children[1], "text", env ? env.label : "Air");
+    this.set("air-v", this.airRow.children[2], "text", `${Math.round(env ? env.t : ambient)}°`);
     this.set("hot", this.hotEl, "text", `${hot.short} ${Math.round(hot.t)} / ${hot.lim} °C`);
     this.set("state", this.stateEl, "text", st.word);
     this.set("state-c", this.stateEl, "class", `dd-state ${st.cls}`);
     this.set("root-c", this.root, "class", `panel thermal drone-dia ${st.cls}`);
     // fans: spinning (speed), off, failed, or out of charge
-    const on = !fan.dead && !fan.empty && fan.speed > 0.005;
-    const fstate = fan.dead ? "dead" : fan.empty ? "empty" : on ? "on" : "off";
+    const on = !fan.none && !fan.dead && !fan.empty && fan.speed > 0.005;
+    const fstate = fan.none ? "none" : fan.dead ? "dead" : fan.empty ? "empty" : on ? "on" : "off";
     this.set("svg-c", this.svg, "class", `dd-svg fans-${fstate}`);
     this.set("fans-c", this.fans, "class", `dd-fans ${fstate}`);
-    this.set("fpct", this.fpct, "text", fan.dead ? "Fans failed" : fan.empty ? "No charge" : `Fans ${Math.round(fan.speed * 100)} %`);
+    this.set("fpct", this.fpct, "text", fan.none ? "No fans · sealed" : fan.dead ? "Fans failed" : fan.empty ? "No charge" : `Fans ${Math.round(fan.speed * 100)} %`);
     // one turn of the fan glyph per 0.12 s at full speed (a look, not a measurement)
     this.set("spin", this.svg, "--spin", on ? `${(0.12 / Math.max(0.08, fan.speed)).toFixed(2)}s` : "0s");
     return { hot, state: st };

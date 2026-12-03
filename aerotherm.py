@@ -3596,6 +3596,7 @@ GAME_MISSIONS = {
     "dinner-rush": "Dinner Rush",
     "street-race": "Street Race",
     "fan-failure": "Fan Failure",
+    "deep-dive": "Atlantis Rescue",
 }
 
 GAME_STRATEGIES = {"Passive", "Optimized", "Continuous", "Adaptive", "Manual"}

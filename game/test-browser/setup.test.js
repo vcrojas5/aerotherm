@@ -15,6 +15,17 @@ async function openSetup(page, id) {
   await page.click('#screen [data-a="begin"]');
   await page.waitForSelector("#screen .setup-sheet");
 }
+// Begin on a level: true (and back to the map) when it opens the
+// waterproof refit workshop instead of this setup (the water level)
+async function opensRefit(page, id) {
+  await page.evaluate((id) => { window.__aerotherm.progress.setUnlockAll(true); window.__aerotherm.toMenu(); window.__aerotherm.screens.roadmap(id); }, id);
+  await page.click('#screen [data-a="begin"]');
+  await page.waitForSelector("#screen .setup-sheet, .refit3d");
+  if (!(await page.$(".refit3d"))) return false;
+  await page.click('.refit3d [data-a="exit"]');
+  await page.waitForSelector("#screen .roadmap-sheet");
+  return true;
+}
 // every fan option has its autopilot result on screen
 const fansReady = (page) => page.waitForFunction(() => [...document.querySelectorAll("#screen .su-fan")].every((b) => !b.classList.contains("wait") && b.querySelector(".sf-wh").textContent), { timeout: 30000 });
 const fanText = (page) => page.$$eval("#screen .su-fan", (bs) => Object.fromEntries(bs.map((b) => [b.dataset.s, { esc: b.querySelector(".sf-esc").textContent, wh: b.querySelector(".sf-wh").textContent, cut: b.classList.contains("cut") }])));
@@ -159,6 +170,7 @@ describe("level setup: trade-offs and the test flight", { skip: SKIP, timeout: 8
       const ids = await page.evaluate(() => { window.__aerotherm.progress.setUnlockAll(true); window.__aerotherm.toMenu(); window.__aerotherm.screens.roadmap(); return [...document.querySelectorAll("#screen .rm-pin")].map((g) => g.dataset.id); });
       assert.ok(!ids.includes("every-gram"), "the FT-05 workshop is not a level any more");
       for (const id of ids) {
+        if (await opensRefit(page, id)) continue;   // the water level's setup is the refit workshop (refit.test.js)
         await openSetup(page, id);
         for (const phase of ["before", "after"]) {
           if (phase === "after") { await flyTest(page); await new Promise((r) => setTimeout(r, 100)); }

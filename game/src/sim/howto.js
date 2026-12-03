@@ -12,6 +12,7 @@
 
 import { missionById } from "./missions.js";
 import { prewarmState } from "./session.js";
+import { DUBAI as GULF } from "../physics/aquatic.js";
 
 // Every level is a delivery: the pickup's name comes from the route.
 const pickup = (m) => m.route.stops?.[0]?.name;
@@ -48,6 +49,12 @@ const HOWTO = {
     keys: [["W", "Fly fast and level"], ["Space / Shift", "Up / down"], ["Q E", "Turn"]],
     lose: "ESCs over 85 °C cut out, and the drone falls.",
     tip: "Without fans only less power cools the ESCs: don't hover or climb more than you must.",
+  }),
+  "deep-dive": (m) => ({
+    situation: `${Math.round(m.ambient)} °C air, ${Math.round(GULF.sea_temp)} °C sea. Dive at the ${pickup(m).toLowerCase()}, swim ${m.route.gates.length} quiz gates into the cave, give the diver the pod, lead them out.`,
+    keys: [["Shift", "Down onto the water: dive"], ["B", "Ballast: flood / blow"], ["Space", "Up: hold it to breach"]],
+    lose: "Motors over 80 °C cut out. In Dubai air the sealed motors heat fast.",
+    tip: "Keep the air legs short: the sea cools the motors. Enter the water slowly, under 2 m/s.",
   }),
 };
 

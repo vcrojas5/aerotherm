@@ -14,6 +14,10 @@ import { mapById } from "./maps.js";
 import { engineeringGrade } from "./grade.js";
 import { hoverPoint } from "./explain.js";
 import { checkDesign, designParams, isBaseline } from "./design.js";
+import { HybridDroneSim } from "./hybridDrone.js";
+import { Diver } from "./diver.js";
+import { motorsCanSwim } from "../physics/swim.js";
+import { polylineDist3 } from "./sea.js";
 
 export const DT = 1 / 60;           // fixed physics step [s]
 const WARN_MARGIN = 10;              // deg C: amber warning
@@ -62,8 +66,11 @@ function applyPrewarm(drone, spec, cond) {
 }
 
 export class Session {
-  constructor(mission, { strategy = mission.defaultStrategy, payload = mission.payload, ambient = mission.ambient, design = null } = {}) {
+  constructor(mission, { strategy = mission.defaultStrategy, payload = mission.payload, ambient = mission.ambient, design = null, refit = null } = {}) {
     validateSetup({ payload, ambient });
+    // The water level flies the waterproof refit (a REFITS preset name,
+    // chosen in the hangar's refit step; the standard kit if none came)
+    this.refit = mission.aquatic ? refit ?? "filled" : null;
     // Heat-sink design (the website's three inputs): any level can fly
     // one, as long as the model accepts it (laminar fin channels, inputs
     // on the website's grid). The baseline design is simply "no design".
@@ -96,12 +103,14 @@ export class Session {
     // every drone starts facing the route's start yaw (0: north), the rivals
     // beside you, `dx` metres to your right
     const start = mission.route.start, yaw0 = start.yaw ?? 0;
-    const make = (name, strat, dx) => new DroneSim({
+    const make = (name, strat, dx) => new (mission.aquatic && name === "You" ? HybridDroneSim : DroneSim)({
       name,
+      ...(mission.aquatic && name === "You" ? { refit: this.refit } : {}),
       params: design && name === "You" ? designParams(design, { payload_mass: payload }) : makeParams({ system: { payload_mass: payload } }),
       strategy: strat,
       ambient,
-      start: { x: start.x + dx * Math.cos(yaw0), y: 0, z: start.z - dx * Math.sin(yaw0), yaw: yaw0 },
+      // on the ground under the spot (0, but for the land of a map with a sea)
+      start: { x: start.x + dx * Math.cos(yaw0), y: this.world.floorAt(start.x + dx * Math.cos(yaw0), start.z - dx * Math.sin(yaw0)), z: start.z - dx * Math.sin(yaw0), yaw: yaw0 },
       // A mid-flight fan failure (mission.fanFailAfter seconds after the
       // player first lifts off) only affects the player; rivals keep fans.
       fanHealthAt: name === "You" && mission.fanFailAfter !== undefined
@@ -144,7 +153,8 @@ export class Session {
     // the gates, its drop-off after them, at the finish, and the drop-off
     // ends the flight. Every drone in the session (rivals too) flies the
     // same tasks, and each pickup or drop-off changes its mass.
-    if (mission.delivery) {
+    if (mission.aquatic) this.setupDive();
+    else if (mission.delivery) {
       const D = mission.delivery;
       if (Math.abs(payload - D.pod) > 1e-9) throw new RangeError("A delivery mission starts with only the pod aboard.");
       const stopById = Object.fromEntries(this.world.stops.map((st) => [st.id, st]));
@@ -166,6 +176,81 @@ export class Session {
       this.racers.forEach((r, i) => { r.taskIndex = 0; r.hold = 0; r.slot = D.slots?.[i] ?? { x: 0, z: 0 }; });
       this.orderLog = D.orders.map((o) => ({ id: o.id, item: o.item, mass: o.mass, pickupT: null, dropT: null, onTime: false }));
     }
+  }
+
+  // The water level's jobs, in order: dive (go under), the gates on the
+  // way, hand the rescue pod to the lost diver in the cave's chamber,
+  // lead the diver to the foot of the shaft, then fly to the finish.
+  // Each is a task at a stop (route.stops: dive, diver, shaft), so the
+  // objective, the markers and the gate order work as on every level.
+  setupDive() {
+    const byId = Object.fromEntries(this.world.stops.map((st) => [st.id, st]));
+    const pod = this.mission.dive.pod;
+    this.tasks = [
+      { kind: "dive", stop: byId.dive, order: pod },
+      { kind: "pod", stop: byId.diver, order: pod },
+      { kind: "escort", stop: byId.shaft, order: pod },
+    ];
+    if (this.tasks.some((t) => !t.stop)) throw new Error(`${this.mission.id}: the route needs the stops dive, diver and shaft`);
+    this.tasks.forEach((t, i) => { t.afterGates = this.world.gates.some((g) => g.leg === i); });
+    this.endsAtDrop = false;
+    this.racers.forEach((r) => { r.taskIndex = 0; r.hold = 0; r.slot = { x: 0, z: 0 }; });
+    this.orderLog = null;
+    this.diver = new Diver(this.mission.dive);
+    this.dive = { divedAt: null, podAt: null, safeAt: null, breachAt: null };
+  }
+
+  // One step of the water level's jobs, after the drone moved.
+  stepDive(racer = this.playerRacer) {
+    const d = racer.drone, dv = this.diver;
+    for (const e of d.pending.splice(0)) this.emit(e.type, e);
+    dv.step(DT, d);
+    // escorting: the drone may not run away from the diver (it waits for them)
+    d.swimCap = dv.following && dv.gap > this.mission.dive.leadMax ? dv.speed : Infinity;
+    const o = this.objective(racer);
+    if (o.kind !== "stop" || d.finished) return;
+    const task = o.task, Z = this.mission.dive;
+    if (task.kind === "dive") {
+      if (d.mode === "water" && motorsCanSwim(d.flight.pos.y, this.world.sea.level, d.P.system)) {
+        racer.taskIndex += 1;
+        this.dive.divedAt = this.time;
+        this.emit("dived", { depth: d.depth });
+      }
+    } else if (task.kind === "pod") {
+      const p = d.flight.pos, v = d.flight.vel;
+      const near = Math.hypot(p.x - dv.pos.x, p.y - dv.pos.y, p.z - dv.pos.z) <= Z.zone.radius && Math.hypot(v.x, v.y, v.z) <= Z.zone.maxSpeed;
+      racer.hold = near ? racer.hold + DT : Math.max(0, racer.hold - 2 * DT);
+      if (racer.hold < Z.hold) return;
+      racer.hold = 0;
+      const before = d.netBuoyancy;
+      d.dropPod();
+      dv.rescue();
+      racer.taskIndex += 1;
+      this.dive.podAt = this.time;
+      this.emit("pod-delivered", { before, after: d.netBuoyancy, massAir: d.massAir });
+    } else if (task.kind === "escort") {
+      if (dv.safe) {
+        racer.taskIndex += 1;
+        this.dive.safeAt = this.time;
+        this.emit("diver-safe", {});
+      }
+    }
+  }
+
+  // Where to steer in the cave (the HUD marker and the guide chevrons):
+  // a point on the cave's line `ahead` metres past the drone, toward the
+  // current job, while the drone is in the passage; null elsewhere.
+  caveGuide(ahead = 14) {
+    if (!this.diver) return null;
+    const o = this.objective(), p = this.player.flight.pos, dv = this.diver;
+    const job = o.kind === "stop" ? o.task.kind : o.kind === "finish" && this.player.mode === "water" ? "out" : null;
+    if (!["pod", "escort", "out"].includes(job)) return null;
+    const q = polylineDist3(p.x, p.y, p.z, dv.line);
+    if (q.d > 14) return null;
+    if (job === "out" && q.s >= dv.sEnd - 1) return null;       // in the shaft: straight up
+    const goal = job === "pod" ? dv.s0 : dv.length;
+    if (job === "pod" && q.s > goal - 6) return null;           // the diver is right there
+    return dv.pointAt(Math.min(goal, q.s + ahead));
   }
 
   // The player's delivery progress (the HUD and scene read these)
@@ -196,7 +281,7 @@ export class Session {
   }
 
   // Winch zone radius of a stop (a race pickup is wider: five drones share it)
-  zoneRadius(stop) { return stop.radius ?? this.mission.delivery.zone.radius; }
+  zoneRadius(stop) { return stop.radius ?? (this.mission.delivery ?? this.mission.dive).zone.radius; }
 
   // Is a drone inside a stop's winch zone (low over the pad and nearly
   // still, flying or landed)?
@@ -327,7 +412,8 @@ export class Session {
       d.step(input, DT, this.world);
       if (racer.isPlayer && d.bumps > bumpsBefore && !this.mission.free) this.emit("bump", { count: d.bumps });
       this.checkGates(racer, prev);
-      if (this.tasks) this.stepDelivery(racer);
+      if (this.diver && racer.isPlayer) this.stepDive(racer);
+      else if (this.tasks) this.stepDelivery(racer);
       this.checkFinish(racer);
       if (d.status === STATUS.OVERHEATED || d.status === STATUS.BATTERY) {
         if (!racer.reportedFail) {
@@ -513,7 +599,8 @@ export class Session {
     // With the fans broken there was no cooling choice to reward.
     // fans that failed (at the start or mid-flight) leave no cooling choice to reward
     const fansDead = p.fanHealthAt(0) === 0 || this.fanFailAt !== null && p.t >= this.fanFailAt;
-    const coolingSaved = alwaysOnWh > 0 && !fansDead ? 1 - p.coolingEnergyWh / alwaysOnWh : 0;
+    // (the water level's sealed refit has no fans at all: no cooling choice either)
+    const coolingSaved = alwaysOnWh > 0 && !fansDead && p.fansFitted !== false ? 1 - p.coolingEnergyWh / alwaysOnWh : 0;
     const quizCorrect = this.answers.filter((a) => a.correct).length;
     const feasible = p.failure === null;
     // Same rule as the website: the test is complete when it reached its
@@ -531,7 +618,7 @@ export class Session {
 
     const ordersDone = orders.filter((o) => o.dropT !== null);
     // a courier shift (several orders, Dinner Rush) scores by the order
-    const parts = this.tasks && this.mission.delivery.orders.length > 1 ? {
+    const parts = this.tasks && this.mission.delivery?.orders.length > 1 ? {
       delivery: ordersDone.length * 300 + (delivered ? 100 : 0),
       onTime: ordersDone.filter((o) => o.onTime).length * 150,
       ...(this.questions.length ? { quiz: quizCorrect * 150 } : {}),
@@ -560,6 +647,12 @@ export class Session {
       parts, total, bumps: p.bumps, soc: p.soc, strategy: p.strategy,
       grade, feasible, completed, orders, stats: { ...p.stats, airTime: p.airTime, distance: p.distance },
       labChanges: this.labLog.length, ambient: this.ambient, payload: this.payload,
+      // the water level: the refit, the dive and the rescue
+      dive: this.diver ? {
+        refit: this.refit, entries: p.entries.map((e) => ({ ...e })), breaches: p.breaches.map((e) => ({ ...e })), maxDepth: p.maxDepth,
+        waterTime: p.waterTime, podDelivered: this.dive.podAt !== null, diverSafe: this.dive.safeAt !== null,
+        divedAt: this.dive.divedAt, podAt: this.dive.podAt, safeAt: this.dive.safeAt, endMargins: p.margins().map((m) => ({ label: m.label, margin: m.margin })),
+      } : null,
       racers: ranked.map((r) => ({
         name: r.drone.name, isPlayer: r.isPlayer, time: r.finishTime, status: r.drone.status, failure: r.drone.failure,
         strategy: r.drone.strategy, peakMotor: r.drone.peak[2], peakEsc: r.drone.peak[1], coolingWh: r.drone.coolingEnergyWh, crash: r.drone.crash,

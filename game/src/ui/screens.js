@@ -26,6 +26,8 @@ import { hoverForecast } from "../sim/forecast.js";
 import { levelSetup } from "./setup.js";
 import { openTestLab } from "./labSim.js";
 import { playDidYouKnow } from "./cutscene.js";
+import { needsRefit, refitFlightOptions } from "../sim/refit.js";
+import { mountRefit3D } from "./refit3d.js";
 
 export const progress = new Progress(browserStorage());
 
@@ -274,15 +276,16 @@ export class Screens {
     });
     el.querySelector('[data-a="back"]').addEventListener("click", () => this.menu());
     this.wireToolbar(el, () => this.roadmap(sel.id));
-    // Begin opens the level's setup; you start from there
-    // Begin: the level's "Did you know?" cards every time (skippable),
-    // then its setup
-    el.querySelector('[data-a="begin"]')?.addEventListener("click", () => {
-      if (this.cutscenesOn === false) return this.briefing(m);
-      playDidYouKnow(this.root, m, { progress, force: true, onDone: () => this.briefing(m) });
-    });
+    el.querySelector('[data-a="begin"]')?.addEventListener("click", () => this.begin(m));
     el.querySelector('[data-a="go-next"]')?.addEventListener("click", () => this.roadmap(next.id));
     this.wireTabs(el);
+  }
+
+  // Begin: the level's "Did you know?" cards every time (skippable), then
+  // its setup (the water level: the waterproof refit). You start from there.
+  begin(m) {
+    if (this.cutscenesOn === false) return this.briefing(m);
+    playDidYouKnow(this.root, m, { progress, force: true, onDone: () => this.briefing(m) });
   }
 
   // ------------------------------------------------------------ learn
@@ -405,9 +408,34 @@ export class Screens {
   // (src/ui/setup.js). The Test Lab has its own setup.
   briefing(mission) {
     if (mission.free) return this.testLab();
+    if (needsRefit(mission)) return this.refit(mission);
     const stop = ROADMAP.find((r) => r.id === mission.id);
     const num = stop ? ROADMAP.indexOf(stop) + 1 : null;
     return levelSetup(this, mission, { progress, kicker: `${num ? `Delivery ${num} · ` : ""}${placeOf(mission)}`, ftTag: ftTag(mission) });
+  }
+
+  // ------------------------------------------------------------ waterproof refit
+  // The water level's setup: strip what can't get wet, fit the sealed
+  // parts, pick the kit (src/ui/refit3d.js). Start flight needs a sealed
+  // drone; the kit goes to the flight as options.refit.
+  refit(mission) {
+    this.clear();
+    this.actions.setOverlay?.(true);
+    const stop = ROADMAP.find((r) => r.id === mission.id);
+    const num = stop ? ROADMAP.indexOf(stop) + 1 : null;
+    const saved = progress.load().refit;
+    const r = mountRefit3D(document.body, {
+      mission,
+      kicker: num ? `Delivery ${num}` : MAPS[mission.map]?.name ?? "",
+      kit: this.refitKit ?? saved?.kit,
+      skin: skinById(progress.skin()),
+      returning: !!saved?.done,
+      onDone: (kit) => progress.update((d) => { d.refit = { done: true, kit }; }),
+      onStart: (kit) => { this.refitKit = kit; progress.update((d) => { d.refit = { done: true, kit }; }); this.actions.startMission(mission, refitFlightOptions(mission, kit)); },
+      onExit: () => this.roadmap(mission.id),
+    });
+    this.refitView = r;
+    this.cleanup = () => { r.dispose(); this.refitView = null; this.actions.setOverlay?.(false); };
   }
 
   pause(session) {

@@ -1,0 +1,252 @@
+"""Reference values from aerotherm_model/aquatic.py for the JavaScript
+parity tests (test/aquatic.test.js): seawater and moist-air properties,
+the propeller and circuit coefficients, water operating points,
+convection correlations, rates_hybrid key by key in every medium and
+refit, steady states, buoyancy, and full air -> water -> air runs
+(spec docs/aquatic_model.md, §10.3).
+
+Run from the repo root:  python game/test/make_aquatic_reference.py
+Writes game/test/aquatic_reference.json. Nothing in the model is changed.
+"""
+import json
+import math
+import sys
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+from aerotherm_model import aquatic as aq  # noqa: E402
+from aerotherm_model.aquatic import (  # noqa: E402
+    DUBAI, DUBAI_FEBRUARY, REFIT, REFIT_UNFILLED, REFIT_FANS, REFIT_ALUMINIUM, NONE, CIRCUIT, SeaParameters, WaterInput,
+)
+from aerotherm_model.model import CoolingControl  # noqa: E402
+from aerotherm_model.parameters import SYSTEM, BATTERY, MOTOR, ESC, FAN, HEATSINK  # noqa: E402
+
+CONTROLS = {
+    "Passive": CoolingControl("passive", 0.0),
+    "Continuous": CoolingControl("constant", 1.0),
+    "Optimized": CoolingControl("adaptive", 0.5, 55.0, 80.0),
+}
+REFITS = {"filled": REFIT, "unfilled": REFIT_UNFILLED, "fans": REFIT_FANS, "aluminium": REFIT_ALUMINIUM, "none": NONE}
+SEAS = {"dubai": DUBAI, "february": DUBAI_FEBRUARY, "hot": SeaParameters(sea_temp=36.0, salinity=42.0, dew_point=30.0)}
+
+
+def clean(v):
+    if isinstance(v, dict):
+        return {k: clean(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [clean(x) for x in v]
+    if isinstance(v, (bool, np.bool_)):
+        return bool(v)
+    if isinstance(v, (int, np.integer)):
+        return int(v)
+    if isinstance(v, (float, np.floating)):
+        v = float(v)
+        # 13 significant figures: far below the tests' 1e-9 relative tolerance
+        return None if (math.isnan(v) or math.isinf(v)) else float(f"{v:.13g}")
+    return v
+
+
+def wi_json(wi):
+    return dict(thrust=wi.thrust, speed=wi.speed, depth=wi.depth)
+
+
+def sea_json(s):
+    return dict(sea_temp=s.sea_temp, salinity=s.salinity, dew_point=s.dew_point, p_atm=s.p_atm,
+                vapour_pressure_ratio=s.vapour_pressure_ratio)
+
+
+def system_for(air):
+    return replace(SYSTEM, ambient_temp=air, initial_temp=air)
+
+
+ref = {}
+
+# --- 1. properties
+ref["properties"] = []
+for t in (5.0, 21.0, 25.0, 27.2, 33.0, 36.0, 45.0, 60.0, 80.0):
+    for S in (0.0, 35.0, 40.0, 42.0):
+        ref["properties"].append(dict(t=t, S=S, **{k: v for k, v in aq.seawater(t, S).items() if k not in ("t", "S")},
+                                      psat=aq.psat_water(t), hfg=aq.hfg_water(t)))
+
+# --- 2. coefficients, operating points, limits
+ref["prop"] = aq.PROP
+ref["cal"] = aq.CAL
+ref["max_water_thrust"] = aq.max_water_thrust()
+ref["max_water_thrust_kct073"] = aq.max_water_thrust(replace(CIRCUIT, ct_factor=0.73))
+ref["operating_points"] = []
+for thrust in (0.0, 0.5, 1.6011613678689345, 6.4, 13.99, 25.0, 41.0, aq.max_water_thrust()):
+    for Tm in (25.0, 33.0, 57.9, 90.0):
+        for rho_name, rho in (("sea", aq.seawater(33.0, 40.0)["rho"]), ("air", SYSTEM.air_density)):
+            ref["operating_points"].append(dict(thrust=thrust, T_m=Tm, rho=rho, rho_name=rho_name,
+                                                out=aq.propeller_operating_point(thrust, rho, Tm)))
+raw = replace(CIRCUIT, calibrated=False)
+kct = replace(CIRCUIT, ct_factor=0.73)
+ref["operating_points_variants"] = [
+    dict(circuit="raw", thrust=6.4, T_m=25.0, out=aq.propeller_operating_point(6.4, 1024.743275436118, 25.0, circuit=raw)),
+    dict(circuit="kct073", thrust=6.4, T_m=40.0, out=aq.propeller_operating_point(6.4, 1024.743275436118, 40.0, circuit=kct)),
+]
+ref["cavitation"] = [dict(rpm=rpm, depth=d, sigma=aq.cavitation_number(rpm, d))
+                     for rpm in (0.0, 56.0, 164.0, 287.0, 567.0, 800.0) for d in (0.0, 0.2, 10.5)]
+
+# --- 3. convection and conductances
+ref["motor_water"] = []
+for rpm, thrust in ((0.0, 0.0), (56.43, 1.601), (112.9, 6.40), (164.0, 13.99), (287.2, 41.46)):
+    for Ts in (33.0, 33.3, 43.0, 53.0, 80.0, 20.0):
+        for sname in ("dubai", "february"):
+            c = aq.motor_convection_water(rpm, thrust, Ts, SEAS[sname])
+            ref["motor_water"].append(dict(rpm=rpm, thrust=thrust, T_s=Ts, sea=sname, out=c))
+ref["sink_water"] = []
+for Th in (33.0, 33.01, 36.0, 43.0, 53.0, 81.0, 30.0):
+    for v in (0.0, 0.25, 0.5, 1.0, 2.5):
+        ref["sink_water"].append(dict(T_h=Th, speed=v, out=aq.sink_convection_water(Th, v)))
+ref["hull"] = {f"{h}:{m}:{s}": aq.hull_conductance(m, REFITS[h], SEAS[s])
+               for h in ("filled", "aluminium") for m in ("air", "water") for s in ("dubai", "february")}
+ref["hull"]["none:air:dubai"] = aq.hull_conductance("air", NONE)
+ref["seal"] = {k: aq.seal_resistance(r) for k, r in REFITS.items()}
+ref["evaporation"] = [dict(T_s=Ts, h=h, air=air, flux=aq.evaporation_flux(Ts, h, DUBAI, system_for(air))[0],
+                           h_m=aq.evaporation_flux(Ts, h, DUBAI, system_for(air))[1])
+                      for Ts in (20.0, 27.2, 30.15, 45.0, 60.0, 90.0) for h in (5.0, 288.0) for air in (41.9, 25.0)]
+ref["wet_bulb"] = [dict(air=air, sea=s, value=aq.wet_bulb(SEAS[s], system_for(air)))
+                   for air in (41.9, 35.0, 25.0) for s in ("dubai", "hot")]
+ref["films"] = {"motor": aq.wet_film_mass("motor"), "sink": aq.wet_film_mass("sink")}
+
+# --- 4. rates_hybrid, key by key
+STATES = [
+    [41.9, 41.9, 41.9, 41.9],
+    [44.0, 64.5, 86.2, 62.4],
+    [43.8, 33.1, 33.7, 33.0],
+    [50.0, 85.0, 80.0, 81.0],
+    [30.0, 30.0, 30.0, 30.0],
+]
+# (air temperature, control, throttle) for the air path
+AIR_CASES = [(41.9, "Passive", 0.6943), (41.9, "Continuous", 1.0), (41.9, "Optimized", 0.85), (25.0, "Continuous", 0.5697),
+             (25.0, "Optimized", 0.5)]
+FILMS = [(0.0, 0.0), (aq.wet_film_mass("motor"), aq.wet_film_mass("sink")), (2e-5, 0.0)]
+cases = []
+for i, T in enumerate(STATES):
+    for rname, refit in REFITS.items():
+        for fi, (fm, fs) in enumerate(FILMS):
+            if rname == "none" and fi:
+                continue
+            y = T + [1000.0 * i, 400.0, 2.0, 300.0, fm, fs]
+            for air, cname, thr in AIR_CASES:
+                cases.append(dict(y=y, medium="air", input=thr, refit=rname, sea="dubai", air=air, control=cname))
+            if rname == "none":
+                continue
+            for sname, inputs in (("dubai", (WaterInput(0.0), aq.swim(0.5), aq.swim(1.0), WaterInput(13.99, 0.2, 5.0),
+                                              WaterInput(aq.max_water_thrust(), 0.0, 0.2))),
+                                  ("february", (WaterInput(0.0), aq.swim(1.0)))):
+                for wi in inputs:
+                    cases.append(dict(y=y, medium="water", input=wi_json(wi), refit=rname, sea=sname, air=41.9,
+                                      control="Continuous"))
+                cases.append(dict(y=y, medium="surface", input=None, refit=rname, sea=sname, air=41.9, control="Continuous"))
+for c in cases:
+    inp = WaterInput(**c["input"]) if c["medium"] == "water" else c["input"]
+    r = aq.rates_hybrid(np.array(c["y"]), c["medium"], inp, CONTROLS[c["control"]], REFITS[c["refit"]], SEAS[c["sea"]],
+                        system_for(c["air"]))
+    c["out"] = {k: v for k, v in r.items() if not isinstance(v, str)}
+    c["mechanism"] = r["motor_convection_model"]
+# one key list, a value array per case (keeps the file small)
+RATE_KEYS = sorted({k for c in cases for k in c["out"]})
+for c in cases:
+    c["out"] = [c["out"].get(k) for k in RATE_KEYS]
+ref["rate_keys"] = RATE_KEYS
+ref["rates"] = cases
+
+# --- 5. steady states (RC-3, RC-4)
+ref["steady"] = []
+for wi in (aq.swim(0.5), aq.swim(1.0), WaterInput(4.43), WaterInput(aq.max_water_thrust())):
+    for rname in ("filled", "unfilled"):
+        s = aq.steady_water(wi, REFITS[rname])
+        ref["steady"].append(dict(input=wi_json(wi), refit=rname, motor_C=s["motor_C"], esc_C=s["esc_C"], sink_C=s["sink_C"],
+                                  motor_G=s["motor_G"], total_power_W=s["total_power_W"]))
+
+# --- 6. mass, buoyancy, hydrostatics
+b = {}
+for rname, refit in REFITS.items():
+    b[f"mass:{rname}"] = aq.refit_mass(refit)
+    b[f"mass_nopod:{rname}"] = aq.refit_mass(replace(refit, pod=False))
+    if refit.hull != "none":
+        for fill in (0.0, 0.5, 1.0):
+            b[f"volume:{rname}:{fill}"] = aq.displaced_volume(refit, fill)
+            b[f"net:{rname}:{fill}"] = aq.net_buoyancy(refit, fill)
+        b[f"net_nopod:{rname}"] = aq.net_buoyancy(replace(refit, pod=False))
+b["net_february"] = aq.net_buoyancy(REFIT, 0.5, DUBAI_FEBRUARY)
+b["hover_throttle_refit"] = aq.hover_throttle(aq.refit_mass(REFIT))
+b["hover_throttle_nopod"] = aq.hover_throttle(aq.refit_mass(replace(REFIT, pod=False)))
+b["thrust_to_weight_refit"] = aq.thrust_to_weight(aq.refit_mass(REFIT))
+b["added_mass"] = aq.added_mass()
+b["max_swim_speed"] = aq.max_swim_speed()
+b["drag_1"] = aq.drag_force(1.0)
+b["terminal_2N"] = aq.terminal_speed(2.0)
+b["entry_2_02"] = aq.entry_impact(2.0, 0.2, aq.refit_mass(REFIT))[1]
+b["pressure_10_5"] = aq.hydrostatic_pressure(10.5)
+b["boyle_300_20"] = aq.boyle_volume(300.0, 20.0)
+b["spin_up_current"] = aq.spin_up_torque(5466.0)[1]
+b["outside_solids"] = aq.outside_solids_volume()
+b["hull_volume"] = aq.hull_volume()
+ref["buoyancy"] = b
+
+# --- 7. trajectories (RC-5, RC-6, RC-8 and variants), logged every second
+thr = aq.hover_throttle(aq.refit_mass(REFIT))
+thr_np = aq.hover_throttle(aq.refit_mass(replace(REFIT, pod=False)))
+sw = aq.swim(0.5)
+cycle = [("Air 1", "air", 150.0, thr), ("Swim", "water", 120.0, sw), ("Air 2", "air", 150.0, thr)]
+RUNS = [
+    dict(name="RC-8 A: air-swim-air, filled potting, wet exit", refit="filled", segments=cycle),
+    dict(name="RC-8 A without the film", refit="filled", film=0.0, segments=cycle),
+    dict(name="RC-8 C: pod delivered under water", refit="filled", pod=False,
+         segments=cycle[:2] + [("Air 2", "air", 150.0, thr_np)]),
+    dict(name="RC-6: refit, Dubai air only, 420 s", refit="filled", segments=[("Air", "air", 420.0, thr)]),
+    dict(name="unfilled potting cycle", refit="unfilled", segments=cycle),
+    dict(name="IP68 fans kept (R2b), optimized fans", refit="fans", control="Optimized", segments=cycle),
+    dict(name="February sea, aluminium hull", refit="aluminium", sea="february",
+         segments=[("Air 1", "air", 120.0, thr), ("Swim", "water", 60.0, aq.swim(1.0)), ("Air 2", "air", 90.0, 0.85)]),
+    dict(name="float-and-fly: air, dive, surface, air", refit="filled",
+         segments=[("Air 1", "air", 90.0, thr), ("Dive", "water", 60.0, WaterInput(13.99, 0.3, 3.0)),
+                   ("Float", "surface", 40.0, None), ("Air 2", "air", 120.0, thr)]),
+    dict(name="30 A swim then exit", refit="filled",
+         segments=[("Sprint", "water", 90.0, WaterInput(aq.max_water_thrust(), 2.0, 2.0)), ("Air", "air", 60.0, 1.0)]),
+    dict(name="RC-5: cool-down, props stopped", refit="filled", initial=[33.0, 85.0, 80.0, 81.0],
+         segments=[("Cool", "water", 150.0, WaterInput(0.0))]),
+    dict(name="k_CT 0.73 swim", refit="filled", kct=0.73,
+         segments=[("Air", "air", 60.0, thr), ("Swim", "water", 90.0, aq.swim(1.0)), ("Air", "air", 60.0, thr)]),
+]
+ref["trajectories"] = []
+for run in RUNS:
+    refit = REFITS[run["refit"]]
+    if "film" in run:
+        refit = replace(refit, film_thickness=run["film"])
+    if "pod" in run:
+        refit = replace(refit, pod=run["pod"])
+    circuit = replace(CIRCUIT, ct_factor=run.get("kct", 1.0))
+    df = aq.simulate_hybrid(run["segments"], refit=refit, sea=SEAS[run.get("sea", "dubai")],
+                            control=CONTROLS[run.get("control", "Continuous")], system=aq.dubai_system(), circuit=circuit,
+                            initial=run.get("initial"))
+    keep = df[np.isclose(df.time_s % 1.0, 0.0) | np.isclose(df.time_s % 1.0, 1.0)]
+    segs = []
+    for name, medium, dur, inp in run["segments"]:
+        segs.append([name, medium, dur, wi_json(inp) if isinstance(inp, WaterInput) else inp])
+    out = dict(
+        name=run["name"], refit=run["refit"], refit_overrides={k: run[k] for k in ("film", "pod") if k in run},
+        sea=run.get("sea", "dubai"), control=run.get("control", "Continuous"), kct=run.get("kct", 1.0),
+        initial=run.get("initial"), segments=segs,
+        t=keep.time_s.round(6).tolist(), medium=keep.medium.tolist(),
+        battery=keep.battery_C.tolist(), esc=keep.esc_C.tolist(), motor=keep.motor_C.tolist(), sink=keep.sink_C.tolist(),
+        motor_film_g=keep.motor_film_g.tolist(), sink_film_g=keep.sink_film_g.tolist(),
+        energy_J=keep.battery_energy_used_J.tolist()[::10], rejected_J=keep.rejected_heat_J.tolist()[::10],
+        max_residual_J=float(df.energy_residual_J.abs().max()),
+        first={col: aq.first_crossing(df, f"{col}_C", lim) for col, lim in
+               (("motor", MOTOR.temp_limit), ("esc", ESC.temp_limit), ("battery", BATTERY.temp_limit))},
+    )
+    ref["trajectories"].append(out)
+
+path = Path(__file__).with_name("aquatic_reference.json")
+path.write_text(json.dumps(clean(ref)))
+print(f"wrote {path.name}: {len(ref['rates'])} rate states, {len(ref['trajectories'])} runs, "
+      f"{sum(len(r['t']) for r in ref['trajectories'])} logged seconds")

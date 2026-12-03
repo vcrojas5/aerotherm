@@ -97,6 +97,8 @@ for (const m of FLIGHTS) {
       const p = { x: r.x + g.side.x * Math.cos(a) * RING_RADIUS, y: r.y + Math.sin(a) * RING_RADIUS, z: r.z + g.side.z * Math.cos(a) * RING_RADIUS };
       for (const b of w.buildings) assert.ok(!inside(p, b, 1.5), `${m.id} gate ${g.index} ring ${r.label ?? ""} touches a ${b.kind}`);
     }
+    // (the water level's dive, cave and breach are checked against the rock too: test/dive.test.js)
+    if (m.aquatic) return;
     if (w.stops.length && w.gates.length && !w.course.courier) {
       // A gate course: the take-off leg to the pickup is clear at the
       // pilot's cruise (it climbs to the pad's height + 2-8 m before it
@@ -275,6 +277,11 @@ test("delivery: setup rules", () => {
 
 test("every level is a delivery: a pickup, the gates, then the drop-off (Dinner Rush: its orders)", () => {
   for (const m of FLIGHTS) {
+    if (m.aquatic) {
+      // the water level's jobs: dive, the gates, the pod to the diver, the escort (test/dive.test.js)
+      assert.deepEqual(new Session(m).tasks.map((t) => [t.kind, t.afterGates]), [["dive", false], ["pod", true], ["escort", false]]);
+      continue;
+    }
     assert.ok(m.delivery, `${m.id} has a delivery job`);
     assert.equal(m.payload, m.delivery.pod, `${m.id} takes off with the empty pod`);
     assert.deepEqual({ hold: m.delivery.hold, zone: m.delivery.zone }, { hold: DINNER_RUSH.hold, zone: DINNER_RUSH.zone }, `${m.id}: the same winch everywhere`);
