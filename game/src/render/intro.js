@@ -34,9 +34,15 @@ function bez(a, b, c, t, out = new THREE.Vector3()) {
 
 // Clearance queries against the world's solids (buildings, rocks,
 // pyramids): world.groundHeight(x, z) with no height given is the top
-// of the highest solid at that point (0 on open ground).
+// of the highest solid at that point (0 on open ground). The camera's
+// own position is kept clear of that whole column (so it never flies
+// under an arch), but a line of sight is tested in 3-D (world.solidAt):
+// a sight line may pass under an arch, through its opening, to a pad
+// beneath it (Paris finishes under the giant croissant).
 export function worldProbe(world) {
   const top = (x, z) => world.groundHeight(x, z);
+  // is the sight-line point (x, y, z) inside a solid (0.3 m grace above it)?
+  const inSolid = world.solidAt ? (x, y, z) => world.solidAt(x, y + 0.3, z) : (x, y, z) => top(x, z) > y + 0.3;
   return {
     top,
     // Is a camera at p clear of every solid by `pad` metres sideways
@@ -46,13 +52,13 @@ export function worldProbe(world) {
       for (const [dx, dz] of [[0, 0], [pad, 0], [-pad, 0], [0, pad], [0, -pad]]) if (p.y < top(p.x + dx, p.z + dz) + 2) return false;
       return true;
     },
-    // Can a camera at a see b (no solid pokes above the straight line)?
+    // Can a camera at a see b (no solid on the straight line between)?
     sees(a, b) {
-      const d = Math.hypot(b.x - a.x, b.z - a.z);
+      const d = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);   // a sample every 2 m along the line
       const n = Math.max(2, Math.ceil(d / 2));
       for (let i = 1; i < n; i++) {
         const t = i / n;
-        if (top(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t) > a.y + (b.y - a.y) * t + 0.3) return false;
+        if (inSolid(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t)) return false;
       }
       return true;
     },

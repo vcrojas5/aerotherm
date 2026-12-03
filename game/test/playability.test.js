@@ -113,7 +113,7 @@ test("Fan Failure: good flying earns every star; sloppy flying runs the ESCs to 
     const w = fly(m, { ...STYLES.sloppy, seed, wait: 60 });
     assert.equal(w.status, "delivered", `sloppy/${seed} after waiting: ${JSON.stringify(w.failure)}`);
     assert.ok(escPeak(w) < escPeak(sloppy[SEEDS.indexOf(seed)]) - 1, `waiting cools the ESCs (${escPeak(w)})`);
-    assert.ok(w.time > 180 && !w.stars[1].earned, "waiting costs the time star");
+    assert.ok(w.time > m.par && !w.stars[1].earned, `waiting costs the time star (${w.time} s)`);
   }
 });
 
@@ -178,7 +178,7 @@ test("Fan Failure scoring: the website's grade covers the whole relay flight; no
   assert.ok(n.parts.cooling > 0 && !n.fansDead && n.relay === null);
 });
 
-test("Street Race: one lap, five drones, every one picks up on the bridge; boost on the straights wins, boost everywhere cuts the motors out, no boost rarely beats Blaze", () => {
+test("Street Race: a short sprint, five drones, every one picks up on the bridge; boost on the straights wins, boost everywhere cuts the motors out, no boost rarely beats Blaze", () => {
   const m = missionById("street-race");
   let noBoostWins = 0;
   for (const seed of SEEDS) {
@@ -191,7 +191,10 @@ test("Street Race: one lap, five drones, every one picks up on the bridge; boost
     assert.ok(motorPeak(q) > 77.5 && motorPeak(q) < 79.6, `and the motors end close to, but under, their limit (${motorPeak(q)})`);
     const always = fly(m, { ...STYLES.quick, seed, boost: "always" });
     assert.equal(always.failure?.component, "Motor", "boosting everywhere overheats the motors");
-    assert.ok(always.failure.t < 100, `before the finish (${always.failure.t} s)`);
+    assert.ok(always.failure.t < q.time - 10, `well before the finish (${always.failure.t} s)`);
+    // a short race: well under the old lap's 110 s, every quiz gate answered
+    assert.ok(q.time > 60 && q.time < 85, `${q.time} s`);
+    assert.equal(q.quizCorrect, 3);
     // Drift always comes last: you are never last if you finish
     assert.equal(q.racers.at(-1).name, "Drift");
     assert.equal(q.racers.length, 5);

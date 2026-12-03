@@ -82,16 +82,20 @@ for (const m of FLIGHTS.filter((x) => x.route.gates.length && !x.route.courier))
     const w = worldOf(m);
     const up = w.stops[0];
     const upY = up ? up.roof + (up.roof > 0 ? 2 : 8) : 0;
-    const pts = [{ x: m.route.start.x, y: up ? upY : 0, z: m.route.start.z }, ...(up ? [{ x: up.x, y: upY, z: up.z }] : []), ...m.route.gates];
+    // in the order flown: gates on the way to the pickup (gate.leg 0: the
+    // Street Race's first two), the pickup, the rest of the gates
+    const g0 = m.route.gates.filter((g) => g.leg === 0), g1 = m.route.gates.filter((g) => g.leg !== 0);
+    const startY = up && !g0.length ? upY : 0;
+    const pts = [{ x: m.route.start.x, y: startY, z: m.route.start.z }, ...g0, ...(up ? [{ x: up.x, y: upY, z: up.z, pad: true }] : []), ...g1];
     const own = up?.landmark ? w.buildings.filter((b) => b.kind === up.landmark) : [];
     const wo = { buildings: w.buildings.filter((b) => !own.includes(b)) };
     for (let i = 0; i < pts.length - 1; i++) {
       const a = pts[i], b = pts[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z);
-      for (let d = i === 0 && !up ? 60 : 0; d <= L; d += 2) {
-        if (up && ((i === 0 && L - d < 6) || (i === 1 && d < 6))) continue;
+      for (let d = i === 0 && !startY ? 60 : 0; d <= L; d += 2) {
+        if ((b.pad && L - d < 6) || (a.pad && d < 6)) continue;
         const t = d / L, x = a.x + t * (b.x - a.x), z = a.z + t * (b.z - a.z), y = a.y + t * (b.y - a.y);
         for (const [ox, oz] of [[0, 0], [DRONE_RADIUS, 0], [-DRONE_RADIUS, 0], [0, DRONE_RADIUS], [0, -DRONE_RADIUS]]) {
-          const top = topOver(up && i <= 1 ? wo : w, x + ox, z + oz, y);
+          const top = topOver(a.pad || b.pad ? wo : w, x + ox, z + oz, y);
           assert.ok(top < y - 2, `leg ${i}->${i + 1} at (${x.toFixed(0)}, ${z.toFixed(0)}): solid to ${top.toFixed(1)} m, line at ${y.toFixed(1)} m`);
         }
       }

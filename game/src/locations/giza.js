@@ -18,13 +18,14 @@
 //      Horus                    village (Nazlet el-Samman), clinic
 //      Ra's sun disk + Khepri   ~~~~~~~~~~~~ Nile, feluccas ~~~~~~~~~~
 //
-// The relay route (src/sim/missions.js ROUTE_GIZA) flies past the
-// Sphinx's face, between Khufu and Khafre, behind Khafre, between Khafre
-// and Menkaure, down an avenue of ram sphinxes, through the gateways of
-// a Karnak-style temple and down its columned hall, around obelisks,
-// between giant statues of Bastet and Anubis, past Horus, through the
-// sun disk of Ra that the scarab Khepri rolls, and down the village
-// lanes to the clinic.
+// The relay route (src/sim/missions.js ROUTE_GIZA) is a short quiz hop:
+// up to the Sphinx's head, down to a quiz square on the plateau, over
+// the scarab Khepri and past the sun disk of Ra it rolls, and down the
+// village lane (the temple's axis carried on south) through two more
+// quiz squares to the clinic. The rest (the pyramids, the ankh between
+// Khufu and Khafre, the ram avenue, the Karnak-style temple with its
+// gateways and columned hall, the obelisks, Bastet, Anubis and Horus)
+// is the view, and every fly-through is still open to anyone who strays.
 //
 // Every solid the drone can hit is in city.landmarks (boxes, some raised:
 // y0 > 0 is clear underneath; pyramids). The drawing code (decorate)

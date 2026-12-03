@@ -286,7 +286,117 @@ function otherSolids() {
   return out;
 }
 
-export const PARIS_LANDMARKS = [...eiffelSolids(), ...arcSolids(), ...baguetteSolids(), ...croissantSolids(), ...otherSolids()];
+// ---------------------------------------------------------------- more of France
+// Everything below stands well off the race's streets (at least 15 m from
+// every leg of ROUTE_PARIS_LAP, measured flat: test/location-paris.test.js),
+// so the flying lanes are exactly as before.
+//
+// Napoleon on his column (after the Vendôme column: 44 m of bronze with a
+// spiral of battle reliefs, a gallery and the emperor on top; here 1.3
+// times, and the emperor three times larger than his), in the middle of the crossroads the home straight runs toward,
+// so the whole straight looks at him. He faces west, down the straight,
+// hand in his waistcoat, a baguette under his other arm, gilded so he
+// shines over the rooftops at night.
+export const NAPOLEON = { x: 200, z: 0, step: 14, plinth: 11.5, plinthH: 8, r: 3.0, shaftTop: 54, gallery: 8.4, galleryTop: 57.4, lantern: 4.4, lanternTop: 60.4, s: 10.5 };
+// the figure (a 1.7 m man, s times): its box, in his own units (x forward
+// is west, so -x; y up from his feet; z to his left)
+const NAP_BOX = { x0: -0.47, x1: 0.33, z: 0.34, y1: 1.8 };
+// Tricolour flags on poles: the pole's foot (x, y, z), its height, the
+// flag's length and height, and which way it flies (dir: [dx, dz], one of
+// the four axes, chosen so the race sees the flag face on). The solid is
+// the pole and the whole box the flag flaps in (FLAG_FLAP to either side).
+export const FLAG_FLAP = 0.09;
+export const FLAGS = [
+  // the Arc's east corners, flying north (seen face on down the Champs)
+  ...[-1, 1].map((s) => ({ x: ARC.x + ARC.depth / 2 - 2, y: ARC.height, z: ARC.z + s * (ARC.width / 2 - 2), pole: 16, w: 10.5, h: 7, dir: [0, -1] })),
+  // the Grand Palais's nave and the Petit Palais's dome (the real ones fly one)
+  { x: GRAND_PALAIS.x, y: 40, z: GRAND_PALAIS.z, pole: 15, w: 9, h: 6, dir: [1, 0] },
+  { x: PETIT_PALAIS.x, y: 26, z: PETIT_PALAIS.z + PETIT_PALAIS.d / 2 - 12, pole: 14, w: 7.5, h: 5, dir: [1, 0] },
+  // the Palais de Chaillot's two pavilions
+  ...[-1, 1].map((s) => ({ x: EIFFEL.x + s * (CHAILLOT.gap / 2 + 15), y: 26, z: CHAILLOT.z, pole: 12, w: 7.5, h: 5, dir: [1, 0] })),
+  // Les Invalides's front
+  ...[-1, 1].map((s) => ({ x: INVALIDES.x + s * 72, y: 21, z: INVALIDES.z - 36, pole: 14, w: 7.5, h: 5, dir: [1, 0] })),
+  // the start and finish, either side of the pad
+  ...[-1, 1].map((s) => ({ x: s * 30, y: 0, z: 40, pole: 19, w: 7.5, h: 5, dir: [s, 0] })),
+  // round Napoleon's column
+  ...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz]) => ({ x: NAPOLEON.x + sx * 12.5, y: 0, z: NAPOLEON.z + sz * 9.5, pole: 20, w: 7, h: 4.7, dir: [0, -1] })),
+];
+// Giant baguettes leaning on the two buildings that face each other across
+// the Esplanade: the foot on the lawn, resting on the cornice, the tip
+// high over the zinc roof. `wall`: x of the facade, `cornice`: its height.
+export const LEANERS = [
+  { wall: -47.3, z: -42, cornice: 21.4, side: 1 },
+  { wall: 46.45, z: -40, cornice: 21.9, side: -1 },
+].map((l) => ({ ...l, r: 1.8, lean: 0.24, top: 37 }));
+// the baguette's centre line: from the foot to the tip, [{ x, y, z, r }]
+export function leanerPath(L, n = 28) {
+  const atCornice = L.wall + L.side * (0.85 + L.r);          // the axis just clears the cornice
+  const foot = atCornice + L.side * L.lean * L.cornice;      // and comes down to the lawn
+  const out = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, y = -0.6 + t * (L.top + 0.6);
+    out.push({ x: foot - L.side * L.lean * y, y, z: L.z, r: L.r * (t < 0.08 ? 0.62 + 4.75 * t : t > 0.9 ? 0.55 + 4.5 * (1 - t) : 1) });
+  }
+  return out;
+}
+// A giant bicycle (9 times life) on the Esplanade, side on to the start,
+// two baguettes in its front basket and a beret on the handlebar.
+export const BICYCLE = { x: -27, z: -62, s: 9, wheel: 0.34, base: 1.05 };
+// A giant bistro table (16 times life): an espresso, a croissant, sugar.
+export const TABLE = { x: 26, z: -4, s: 16, top: 0.3, height: 0.73 };
+// The Arc's four great sculpture groups stand on pedestals before its
+// piers; the two on the east face (the face the race flies at) are 3D.
+export const ARC_GROUPS = [-1, 1].map((s) => ({ x: ARC.x + ARC.depth / 2 + 1.8, z: ARC.z + s * (ARC.width / 2 - (ARC.width / 2 - ARC.vaultW / 2) / 2), w: 3.6, d: 12, h: 17 * ARC.s }));
+
+// solids round a 3D centre line: each stretch's box holds both end spheres
+function lineSolids(kind, pts) {
+  const out = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1], r = Math.max(a.r, b.r);
+    const x0 = Math.min(a.x, b.x) - r, x1 = Math.max(a.x, b.x) + r, z0 = Math.min(a.z, b.z) - r, z1 = Math.max(a.z, b.z) + r;
+    const y0 = Math.max(0, Math.min(a.y, b.y) - r), y1 = Math.max(a.y, b.y) + r;
+    out.push({ kind, x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0, h: y1, y0: y0 < 0.5 ? 0 : y0, clearance: -50 });
+  }
+  return out;
+}
+export function flagSolids(f) {
+  const top = f.y + f.pole, flap = FLAG_FLAP * f.w + 0.15;
+  const [dx, dz] = f.dir, cx = f.x + (dx * f.w) / 2, cz = f.z + (dz * f.w) / 2;
+  return [
+    { kind: "flag", x: f.x, z: f.z, w: 1.1, d: 1.1, h: top + 1.1, y0: f.y, clearance: f.y > 0 ? 0 : 3 },
+    { kind: "flag", x: cx, z: cz, w: dx ? f.w + 0.3 : 2 * flap, d: dz ? f.w + 0.3 : 2 * flap, h: top, y0: top - f.h - 0.4, clearance: 0 },
+  ];
+}
+function franceSolids() {
+  const out = [], N = NAPOLEON, s = N.s;
+  // the column: a stepped base, the plinth, the shaft, the gallery, the lantern, the emperor
+  out.push({ kind: "napoleon", x: N.x, z: N.z, w: N.step, d: N.step, h: 1.2, clearance: 4 });
+  out.push({ kind: "napoleon", x: N.x, z: N.z, w: N.plinth, d: N.plinth, h: N.plinthH, clearance: 4 });
+  out.push({ kind: "napoleon", x: N.x, z: N.z, w: 2 * N.r + 0.8, d: 2 * N.r + 0.8, h: N.shaftTop, y0: N.plinthH - 0.1, clearance: 0 });
+  out.push({ kind: "napoleon", x: N.x, z: N.z, w: N.gallery, d: N.gallery, h: N.galleryTop, y0: N.shaftTop - 0.1, clearance: 0 });
+  out.push({ kind: "napoleon", x: N.x, z: N.z, w: N.lantern, d: N.lantern, h: N.lanternTop, y0: N.galleryTop - 0.1, clearance: 0 });
+  // (he faces west, -x: his "forward" is -x)
+  out.push({ kind: "napoleon", x: N.x + ((NAP_BOX.x0 + NAP_BOX.x1) / 2) * s, z: N.z, w: (NAP_BOX.x1 - NAP_BOX.x0) * s, d: 2 * NAP_BOX.z * s, h: N.lanternTop + NAP_BOX.y1 * s, y0: N.lanternTop - 0.1, clearance: 0 });
+  for (const f of FLAGS) out.push(...flagSolids(f));
+  for (const L of LEANERS) out.push(...lineSolids("leaner", leanerPath(L)));
+  // the bicycle: wheels and frame (a thin slab), the handlebar with its
+  // basket and loaves, the saddle
+  const B = BICYCLE, k = B.s, wb = B.base * k, wr = B.wheel * k;
+  out.push({ kind: "bicycle", x: B.x, z: B.z, w: wb + 2 * (B.wheel + 0.075) * k, d: 0.32 * k, h: 0.92 * k, clearance: 0 });
+  out.push({ kind: "bicycle", x: B.x - 0.22 * k, z: B.z, w: 0.4 * k, d: 0.2 * k, h: 1.0 * k, clearance: 0 });
+  out.push({ kind: "bicycle", x: B.x + 0.52 * k, z: B.z, w: 0.8 * k, d: 0.8 * k, h: 1.72 * k, y0: 0.6 * k, clearance: 0 });
+  // the table: its foot, its stem and its top with the breakfast on it
+  const T = TABLE, ts = T.s;
+  out.push({ kind: "table", x: T.x, z: T.z, w: 0.42 * ts, d: 0.42 * ts, h: 0.085 * ts, clearance: 0 });
+  out.push({ kind: "table", x: T.x, z: T.z, w: 0.1 * ts, d: 0.1 * ts, h: T.height * ts, clearance: 0 });
+  out.push({ kind: "table", x: T.x, z: T.z, w: 2 * T.top * ts + 0.3, d: 2 * T.top * ts + 0.3, h: (T.height + 0.1) * ts, y0: (T.height - 0.03) * ts, clearance: 0 });
+  // the Arc's east sculpture groups, on their pedestals
+  for (const g of ARC_GROUPS) out.push({ kind: "arcgroup", x: g.x, z: g.z, w: g.w, d: g.d, h: g.h, clearance: 0 });
+  return out;
+}
+export const FRANCE_SOLIDS = franceSolids();
+
+export const PARIS_LANDMARKS = [...eiffelSolids(), ...arcSolids(), ...baguetteSolids(), ...croissantSolids(), ...otherSolids(), ...FRANCE_SOLIDS];
 
 // ---------------------------------------------------------------- map
 export const PARIS = {
@@ -635,14 +745,37 @@ export function decorateParis({ THREE, root, world, map, rand, night, updaters, 
       gc.fillStyle = "rgba(70,52,30,0.18)"; gc.beginPath(); gc.ellipse(64, 70, 40, 14, -0.3, 0, 7); gc.fill(); fig(64, 50, 1.3, 0.22);
       gc.strokeStyle = "rgba(60,45,25,0.3)"; gc.lineWidth = 5; gc.strokeRect(3, 3, w - 6, h - 6);
     }, false);
-    const sculpt = [];
+    // a figure in low relief: lit from the upper left (a pale edge), its
+    // shadow to the lower right, for the panels and the frieze below
+    const rfig = (gc, draw) => { for (const [dx, col] of [[2.5, "rgba(60,42,22,0.45)"], [-1.2, "rgba(255,250,235,0.7)"], [0, "rgba(200,182,150,1)"]]) { gc.save(); gc.translate(dx, dx); gc.fillStyle = col; gc.strokeStyle = col; draw(gc); gc.restore(); } };
+    const soldier = (gc, x, y, s, spear = 0) => rfig(gc, (g) => { g.beginPath(); g.arc(x, y, 4.5 * s, 0, 7); g.fill(); g.beginPath(); g.moveTo(x - 6 * s, y + 6 * s); g.lineTo(x + 6 * s, y + 6 * s); g.lineTo(x + 8 * s, y + 26 * s); g.lineTo(x + 4 * s, y + 44 * s); g.lineTo(x + 1 * s, y + 44 * s); g.lineTo(x, y + 28 * s); g.lineTo(x - 1 * s, y + 44 * s); g.lineTo(x - 4 * s, y + 44 * s); g.lineTo(x - 8 * s, y + 26 * s); g.fill(); if (spear) { g.lineWidth = 2 * s; g.beginPath(); g.moveTo(x + 7 * s, y + 30 * s); g.lineTo(x + 7 * s + spear * 22 * s, y - 16 * s); g.stroke(); } });
+    const panelT = tex(256, 112, (gc, w, h) => {
+      gc.fillStyle = "#e6d9bd"; gc.fillRect(0, 0, w, h);
+      gc.fillStyle = "rgba(90,70,40,0.18)"; gc.fillRect(8, 8, w - 16, h - 16);
+      [[26, 30, 1.25, 0.4], [50, 34, 1.15, 0], [178, 32, 1.2, -0.4], [204, 30, 1.25, 0], [228, 36, 1.1, 0.3]].forEach(([x, y, s, sp]) => soldier(gc, x, y, s, sp));
+      // a rider on a rearing horse in the middle, a standard raised over the fight
+      rfig(gc, (g) => { g.beginPath(); g.ellipse(124, 66, 30, 12, -0.25, 0, 7); g.fill(); g.beginPath(); g.moveTo(146, 56); g.lineTo(160, 30); g.lineTo(168, 34); g.lineTo(156, 62); g.fill(); g.fillRect(100, 70, 5, 30); g.fillRect(112, 72, 5, 28); g.save(); g.translate(140, 70); g.rotate(-0.7); g.fillRect(0, 0, 5, 26); g.restore(); g.beginPath(); g.arc(122, 34, 6, 0, 7); g.fill(); g.fillRect(116, 40, 12, 22); g.lineWidth = 3; g.beginPath(); g.moveTo(92, 96); g.lineTo(84, 12); g.stroke(); g.fillRect(84, 12, 26, 16); });
+      gc.strokeStyle = "#8a7048"; gc.lineWidth = 6; gc.strokeRect(3, 3, w - 6, h - 6); gc.strokeStyle = "#fff6e0"; gc.lineWidth = 2; gc.strokeRect(8, 8, w - 16, h - 16);
+    }, false);
+    // the great frieze under the cornice: the armies marching, repeated all round
+    const friezeT = tex(256, 64, (gc, w, h) => {
+      gc.fillStyle = "#e6d9bd"; gc.fillRect(0, 0, w, h);
+      for (let k = 0; k < 8; k++) soldier(gc, 14 + k * 32, 12, 0.9, k % 3 === 0 ? 0.25 : 0);
+      gc.fillStyle = "#8a7048"; gc.fillRect(0, 0, w, 3); gc.fillRect(0, h - 3, w, 3);
+    });
+    const west = [], panels = [], frieze = [];
     for (const ex of [-1, 1]) for (const ez of [-1, 1]) {
       const fx = A.x + ex * (A.depth / 2 + 0.45 * A.s), zc = A.z + ez * (hw + pierD / 2);
-      sculpt.push(box(0.9 * A.s, 11.5 * A.s, 8 * A.s, fx, 5.5 * A.s, zc));
-      sculpt.push(box(0.6 * A.s, 5 * A.s, 11 * A.s, fx, 21.5 * A.s, zc));
+      if (ex < 0) west.push(box(0.9 * A.s, 11.5 * A.s, 8 * A.s, fx, 5.5 * A.s, zc));      // (the east face's groups are 3D: ARC_GROUPS)
+      panels.push(box(0.6 * A.s, 5 * A.s, 11 * A.s, fx, 21.5 * A.s, zc));
     }
-    for (const ex of [-1, 1]) sculpt.push(box(0.5 * A.s, 3.4 * A.s, A.width + 0.9 * A.s, A.x + ex * (A.depth / 2 + 0.55 * A.s), 36.8 * A.s, A.z));
-    add(merge(sculpt), new THREE.MeshStandardMaterial({ color: 0xeadfc6, map: relief, roughness: 0.9, emissive: night ? 0x7a5c38 : 0, emissiveMap: relief, emissiveIntensity: night ? 0.7 : 0 }));
+    for (const ex of [-1, 1]) frieze.push(box(0.5 * A.s, 3.4 * A.s, A.width + 0.9 * A.s, A.x + ex * (A.depth / 2 + 0.55 * A.s), 36.8 * A.s, A.z));
+    for (const ez of [-1, 1]) frieze.push(box(A.depth + 0.9 * A.s, 3.4 * A.s, 0.5 * A.s, A.x, 36.8 * A.s, A.z + ez * (A.width / 2 + 0.55 * A.s)));
+    for (const g of frieze) { const uv = g.attributes.uv, n = g.attributes.normal; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * (Math.abs(n.getX(i)) > 0.5 ? 16 : Math.abs(n.getZ(i)) > 0.5 ? 8 : 1)); }
+    const reliefMat = (map, glow = 0.7) => new THREE.MeshStandardMaterial({ color: 0xeadfc6, map, roughness: 0.9, emissive: night ? 0x7a5c38 : 0, emissiveMap: map, emissiveIntensity: night ? glow : 0 });
+    add(merge(west), reliefMat(relief));
+    add(merge(panels), reliefMat(panelT, 0.75));
+    add(merge(frieze), reliefMat(friezeT, 0.75));
     const shields = [];
     for (const ex of [-1, 1]) for (let k = 0; k < 10; k++) { const c = new THREE.CylinderGeometry(1.1 * A.s, 1.1 * A.s, 0.4 * A.s, 14); c.rotateZ(Math.PI / 2); c.translate(A.x + ex * (A.depth / 2 + 0.2 * A.s), 45.5 * A.s, A.z - A.width / 2 + (2.6 + k * 4.42) * A.s); shields.push(c); }
     for (const ez of [-1, 1]) for (let k = 0; k < 5; k++) { const c = new THREE.CylinderGeometry(1.1 * A.s, 1.1 * A.s, 0.4 * A.s, 14); c.rotateX(Math.PI / 2); c.translate(A.x - A.depth / 2 + (2.2 + k * 4.4) * A.s, 45.5 * A.s, A.z + ez * (A.width / 2 + 0.2 * A.s)); shields.push(c); }
@@ -808,29 +941,16 @@ export function decorateParis({ THREE, root, world, map, rand, night, updaters, 
         rails.push(box(0.5, 1.1, dz1 - dz0 + 0.05, b.x + s * (b.w / 2 - 0.25), (bridgeTop(dz0) + bridgeTop(dz1)) / 2, zc + (dz0 + dz1) / 2));
       }
       add(merge([deck.toNonIndexed(), ...rails.map((r) => r.toNonIndexed())].map((g) => boxUV(g))), stone(b.pylons ? 0xbfb7a6 : 0xd5c9ae, 0.35), { shadow: true });
-      // ornate lamps along the deck
-      const bl = [];
-      for (const s of [-1, 1]) for (let dz = -BRIDGE.half + 6; dz <= BRIDGE.half - 6; dz += 10) bl.push([b.x + s * (b.w / 2 - 0.3), bridgeTop(dz) + 5, zc + dz]);
-      const posts = bl.map(([x, y, z]) => box(0.3, 5, 0.3, x, y - 5, z, 0x2b2a26));
-      add(merge(posts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.5 }));
-      if (night) glows(bl, 0xffd690, b.pylons ? 4.2 : 3.2);
+      // (its candelabra: below, with the Pegasus statues)
       if (b.pylons) {
-        const pyl = [], statues = [];
+        const pyl = [];
         for (const sx of [-1, 1]) for (const z of [SEINE.z1 + 4, SEINE.z0 - 4]) {
           const x = b.x + sx * 24;
           pyl.push(boxUV(box(6, 4, 6, x, 0, z).toNonIndexed()));
           pyl.push(boxUV(new THREE.CylinderGeometry(2.1, 2.3, 13, 16).translate(x, 10.5, z).toNonIndexed()));
           pyl.push(boxUV(box(4.6, 0.8, 4.6, x, 17, z).toNonIndexed()));
-          // the gilded Pegasus and its groom (a horse's body, wings, a figure)
-          const horse = new THREE.SphereGeometry(1.2, 12, 8); horse.scale(1.7, 1, 0.8); horse.translate(x, 19.2, z);
-          const head = new THREE.SphereGeometry(0.55, 8, 6); head.translate(x + 1.9 * -sx * 0, 20.4, z + (z < zc ? -1.9 : 1.9));
-          const w1 = new THREE.BoxGeometry(0.15, 2.4, 1.6); w1.rotateZ(0.5); w1.translate(x - 0.8, 20.8, z);
-          const w2 = new THREE.BoxGeometry(0.15, 2.4, 1.6); w2.rotateZ(-0.5); w2.translate(x + 0.8, 20.8, z);
-          const fig = new THREE.CylinderGeometry(0.35, 0.55, 2.6, 8); fig.translate(x, 20.6, z + (z < zc ? 0.9 : -0.9));
-          statues.push(horse, head, w1, w2, fig);
         }
         add(merge(pyl), stone(0xd9cfb8, 0.55), { shadow: true });
-        add(merge(statues.map((s) => (s.index ? s.toNonIndexed() : s))), gold);
         if (night) glows([[b.x - 24, 21, SEINE.z1 + 4], [b.x + 24, 21, SEINE.z1 + 4], [b.x - 24, 21, SEINE.z0 - 4], [b.x + 24, 21, SEINE.z0 - 4]], 0xffc040, 9, 0.6);
       }
     }
@@ -952,7 +1072,24 @@ export function decorateParis({ THREE, root, world, map, rand, night, updaters, 
     m.castShadow = true; root.add(m); return m;
   };
   // Paris's clipped plane trees: a trunk and a squared-off crown
-  const clipped = merge([new THREE.CylinderGeometry(0.22, 0.3, 3.2, 6).translate(0, 1.6, 0).toNonIndexed(), tint(box(4.6, 4.2, 4.6, 0, 2.9, 0).toNonIndexed(), 0x4f7442)].map((g) => (g.attributes.color ? g : tint(g, 0x4a3828))));
+  // (the crown: a ball pushed out toward a box, flat underneath, lumpy,
+  // lit on top and dark below; about 180 triangles)
+  const clipped = (() => {
+    const c = new THREE.SphereGeometry(1, 14, 9), p = c.attributes.position, col = new Float32Array(p.count * 3);
+    const sq = (v) => Math.sign(v) * Math.pow(Math.abs(v), 0.55);
+    const lo = new THREE.Color(0x24401f), hi = new THREE.Color(0x6f9a4e), tmp = new THREE.Color();
+    for (let i = 0; i < p.count; i++) {
+      let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      const n = 1 + 0.09 * Math.sin(x * 9.1 + z * 4.3 + y * 2.0) * Math.cos(y * 6.7 - x * 3.1 + z * 5.3);
+      x = sq(x); z = sq(z); y = y < 0 ? y * 0.55 : sq(y);
+      p.setXYZ(i, x * 2.35 * n, 5.0 + y * 2.0 * n, z * 2.35 * n);
+      tmp.copy(lo).lerp(hi, Math.min(1, Math.max(0, (y + 0.6) / 1.6)) * (0.85 + 0.15 * n));
+      col.set([tmp.r, tmp.g, tmp.b], 3 * i);
+    }
+    c.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    c.computeVertexNormals();
+    return merge([tint(new THREE.CylinderGeometry(0.2, 0.3, 3.6, 7).translate(0, 1.8, 0).toNonIndexed(), 0x5a4a3a), c.toNonIndexed()]);
+  })();
   const treeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, emissive: night ? 0x1c2a12 : 0 });
   const trees = [];
   const lampsLit = [];
@@ -1233,6 +1370,615 @@ export function decorateParis({ THREE, root, world, map, rand, night, updaters, 
     root.add(sails);
     updaters.push((dt) => { sails.rotation.z -= dt * 0.6; });
     if (night) glows([[Mr.x, 18, Mr.z + 5.5]], 0xff5040, 14);
+  }
+
+  // ============================================================ more of France
+  // (Napoleon, flags, the Arc's sculpture, the Esplanade's giant breakfast,
+  // the street furniture and shop signs of the boulevards). The solids for
+  // the ones the drone can reach are FRANCE_SOLIDS above.
+  const NI = (g) => (g.index ? g.toNonIndexed() : g);
+  const V3n = (x, y, z) => new THREE.Vector3(x, y, z);
+  const colored = (list) => merge(list.map(([g, c]) => tint(NI(g), c)));
+  // painted things lit by the city at night: they glow in their own colours
+  const paint = (glow = 0.3, extra = {}) => {
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, emissive: night ? 0xffffff : 0, emissiveIntensity: night ? glow : 0, ...extra });
+    m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n#if defined( USE_COLOR ) || defined( USE_INSTANCING_COLOR )\ntotalEmissiveRadiance *= vColor.rgb;\n#endif"); };
+    return m;
+  };
+  // a tube along a 3D line [{ x, y, z, r }]; the texture's u = 0.25 faces `ref`
+  const tube3 = (pts, { seg = 12, ref = [0, 1, 0] } = {}) => {
+    const pos = [], uv = [], idx = [], n = pts.length, R = V3n(...ref);
+    for (let i = 0; i < n; i++) {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+      const T = V3n(b.x - a.x, b.y - a.y, b.z - a.z).normalize();
+      let N = R.clone().sub(T.clone().multiplyScalar(R.dot(T)));
+      if (N.lengthSq() < 1e-6) N = Math.abs(T.y) < 0.9 ? V3n(0, 1, 0).sub(T.clone().multiplyScalar(T.y)) : V3n(1, 0, 0).sub(T.clone().multiplyScalar(T.x));
+      N.normalize();
+      const X = N.clone().cross(T);
+      for (let k = 0; k <= seg; k++) {
+        const t = (k / seg) * Math.PI * 2, c = Math.cos(t), s = Math.sin(t), r = pts[i].r;
+        pos.push(pts[i].x + r * (c * X.x + s * N.x), pts[i].y + r * (c * X.y + s * N.y), pts[i].z + r * (c * X.z + s * N.z));
+        uv.push(k / seg, i / (n - 1));
+      }
+    }
+    for (let i = 0; i < n - 1; i++) for (let k = 0; k < seg; k++) { const a = i * (seg + 1) + k, b = a + seg + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx); g.computeVertexNormals();
+    return g;
+  };
+  // a straight rod between two points
+  const rod = (a, b, r, seg = 8) => tube3([{ x: a[0], y: a[1], z: a[2], r }, { x: b[0], y: b[1], z: b[2], r }], { seg });
+  // a smooth line through points (Catmull-Rom), as a tube of radius r
+  const curve = (pts, r, n = 16, seg = 8) => tube3(new THREE.CatmullRomCurve3(pts.map((p) => V3n(...p))).getPoints(n).map((p) => ({ x: p.x, y: p.y, z: p.z, r })), { seg });
+  // a loaf of bread along a straight line from a to b (tapered ends)
+  const stick = (a, b, r, ref = [0, 1, 0], n = 14) => {
+    const pts = [];
+    for (let i = 0; i <= n; i++) { const t = i / n; pts.push({ x: a[0] + (b[0] - a[0]) * t, y: a[1] + (b[1] - a[1]) * t, z: a[2] + (b[2] - a[2]) * t, r: r * (t < 0.1 ? 0.55 + 4.5 * t : t > 0.9 ? 0.55 + 4.5 * (1 - t) : 1) }); }
+    return tube3(pts, { seg: 12, ref });
+  };
+  const M4b = new THREE.Matrix4(), M4c = new THREE.Matrix4();
+  // mark a drawing with the solids it stands in (checked by the browser verification: every vertex inside one of them)
+  const solidOf = (m, ...kinds) => { m.userData.solid = kinds; return m; };
+
+  // ---------------------------------------------------------- tricolour flags, flying
+  {
+    const flagT = { value: 0 };
+    updaters.push((dt, t) => { flagT.value = t; });
+    const tri = tex(96, 64, (g, w, h) => {
+      ["#22409a", "#f6f3ea", "#de3129"].forEach((c, i) => { g.fillStyle = c; g.fillRect(Math.floor((i * w) / 3), 0, Math.ceil(w / 3) + 1, h); });
+      g.fillStyle = "rgba(0,0,0,0.07)"; for (let y = 0; y < h; y += 6) g.fillRect(0, y, w, 2);
+    }, false);
+    const flagMat = new THREE.MeshStandardMaterial({ map: tri, side: THREE.DoubleSide, roughness: 0.8, emissive: night ? 0xffffff : 0, emissiveMap: tri, emissiveIntensity: night ? 0.42 : 0 });
+    // the cloth ripples from the hoist (u = 0) to the fly (u = 1), at most
+    // FLAG_FLAP times its length to either side (the solid allows for it)
+    flagMat.onBeforeCompile = (sh) => {
+      sh.uniforms.uFlagT = flagT;
+      sh.vertexShader = "uniform float uFlagT;\n" + sh.vertexShader
+        .replace("#include <beginnormal_vertex>", `#include <beginnormal_vertex>
+          float fSeed = 0.0;
+          #ifdef USE_INSTANCING
+            fSeed = instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.23;
+          #endif
+          float fPh = uv.x * 7.0 - uFlagT * 4.6 + fSeed, fPh2 = uv.x * 15.0 - uFlagT * 7.3 + uv.y * 2.0 + fSeed;
+          float fZ = ${FLAG_FLAP.toFixed(3)} * uv.x * (0.78 * sin(fPh) + 0.22 * sin(fPh2));
+          float fD = ${FLAG_FLAP.toFixed(3)} * ((0.78 * sin(fPh) + 0.22 * sin(fPh2)) + uv.x * (0.78 * 7.0 * cos(fPh) + 0.22 * 15.0 * cos(fPh2)));
+          objectNormal = normalize(vec3(-fD, 0.0, 1.0));`)
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\n transformed.z += fZ;");
+    };
+    const cloth = new THREE.PlaneGeometry(1, 1, 16, 6).translate(0.5, -0.5, 0);
+    const mats = [], poles = [], tips = [];
+    const S3b = new THREE.Vector3(), Qb = new THREE.Quaternion();
+    // flags on poles (FLAGS: each is solid)
+    for (const f of FLAGS) {
+      const top = f.y + f.pole, a = Math.atan2(-f.dir[1], f.dir[0]);
+      M4b.compose(V3n(f.x, top - 0.1, f.z), Qb.setFromAxisAngle(YA, a), S3b.set(f.w, f.h, f.w));
+      mats.push(M4b.clone());
+      const pr = Math.min(0.28, 0.1 + f.pole * 0.008), base = f.y > 0 ? f.y - 1.5 : f.y;   // (on a roof, the pole goes into it)
+      poles.push(new THREE.CylinderGeometry(pr * 0.7, pr, top - base, 8).translate(f.x, (top + base) / 2, f.z).toNonIndexed());
+      tips.push(new THREE.SphereGeometry(pr * 1.9, 10, 8).translate(f.x, top + pr * 1.6, f.z).toNonIndexed());
+    }
+    const poleTips = tips.splice(0);
+    // tricolour banners hung from iron brackets on the boulevards' facades
+    // (decoration, not solid: they hang against the buildings, out of the
+    // flying lanes, like the cafés' awnings)
+    const brackets = [];
+    const avenues = [{ z: CHAMPS.z, x0: ARC.x + ETOILE.r + 8, x1: -16 }, { z: 0, x0: -226, x1: ESPLANADE.x0 - 4 }];
+    let flip = 0;
+    const fronts = [];          // [x, face z, out (+1: toward +z), width] of every block front on the two boulevards
+    for (const av of avenues) for (const b of world.buildings) {
+      if (b.kind !== "block" || b.w < 9 || b.x - b.w / 2 < av.x0 || b.x + b.w / 2 > av.x1) continue;
+      const face = Math.abs(b.z - b.d / 2 - av.z) < 24 ? b.z - b.d / 2 : Math.abs(b.z + b.d / 2 - av.z) < 24 ? b.z + b.d / 2 : null;
+      if (face !== null) fronts.push({ b, x: b.x, face, out: face > av.z ? -1 : 1, w: b.w, av });
+    }
+    fronts.sort((p, q) => p.av.z - q.av.z || p.out - q.out || p.x - q.x);
+    for (const fr of fronts) {
+      if ((flip++ % 3) !== 1) continue;
+      for (const dx of fr.w > 16 ? [-fr.w / 4, fr.w / 4] : [0]) {
+        const x = fr.x + dx, out = fr.out, y = 12.3, len = 3.0, wid = 2.2, x0 = 0.9;
+        // the banner: its hoist edge along the bracket, hanging down
+        M4b.makeScale(len, wid, len);
+        M4b.premultiply(M4c.makeRotationZ(-Math.PI / 2));
+        M4b.premultiply(M4c.makeRotationY(out > 0 ? -Math.PI / 2 : Math.PI / 2));    // local -x (the banner's width) runs out from the wall
+        M4b.premultiply(M4c.makeTranslation(x, y, fr.face + out * (x0 + wid)));
+        mats.push(M4b.clone());
+        brackets.push(box(0.12, 0.12, x0 + wid + 0.4, x, y, fr.face + out * (x0 + wid + 0.4) / 2).toNonIndexed());
+        tips.push(new THREE.SphereGeometry(0.17, 8, 6).translate(x, y + 0.06, fr.face + out * (x0 + wid + 0.45)).toNonIndexed());
+      }
+    }
+    const fm = new THREE.InstancedMesh(cloth, flagMat, mats.length);
+    mats.forEach((m, i) => fm.setMatrixAt(i, m));
+    fm.frustumCulled = false; root.add(fm);
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0xd8d4c8, roughness: 0.4, metalness: 0.6, emissive: night ? 0x403a30 : 0 });
+    solidOf(add(merge(poles), poleMat), "flag", "grandpalais", "petitpalais", "chaillot", "invalides", "arc");
+    solidOf(add(merge(poleTips), gold), "flag");
+    add(merge(brackets), poleMat);
+    add(merge(tips), gold);
+    // floodlights on the big flags
+    if (night) glows(FLAGS.map((f) => [f.x + (f.dir[0] * f.w) / 2, f.y + f.pole - f.h / 2, f.z + (f.dir[1] * f.w) / 2]), 0xfff0d8, 16, 0.22);
+
+    // ------------------------------------------------------ shop signs on the boulevards
+    // blade signs over the shops: the green cross of a pharmacy (blinking),
+    // the red "carotte" of a tabac, and painted boards
+    const atlas = tex(512, 256, (g, w, h) => {
+      const cell = (i, bg, draw) => { const x = (i % 4) * 128, y = Math.floor(i / 4) * 128; g.save(); g.translate(x, y); g.fillStyle = "#14100c"; g.fillRect(0, 0, 128, 128); g.fillStyle = bg; g.fillRect(6, 6, 116, 116); draw(g); g.restore(); };
+      const txt = (s, y, size, col, font = "Georgia, serif") => { g.fillStyle = col; g.font = `700 ${size}px ${font}`; g.textAlign = "center"; g.fillText(s, 64, y); };
+      cell(0, "#1e3a78", () => { txt("BOULANGERIE", 30, 15, "#f0c860"); g.save(); g.translate(64, 76); g.rotate(-0.35); g.fillStyle = "#d29a48"; g.beginPath(); g.ellipse(0, 0, 46, 11, 0, 0, 7); g.fill(); g.strokeStyle = "#7a4416"; g.lineWidth = 3; for (let k = -3; k <= 3; k++) { g.beginPath(); g.moveTo(k * 12 - 4, -6); g.lineTo(k * 12 + 4, 6); g.stroke(); } g.restore(); txt("PAIN · VIENNOISERIE", 116, 9, "#f0c860"); });
+      cell(1, "#8e1c1a", () => { txt("CAFÉ", 58, 34, "#ffe7b0"); txt("BRASSERIE", 92, 15, "#ffe7b0"); g.strokeStyle = "#ffe7b0"; g.lineWidth = 2; g.strokeRect(14, 14, 100, 100); });
+      cell(2, "#f3ead2", () => { txt("FROMAGES", 32, 17, "#2a3e6a"); g.fillStyle = "#f2c94c"; g.beginPath(); g.moveTo(26, 96); g.lineTo(102, 96); g.lineTo(102, 70); g.closePath(); g.fill(); g.fillStyle = "#c8962a"; for (const [cx, cy, r] of [[78, 86, 5], [92, 80, 3], [64, 91, 3]]) { g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill(); } });
+      cell(3, "#0d1830", () => { g.shadowColor = "#5fb0ff"; g.shadowBlur = 10; txt("HÔTEL", 60, 30, "#9fd2ff"); txt("★★★", 96, 22, "#ffd27a"); g.shadowBlur = 0; });
+      cell(4, "#2c5a3c", () => { txt("CRÊPES", 52, 26, "#fff4d8"); txt("& GALETTES", 82, 14, "#fff4d8"); g.fillStyle = "#e8b860"; g.beginPath(); g.arc(64, 104, 13, 0, 7); g.fill(); });
+      cell(5, "#5a1f3c", () => { txt("PÂTISSERIE", 34, 15, "#ffd6e6"); const cs = ["#f2a7b8", "#b7d98b", "#f3e38a", "#c9b3e6"]; cs.forEach((c, k) => { g.fillStyle = c; g.beginPath(); g.ellipse(28 + k * 24, 80, 10, 7, 0, 0, 7); g.fill(); }); });
+      cell(6, "#1a1a1a", () => { txt("LE BISTROT", 50, 17, "#e9c56a"); txt("DU COIN", 78, 17, "#e9c56a"); g.fillStyle = "#9a2a2a"; g.fillRect(52, 92, 24, 16); });
+      cell(7, "#203a5e", () => { txt("LIBRAIRIE", 44, 17, "#f2eadb"); g.fillStyle = "#f2eadb"; g.fillRect(40, 62, 22, 30); g.fillRect(66, 62, 22, 30); });
+    }, false);
+    const boards = [], crosses = [], carrots = [], signGlow = [], crossGlow = [], carrotGlow = [];
+    const crossShape = new THREE.Shape([[-0.25, -0.75], [0.25, -0.75], [0.25, -0.25], [0.75, -0.25], [0.75, 0.25], [0.25, 0.25], [0.25, 0.75], [-0.25, 0.75], [-0.25, 0.25], [-0.75, 0.25], [-0.75, -0.25], [-0.25, -0.25]].map(([a, b]) => new THREE.Vector2(a, b)));
+    let k = 0;
+    for (const fr of fronts) {
+      if ((k++ % 3) === 1) continue;                          // (those carry banners)
+      const x = fr.x + (rand() - 0.5) * Math.max(0, fr.w - 6), out = fr.out, y = 5.6, z = fr.face + out * 1.25;
+      const pick = rand();
+      if (pick < 0.2) {
+        // the pharmacy's cross, 3D, edge on to the wall
+        const g = new THREE.ExtrudeGeometry(crossShape, { depth: 0.35, bevelEnabled: false }); g.translate(0, 0, -0.175); g.scale(1.25, 1.25, 1); g.rotateY(Math.PI / 2); g.translate(x, y + 0.2, z + out * 0.2);
+        crosses.push(NI(g)); crossGlow.push([x, y + 0.2, z + out * 0.2]);
+      } else if (pick < 0.38) {
+        // the tabac's red lozenge
+        const g = new THREE.CylinderGeometry(0, 0.55, 0.9, 4); const g2 = new THREE.CylinderGeometry(0.55, 0, 0.9, 4);
+        g.translate(0, 0.45, 0); g2.translate(0, -0.45, 0);
+        const c = merge([NI(g), NI(g2)]); c.scale(1, 1, 0.5); c.rotateY(Math.PI / 2); c.translate(x, y + 0.2, z);
+        carrots.push(c); carrotGlow.push([x, y + 0.2, z]);
+      } else {
+        const cellI = Math.floor(rand() * 8), u0 = (cellI % 4) / 4, v0 = 1 - (Math.floor(cellI / 4) + 1) / 2;
+        const g = new THREE.BoxGeometry(0.1, 1.6, 1.6).toNonIndexed();          // thin in x: its two faces look along the street
+        const uv = g.attributes.uv, nor = g.attributes.normal;
+        for (let i = 0; i < uv.count; i++) {
+          if (Math.abs(nor.getX(i)) > 0.5) uv.setXY(i, u0 + uv.getX(i) / 4, v0 + uv.getY(i) / 2);
+          else uv.setXY(i, u0 + 0.01, v0 + 0.01);
+        }
+        g.translate(x, y + 0.2, z + out * 0.35);
+        boards.push(g); signGlow.push([x, y + 0.2, z + out * 0.35]);
+      }
+      // the iron bracket
+      boards.push(tint(box(0.08, 0.08, 1.9, x, y + 1.05, fr.face + out * 0.95).toNonIndexed(), 0x1a1a1a));
+    }
+    const signs = boards.filter((g) => !g.attributes.color), irons = boards.filter((g) => g.attributes.color);
+    if (signs.length) add(merge(signs), new THREE.MeshStandardMaterial({ map: atlas, roughness: 0.7, emissive: night ? 0xffffff : 0, emissiveMap: atlas, emissiveIntensity: night ? 0.75 : 0 }));
+    if (irons.length) add(merge(irons), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.5 }));
+    if (crosses.length) {
+      const cm = new THREE.MeshStandardMaterial({ color: 0x1aa84a, emissive: 0x22ff66, emissiveIntensity: night ? 1.6 : 0.5, roughness: 0.4 });
+      add(merge(crosses), cm);
+      const cg = night ? glows(crossGlow, 0x30ff70, 7, 0.7) : null;
+      updaters.push((dt, t) => { const on = 0.55 + 0.45 * Math.max(0, Math.sin(t * 2.4)); cm.emissiveIntensity = (night ? 1.7 : 0.5) * on; if (cg) cg.material.opacity = 0.7 * on; });
+    }
+    if (carrots.length) { add(merge(carrots), new THREE.MeshStandardMaterial({ color: 0xc8241c, emissive: 0xff3020, emissiveIntensity: night ? 0.9 : 0.2, roughness: 0.5 })); if (night) glows(carrotGlow, 0xff4030, 5, 0.6); }
+    if (night && signGlow.length) glows(signGlow, 0xffe0b0, 4.5, 0.35);
+
+    // ------------------------------------------------------ street furniture on the boulevards' pavements
+    // Morris columns (theatre posters), Wallace fountains, newspaper kiosks
+    // and Guimard's art nouveau Métro entrances: dark green cast iron, a
+    // little larger than life, all low (under 5 m) and on the pavements
+    const GREEN = 0x1d4a34;
+    const posters = tex(256, 128, (g, w, h) => {
+      g.fillStyle = "#e8dcc0"; g.fillRect(0, 0, w, h);
+      const cols = ["#c8302a", "#203a7a", "#f2c94c", "#2c6a48", "#7a2a6a", "#e86a2a", "#111111", "#4a8ac8"];
+      for (let k = 0; k < 8; k++) {
+        const x = k * 32 + 2; g.fillStyle = cols[k]; g.fillRect(x, 4, 28, h - 8);
+        g.fillStyle = k % 3 ? "#fff4d8" : "#111"; g.font = "700 9px Georgia, serif"; g.save(); g.translate(x + 14, h / 2); g.rotate(-Math.PI / 2); g.textAlign = "center";
+        g.fillText(["THÉÂTRE", "OPÉRA", "CABARET", "CINÉMA", "CONCERT", "CIRQUE", "BALLET", "EXPO"][k], 0, 3); g.restore();
+        g.fillStyle = "rgba(255,255,255,0.35)"; g.beginPath(); g.arc(x + 14, 26, 8, 0, 7); g.fill();
+      }
+    });
+    const morris = colored([
+      [new THREE.CylinderGeometry(0.82, 0.88, 0.45, 18), GREEN], [new THREE.CylinderGeometry(0.86, 0.86, 0.22, 18).translate(0, 3.2, 0), GREEN],
+      [new THREE.SphereGeometry(0.88, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.62, 1).translate(0, 3.3, 0), GREEN],
+      [new THREE.CylinderGeometry(0.05, 0.09, 0.6, 6).translate(0, 4.15, 0), GREEN], [new THREE.SphereGeometry(0.12, 8, 6).translate(0, 4.45, 0), 0xd8a640],
+    ]);
+    const morrisBody = new THREE.CylinderGeometry(0.72, 0.72, 2.75, 24, 1, true).translate(0, 1.825, 0);
+    const wallace = colored([
+      [new THREE.CylinderGeometry(0.5, 0.58, 0.5, 8).translate(0, 0.25, 0), GREEN], [new THREE.CylinderGeometry(0.42, 0.46, 0.25, 8).translate(0, 0.62, 0), GREEN],
+      ...[0, 1, 2, 3].map((k) => [new THREE.CylinderGeometry(0.09, 0.12, 1.35, 8).translate(Math.cos((k * Math.PI) / 2 + 0.785) * 0.27, 1.42, Math.sin((k * Math.PI) / 2 + 0.785) * 0.27), GREEN]),
+      ...[0, 1, 2, 3].map((k) => [new THREE.SphereGeometry(0.11, 8, 6).translate(Math.cos((k * Math.PI) / 2 + 0.785) * 0.27, 2.17, Math.sin((k * Math.PI) / 2 + 0.785) * 0.27), GREEN]),
+      [new THREE.ConeGeometry(0.52, 0.55, 8).translate(0, 2.55, 0), GREEN], [new THREE.CylinderGeometry(0.06, 0.06, 0.4, 6).translate(0, 2.95, 0), GREEN], [new THREE.SphereGeometry(0.1, 8, 6).translate(0, 3.2, 0), GREEN],
+    ]);
+    const kiosk = colored([
+      [new THREE.CylinderGeometry(1.5, 1.5, 0.3, 8).translate(0, 0.15, 0), GREEN], [new THREE.CylinderGeometry(1.35, 1.35, 2.3, 8).translate(0, 1.45, 0), GREEN],
+      [new THREE.CylinderGeometry(1.75, 1.6, 0.35, 8).translate(0, 2.75, 0), GREEN],
+      [new THREE.SphereGeometry(1.6, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.75, 1).translate(0, 2.9, 0), GREEN],
+      [new THREE.CylinderGeometry(0.07, 0.07, 0.6, 6).translate(0, 4.4, 0), 0xd8a640], [new THREE.SphereGeometry(0.15, 8, 6).translate(0, 4.75, 0), 0xd8a640],
+    ]);
+    // the kiosk's lit front of newspapers and the Morris column's posters share the posters texture
+    const kioskFront = new THREE.CylinderGeometry(1.37, 1.37, 1.7, 8, 1, true, -Math.PI / 4, Math.PI / 2).translate(0, 1.55, 0);
+    // a Guimard entrance: railings round the stair (open at the front),
+    // two green stems curving in to orange-red lamps, the METROPOLITAIN sign
+    const metroSign = tex(512, 64, (g, w, h) => { g.fillStyle = "#d9d38a"; g.fillRect(0, 0, w, h); g.strokeStyle = "#1d4a34"; g.lineWidth = 6; g.strokeRect(3, 3, w - 6, h - 6); g.fillStyle = "#1d4a34"; g.font = "700 40px Georgia, serif"; g.textAlign = "center"; g.fillText("MÉTROPOLITAIN", w / 2, 46); }, false);
+    const metroIron = [], metroLamps = [], metroSigns = [], metroHoles = [], metroGlow = [];
+    const metro = (x, z, along) => {
+      // local frame: the stair runs along u (the pavement's direction), opening at u = +L/2
+      const L = 6.5, W = 2.4, P = (u, y, v) => (along === "x" ? [x + u, y, z + v] : [x + v, y, z + u]);
+      const rail = (a, b) => metroIron.push(rod(P(...a), P(...b), 0.07, 6));
+      for (const v of [-W / 2, W / 2]) { rail([-L / 2, 1.1, v], [L / 2, 1.1, v]); rail([-L / 2, 0.15, v], [L / 2, 0.15, v]); for (let u = -L / 2; u <= L / 2 + 0.01; u += 0.65) rail([u, 0, v], [u, 1.1, v]); }
+      rail([-L / 2, 1.1, -W / 2], [-L / 2, 1.1, W / 2]); rail([-L / 2, 0.15, -W / 2], [-L / 2, 0.15, W / 2]);
+      for (let v = -W / 2; v <= W / 2 + 0.01; v += 0.6) rail([-L / 2, 0, v], [-L / 2, 1.1, v]);
+      // the stems, like plant stalks, curving in over the steps
+      for (const s of [-1, 1]) {
+        metroIron.push(curve([P(L / 2, 0, s * (W / 2 + 0.05)), P(L / 2 + 0.05, 1.6, s * (W / 2 + 0.1)), P(L / 2, 3.1, s * (W / 2 + 0.15)), P(L / 2 - 0.2, 3.9, s * (W / 2 - 0.25)), P(L / 2 - 0.3, 4.1, s * (W / 2 - 0.65))], 0.09, 14, 7));
+        const lp = P(L / 2 - 0.32, 4.0, s * (W / 2 - 0.72));
+        metroLamps.push(new THREE.SphereGeometry(0.32, 12, 10).scale(0.8, 1.25, 0.8).translate(...lp).toNonIndexed());
+        metroGlow.push(lp);
+      }
+      const sg = new THREE.PlaneGeometry(W + 0.2, 0.5);
+      if (along === "x") sg.rotateY(Math.PI / 2); sg.translate(...P(L / 2 + 0.02, 3.3, 0));
+      metroSigns.push(sg);
+      metroSigns.push(new THREE.PlaneGeometry(W + 0.2, 0.5).rotateY(along === "x" ? -Math.PI / 2 : Math.PI).translate(...P(L / 2 - 0.02, 3.3, 0)));
+      const hole = new THREE.PlaneGeometry(along === "x" ? L : W, along === "x" ? W : L); hole.rotateX(-Math.PI / 2); hole.translate(x, 0.16, z); metroHoles.push(hole);
+    };
+    const mList = [], wList = [], kList = [], fGlow = [];
+    [{ z: CHAMPS.z, x0: ARC.x + ETOILE.r + 4, x1: -14 }, { z: 0, x0: -228, x1: ESPLANADE.x0 - 2 }].forEach((av, ai) => {
+      for (const s of [-1, 1]) {
+        let slot = 0;
+        for (let x = av.x0 + 11; x < av.x1 - 6; x += 10, slot++) {
+          const z = av.z + s * 13.4;
+          if (Math.abs(x - BAGUETTE.x) < 10 || Math.abs(x - CROISSANT_ARCH.x) < 10 || blocked(x, z, 1.5)) continue;
+          const kind = (slot + (s > 0 ? 3 : 0) + ai * 2) % 7;
+          if (kind === 0) mList.push([x, 0, z, rand() * 6]);
+          else if (kind === 3) wList.push([x, 0, z, 0]);
+          else if (kind === 5 && (slot % 2 === ai % 2)) kList.push([x, 0, z, Math.PI / 4]);
+        }
+      }
+    });
+    // two Métro entrances on each boulevard
+    for (const [x, z] of [[-80.5, CHAMPS.z - 14.5], [-170.5, CHAMPS.z + 14.5], [-147, -14.5], [-67, 14.5]]) {
+      if (blocked(x, z, 4)) continue;
+      metro(x, z, "x");
+      for (let i = trees.length - 1; i >= 0; i--) if (Math.abs(trees[i][0] - x) < 6 && Math.abs(trees[i][2] - z) < 4) trees.splice(i, 1);
+    }
+    const S13 = 1.3;
+    const scaled = (list) => list.map(([x, y, z, r]) => [x, y, z, r, S13]);
+    const furn = paint(0.25, { roughness: 0.45, metalness: 0.3 });
+    instances(morris, furn, scaled(mList));
+    instances(morrisBody, new THREE.MeshStandardMaterial({ map: posters, roughness: 0.8, emissive: night ? 0xffffff : 0, emissiveMap: posters, emissiveIntensity: night ? 0.6 : 0 }), scaled(mList));
+    instances(wallace, furn, scaled(wList));
+    instances(kiosk, furn, scaled(kList));
+    instances(kioskFront, new THREE.MeshStandardMaterial({ map: posters, roughness: 0.8, side: THREE.DoubleSide, emissive: night ? 0xffffff : 0, emissiveMap: posters, emissiveIntensity: night ? 0.75 : 0 }), scaled(kList));
+    if (metroIron.length) {
+      add(merge(metroIron.map(NI)), new THREE.MeshStandardMaterial({ color: GREEN, roughness: 0.45, metalness: 0.4, emissive: night ? 0x0c2418 : 0 }));
+      add(merge(metroLamps), new THREE.MeshStandardMaterial({ color: 0xff6a2a, emissive: 0xff5a20, emissiveIntensity: night ? 1.4 : 0.4, roughness: 0.3 }));
+      add(merge(metroSigns), new THREE.MeshStandardMaterial({ map: metroSign, roughness: 0.6, emissive: night ? 0xffffff : 0, emissiveMap: metroSign, emissiveIntensity: night ? 0.55 : 0 }));
+      add(merge(metroHoles), new THREE.MeshBasicMaterial({ color: 0x070707, polygonOffset: true, polygonOffsetFactor: -4 }));
+      if (night) glows(metroGlow, 0xff7a30, 5, 0.8);
+    }
+    for (const [x, , z] of mList) fGlow.push([x, 4.2, z]);
+    for (const [x, , z] of kList) fGlow.push([x, 3.0, z]);
+    if (night && fGlow.length) glows(fGlow, 0xffe2b0, 4, 0.45);
+  }
+
+  // ---------------------------------------------------------- Napoleon on his column
+  {
+    const N = NAPOLEON, s = N.s;
+    const bronzeT = tex(128, 256, (g, w, h) => {
+      // one turn of the spiral band of battle reliefs: a diagonal strip of figures between two rims
+      g.fillStyle = "#8a6e44"; g.fillRect(0, 0, w, h);
+      for (let y = -h; y < 2 * h; y += h) {
+        g.save(); g.translate(0, y); g.transform(1, -h / w, 0, 1, 0, 0);
+        g.fillStyle = "#3a2c18"; g.fillRect(0, 0, w, 10); g.fillRect(0, h - 10, w, 10);
+        g.fillStyle = "#a8875a"; g.fillRect(0, 10, w, 4);
+        for (let x = 4; x < w; x += 11) { const hh = 70 + ((x * 37) % 40); g.fillStyle = "#2e2212"; g.fillRect(x, h - 14 - hh, 6, hh); g.beginPath(); g.arc(x + 3, h - 20 - hh, 5, 0, 7); g.fill(); if (x % 3 === 0) g.fillRect(x + 4, h - 30 - hh, 2, 40); }
+        g.restore();
+      }
+    });
+    bronzeT.repeat.set(1, 20);
+    const bronze = new THREE.MeshStandardMaterial({ color: 0xe0c090, map: bronzeT, roughness: 0.45, metalness: 0.55, emissive: night ? 0xe0b070 : 0, emissiveMap: bronzeT, emissiveIntensity: night ? 1.15 : 0 });
+    const shaft = new THREE.CylinderGeometry(N.r * 0.96, N.r, N.shaftTop - N.plinthH - 1.2, 28, 1, true).translate(N.x, (N.shaftTop + N.plinthH + 1.2) / 2, N.z);
+    solidOf(add(shaft, bronze, { shadow: true }), "napoleon");
+    // the plinth (bronze reliefs of trophies on its faces), its mouldings,
+    // the shaft's base and capital, the gallery and its lantern
+    const trophy = tex(128, 128, (g, w, h) => {
+      g.fillStyle = "#6a5434"; g.fillRect(0, 0, w, h); g.strokeStyle = "#3a2c18"; g.lineWidth = 6; g.strokeRect(8, 8, w - 16, h - 16);
+      g.fillStyle = "#c8a46a"; g.beginPath(); g.arc(64, 54, 20, 0, 7); g.fill();                                     // a shield
+      g.strokeStyle = "#c8a46a"; g.lineWidth = 4; for (const a of [-0.7, 0.7]) { g.beginPath(); g.moveTo(64 - Math.sin(a) * 50, 110); g.lineTo(64 + Math.sin(a) * 40, 20); g.stroke(); }   // crossed standards
+      g.fillStyle = "#3a2c18"; g.font = "700 20px Georgia, serif"; g.textAlign = "center"; g.fillText("N", 64, 61);
+      g.fillStyle = "#c8a46a"; g.beginPath(); g.ellipse(64, 104, 34, 6, 0, 0, 7); g.fill();                       // laurel
+    });
+    const ph = (N.plinth - 0.6) / 2, plinthG = box(2 * ph, N.plinthH - 1.2, 2 * ph, N.x, 0.6, N.z).toNonIndexed();
+    { const p = plinthG.attributes.position, n = plinthG.attributes.normal, uv = plinthG.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, Math.abs(n.getX(i)) > 0.5 ? (p.getZ(i) - N.z + ph) / (2 * ph) : (p.getX(i) - N.x + ph) / (2 * ph), (p.getY(i) - 0.6) / (N.plinthH - 1.2)); }
+    solidOf(add(plinthG, new THREE.MeshStandardMaterial({ color: 0xc8a878, map: trophy, roughness: 0.5, metalness: 0.6, emissive: night ? 0xa08048 : 0, emissiveMap: trophy, emissiveIntensity: night ? 0.5 : 0 })), "napoleon");
+    const trim = [
+      box(N.step, 1.2, N.step, N.x, 0, N.z), box(N.plinth, 0.6, N.plinth, N.x, 0.6, N.z), box(N.plinth, 0.7, N.plinth, N.x, N.plinthH - 0.7, N.z),
+      box(2 * N.r + 0.8, 1.2, 2 * N.r + 0.8, N.x, N.plinthH, N.z),
+      new THREE.TorusGeometry(N.r + 0.12, 0.28, 8, 28).rotateX(Math.PI / 2).translate(N.x, N.plinthH + 1.3, N.z),
+      new THREE.CylinderGeometry(N.r + 0.9, N.r, 1.4, 28).translate(N.x, N.shaftTop - 0.7, N.z),
+      box(N.gallery, 0.8, N.gallery, N.x, N.shaftTop, N.z),
+      // the balustrade round the gallery
+      ...[-1, 1].flatMap((e) => [box(N.gallery - 0.1, 0.25, 0.25, N.x, N.galleryTop - 0.25, N.z + e * (N.gallery / 2 - 0.13)), box(0.25, 0.25, N.gallery - 0.1, N.x + e * (N.gallery / 2 - 0.13), N.galleryTop - 0.25, N.z)]),
+      new THREE.CylinderGeometry(1.75, 1.85, 2.6, 20).translate(N.x, N.shaftTop + 0.8 + 1.3, N.z),
+      new THREE.SphereGeometry(1.85, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.55, 1).translate(N.x, N.shaftTop + 3.4, N.z),
+      new THREE.CylinderGeometry(0.9, 1.1, N.lanternTop - N.shaftTop - 3.9, 14).translate(N.x, (N.lanternTop + N.shaftTop + 3.9) / 2, N.z),
+    ];
+    for (let k = 0; k < 4; k++) for (let j = 0; j < 9; j++) {
+      const a = -N.gallery / 2 + 0.45 + (j * (N.gallery - 0.9)) / 8, e = k < 2 ? (k ? 1 : -1) : 0, f = k >= 2 ? (k === 3 ? 1 : -1) : 0;
+      trim.push(new THREE.CylinderGeometry(0.1, 0.14, 1.6, 6).translate(N.x + (e ? e * (N.gallery / 2 - 0.16) : a), N.shaftTop + 0.8 + 0.8, N.z + (f ? f * (N.gallery / 2 - 0.16) : a)));
+    }
+    solidOf(add(merge(trim.map((g) => boxUV(NI(g), 0.25))), new THREE.MeshStandardMaterial({ color: 0x8a6a40, roughness: 0.45, metalness: 0.7, emissive: night ? 0x6a5030 : 0, emissiveIntensity: night ? 0.6 : 0 }), { shadow: true }), "napoleon");
+    // the emperor (painted, larger than life): boots, white breeches, the
+    // grey greatcoat over his white waistcoat, his right hand in it, a
+    // baguette under his left arm, and the bicorne worn sideways with its
+    // tricolour cockade. He faces west (-x): F(u, y, v) = forward u, left v.
+    const F = (u, y, v) => [N.x - u * s, N.lanternTop + y * s, N.z + v * s];
+    const P = (u, y, v, r) => ({ x: N.x - u * s, y: N.lanternTop + y * s, z: N.z + v * s, r: r * s });
+    const fig = [];
+    for (const v of [-0.09, 0.09]) {
+      fig.push([new THREE.CylinderGeometry(0.075 * s, 0.07 * s, 0.5 * s, 10).translate(...F(0, 0.25, v)), 0x141416]);       // boots
+      fig.push([new THREE.CylinderGeometry(0.09 * s, 0.08 * s, 0.38 * s, 10).translate(...F(0, 0.66, v)), 0xece6d8]);      // breeches
+    }
+    const coat = new THREE.LatheGeometry([[0.27, 0.43], [0.245, 0.58], [0.205, 0.82], [0.19, 1.02], [0.205, 1.24], [0.215, 1.33], [0.15, 1.4], [0.06, 1.43]].map(([r, y]) => new THREE.Vector2(r * s, y * s)), 24);
+    coat.scale(0.74, 1, 1).translate(N.x, N.lanternTop, N.z);
+    fig.push([coat, 0x5a5e66]);
+    fig.push([new THREE.BoxGeometry(0.03 * s, 0.38 * s, 0.17 * s).translate(...F(0.148, 1.13, 0)), 0xf1ece0]);                 // waistcoat
+    for (let k = 0; k < 4; k++) fig.push([new THREE.SphereGeometry(0.014 * s, 6, 4).translate(...F(0.168, 0.98 + k * 0.08, -0.06)), 0xd8a640]);
+    for (const v of [-0.205, 0.205]) fig.push([new THREE.SphereGeometry(0.07 * s, 10, 6).scale(1, 0.5, 1.1).translate(...F(0, 1.37, v)), 0xd8a640]);   // epaulettes
+    fig.push([new THREE.CylinderGeometry(0.05 * s, 0.055 * s, 0.08 * s, 8).translate(...F(0, 1.45, 0)), 0xe2b08c]);
+    fig.push([new THREE.SphereGeometry(0.105 * s, 16, 12).translate(...F(0.01, 1.54, 0)), 0xe2b08c]);                          // head
+    fig.push([new THREE.SphereGeometry(0.1 * s, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2).translate(...F(-0.015, 1.555, 0)), 0x2a2018]);   // hair
+    // arms: the right one's hand in the waistcoat, the left holds the loaf to his side
+    fig.push([tube3([P(0, 1.34, -0.235, 0.058), P(0.01, 1.2, -0.275, 0.055), P(0.04, 1.07, -0.265, 0.052), P(0.13, 1.1, -0.17, 0.05), P(0.15, 1.14, -0.06, 0.046)], { seg: 10 }), 0x5a5e66]);
+    fig.push([tube3([P(0, 1.34, 0.235, 0.058), P(-0.01, 1.2, 0.275, 0.055), P(0.0, 1.07, 0.27, 0.052), P(0.1, 1.02, 0.262, 0.05), P(0.17, 1.0, 0.25, 0.046)], { seg: 10 }), 0x5a5e66]);
+    fig.push([new THREE.SphereGeometry(0.045 * s, 8, 6).translate(...F(0.19, 1.0, 0.25)), 0xe2b08c]);
+    // the bicorne: a wide crescent across his head
+    const hat = new THREE.Shape(); hat.moveTo(-0.26, 0.02); hat.quadraticCurveTo(-0.14, 0.27, 0, 0.23); hat.quadraticCurveTo(0.14, 0.27, 0.26, 0.02); hat.quadraticCurveTo(0, -0.05, -0.26, 0.02);
+    const hg = new THREE.ExtrudeGeometry(hat, { depth: 0.13, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.012, bevelSegments: 2, curveSegments: 14 });
+    hg.translate(0, 0, -0.065); hg.rotateY(Math.PI / 2); hg.scale(s, s, s); hg.translate(...F(0, 1.53, 0));
+    fig.push([hg, 0x111114]);
+    for (const [r, c, d] of [[0.05, 0xde3129, 0], [0.034, 0xf6f3ea, 0.004], [0.018, 0x22409a, 0.008]]) fig.push([new THREE.CylinderGeometry(r * s, r * s, 0.01 * s, 14).rotateZ(Math.PI / 2).translate(...F(0.083 + d, 1.68, 0.11)), c]);
+    const cockade = fig.splice(-3);
+    // (his gilding glows under the floodlights; the light baked into it from
+    // the front and above keeps his shape readable at night, not a flat cut-out)
+    const statue = merge(fig.map(([g]) => NI(g))), nrm = statue.attributes.normal, sc = new Float32Array(nrm.count * 3), base = new THREE.Color(0xe6a02a), L = V3n(-0.72, 0.5, 0.42).normalize();
+    for (let i = 0; i < nrm.count; i++) { const d = Math.max(0, nrm.getX(i) * L.x + nrm.getY(i) * L.y + nrm.getZ(i) * L.z), q = 0.28 + 0.72 * d * d + 0.12 * Math.max(0, nrm.getY(i)); sc.set([base.r * q, base.g * q, base.b * q], 3 * i); }
+    statue.setAttribute("color", new THREE.BufferAttribute(sc, 3));
+    solidOf(add(statue, paint(1.1, { roughness: 0.35, metalness: 0.55 }), { shadow: true }), "napoleon");
+    solidOf(add(colored(cockade), paint(0.6)), "napoleon");
+    solidOf(add(stick(F(-0.28, 1.2, 0.27), F(0.42, 0.95, 0.25), 0.042 * s, [0, 1, 0]), crustMat, { shadow: true }), "napoleon");
+    // the crossroads: a paved round place (the road under the column is gone), its lamps
+    const place = new THREE.CircleGeometry(31, 48); place.rotateX(-Math.PI / 2); place.translate(N.x, 0.1, N.z);
+    const setts2 = tex(64, 64, (gc, w) => { gc.fillStyle = "#8d877b"; gc.fillRect(0, 0, w, w); gc.strokeStyle = "rgba(0,0,0,0.25)"; for (let i = 0; i < w; i += 8) { gc.beginPath(); gc.moveTo(0, i); gc.lineTo(w, i); gc.stroke(); for (let j = (i / 8) % 2 ? 4 : 0; j < w; j += 8) { gc.beginPath(); gc.moveTo(j, i); gc.lineTo(j, i + 8); gc.stroke(); } } });
+    setts2.repeat.set(14, 14);
+    add(place, new THREE.MeshStandardMaterial({ map: setts2, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2, emissive: night ? 0x141210 : 0 }));
+    const asph = [];
+    const strip = (x0, x1, z0, z1) => { const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0); g.rotateX(-Math.PI / 2); g.translate((x0 + x1) / 2, 0.07, (z0 + z1) / 2); asph.push(g); };
+    const G = world.grid, A = map.city.grid.avenue, St = map.city.grid.street;
+    strip(N.x - 100 + A.width / 2, N.x - 28, N.z - St.width / 2 + 3.5, N.z + St.width / 2 - 3.5);
+    strip(N.x + 28, N.x + 100 - A.width / 2, N.z - St.width / 2 + 3.5, N.z + St.width / 2 - 3.5);
+    strip(N.x - A.width / 2 + 3.5, N.x + A.width / 2 - 3.5, N.z - St.spacing + St.width / 2, N.z - 28);
+    strip(N.x - A.width / 2 + 3.5, N.x + A.width / 2 - 3.5, N.z + 28, N.z + St.spacing - St.width / 2);
+    if (G.maxX > N.x) add(merge(asph), new THREE.MeshStandardMaterial({ color: theme.asphalt ?? "#2b2a2c", roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1 }));
+    if (night) {
+      // floodlights at the plinth's corners, a spotlight on the emperor
+      const fl = [];
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) fl.push([N.x + sx * 8, 1.2, N.z + sz * 8]);
+      glows(fl, 0xffd9a0, 34, 0.5);
+      glows([[N.x - 4, N.lanternTop + 7, N.z], [N.x, N.shaftTop - 8, N.z], [N.x, N.plinthH + 14, N.z]], 0xffe0b0, 30, 0.22);
+      const ring = [];
+      for (let k = 0; k < 12; k++) { const a = (k / 12) * Math.PI * 2 + 0.26; ring.push([N.x + Math.cos(a) * 29.5, 5.2, N.z + Math.sin(a) * 29.5]); }
+      glows(ring, 0xffc070, 4);
+    }
+  }
+
+  // ---------------------------------------------------------- the Esplanade's giant breakfast: baguettes on the walls, a bicycle, a café table
+  {
+    // two baguettes leaning on the buildings across the lawn from each other
+    for (const L of LEANERS) solidOf(add(tube3(leanerPath(L, 40), { seg: 22, ref: [-L.side, 0.25, 0] }), crustMat, { shadow: true }), "leaner");
+    // (no plane trees under them)
+    for (let i = trees.length - 1; i >= 0; i--) if (LEANERS.some((L) => Math.abs(trees[i][0] - (L.wall + L.side * 6)) < 6 && Math.abs(trees[i][2] - L.z) < 6)) trees.splice(i, 1);
+
+    // the bicycle, 9 times life, along x (front east), its wheels in the x-y plane
+    const B = BICYCLE, k = B.s, Pb = (u, y, v = 0) => [B.x + u * k, y * k, B.z + v * k];
+    const frame = 0x5d9fd0, cream = 0xf0e6cc, dark = 0x18181a, steel = 0xc8ccd0;
+    const parts = [];
+    for (const u of [-B.base / 2, B.base / 2]) {
+      parts.push([new THREE.TorusGeometry(B.wheel * k, 0.024 * k, 8, 40).translate(...Pb(u, B.wheel)), dark]);
+      parts.push([new THREE.TorusGeometry((B.wheel - 0.03) * k, 0.01 * k, 5, 36).translate(...Pb(u, B.wheel)), steel]);
+      parts.push([new THREE.CylinderGeometry(0.03 * k, 0.03 * k, 0.1 * k, 10).rotateX(Math.PI / 2).translate(...Pb(u, B.wheel)), steel]);
+      for (let j = 0; j < 16; j++) { const a = (j / 16) * Math.PI * 2; parts.push([rod(Pb(u, B.wheel, (j % 2 ? 1 : -1) * 0.035), Pb(u + Math.cos(a) * (B.wheel - 0.035), B.wheel + Math.sin(a) * (B.wheel - 0.035)), 0.004 * k, 4), steel]); }
+      // the mudguard
+      parts.push([new THREE.TorusGeometry((B.wheel + 0.045) * k, 0.02 * k, 4, 20, Math.PI * 0.8).scale(1, 1, 2).rotateZ(u > 0 ? Math.PI * 0.05 : Math.PI * 0.15).translate(...Pb(u, B.wheel)), cream]);
+    }
+    // a step-through frame
+    const ra = [-B.base / 2, B.wheel], bb = [-0.05, 0.28], seat = [-0.2, 0.82], head = [0.42, 0.8], headLo = [0.46, 0.66], fa = [B.base / 2, B.wheel];
+    const tubeR = 0.02;
+    for (const v of [-0.04, 0.04]) { parts.push([rod(Pb(ra[0], ra[1], v), Pb(bb[0], bb[1], v * 0.5), tubeR * 0.8 * k), frame]); parts.push([rod(Pb(ra[0], ra[1], v), Pb(seat[0], seat[1] - 0.04, v * 0.3), tubeR * 0.8 * k), frame]); parts.push([rod(Pb(fa[0], fa[1], v), Pb(headLo[0], headLo[1], v * 0.4), tubeR * 0.9 * k), frame]); }
+    parts.push([rod(Pb(...bb), Pb(...seat), tubeR * k), frame]);
+    parts.push([curve([Pb(...headLo), Pb(0.3, 0.5), Pb(0.08, 0.32), Pb(...bb)], tubeR * 1.1 * k, 16, 10), frame]);
+    parts.push([curve([Pb(...head), Pb(0.25, 0.62), Pb(0.05, 0.42), Pb(-0.03, 0.31)], tubeR * k, 16, 10), frame]);
+    parts.push([rod(Pb(...headLo), Pb(...head), 0.028 * k), frame]);
+    // handlebar (swept back), stem, grips; seat post and saddle
+    parts.push([rod(Pb(...head), Pb(0.41, 0.98), 0.015 * k), steel]);
+    parts.push([curve([Pb(0.25, 0.99, -0.27), Pb(0.36, 1.0, -0.2), Pb(0.41, 0.99, 0), Pb(0.36, 1.0, 0.2), Pb(0.25, 0.99, 0.27)], 0.013 * k, 20, 8), steel]);
+    for (const v of [-0.27, 0.27]) parts.push([rod(Pb(0.28, 0.99, v), Pb(0.2, 0.985, v), 0.02 * k), 0x5a3a20]);
+    parts.push([rod(Pb(...seat), Pb(-0.235, 0.93), 0.013 * k), steel]);
+    parts.push([new THREE.SphereGeometry(0.1 * k, 14, 8).scale(1.35, 0.35, 0.8).translate(...Pb(-0.24, 0.95)), 0x6a3a1c]);
+    // cranks and pedals, the kickstand
+    parts.push([rod(Pb(bb[0], bb[1], 0.07), Pb(bb[0] + 0.12, bb[1] - 0.12, 0.08), 0.012 * k), steel], [rod(Pb(bb[0], bb[1], -0.07), Pb(bb[0] - 0.12, bb[1] + 0.12, -0.08), 0.012 * k), steel]);
+    parts.push([new THREE.BoxGeometry(0.08 * k, 0.02 * k, 0.06 * k).translate(...Pb(bb[0] + 0.12, bb[1] - 0.12, 0.115)), dark], [new THREE.BoxGeometry(0.08 * k, 0.02 * k, 0.06 * k).translate(...Pb(bb[0] - 0.12, bb[1] + 0.12, -0.115)), dark]);
+    parts.push([new THREE.CylinderGeometry(0.07 * k, 0.07 * k, 0.03 * k, 18).rotateX(Math.PI / 2).translate(...Pb(bb[0], bb[1], 0.06)), steel]);
+    parts.push([rod(Pb(-0.12, 0.27, 0.03), Pb(-0.2, 0.0, 0.13), 0.012 * k), steel]);
+    // the front basket's frame (the wicker is textured, below) and a bottle of wine in it
+    parts.push([new THREE.CylinderGeometry(0.035 * k, 0.035 * k, 0.24 * k, 10).translate(...Pb(0.5, 0.94, 0.08)), 0x1f3a22], [new THREE.CylinderGeometry(0.012 * k, 0.03 * k, 0.1 * k, 8).translate(...Pb(0.5, 1.1, 0.08)), 0x1f3a22], [new THREE.CylinderGeometry(0.013 * k, 0.013 * k, 0.03 * k, 8).translate(...Pb(0.5, 1.165, 0.08)), 0x8a1a2a]);
+    // a beret on the right grip
+    parts.push([new THREE.SphereGeometry(0.115 * k, 16, 8).scale(1, 0.32, 1).rotateX(1.1).translate(...Pb(0.25, 0.94, 0.28)), 0x1c1c28]);
+    solidOf(add(colored(parts), paint(0.28, { roughness: 0.4, metalness: 0.25 }), { shadow: true }), "bicycle");
+    const wicker = tex(64, 64, (g, w) => { g.fillStyle = "#b88a4a"; g.fillRect(0, 0, w, w); g.strokeStyle = "#6a4a20"; g.lineWidth = 3; for (let i = 0; i < w; i += 8) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, w); g.stroke(); } g.strokeStyle = "#d8aa62"; g.lineWidth = 4; for (let j = 0; j < w; j += 8) { g.beginPath(); for (let i = 0; i <= w; i += 8) g.lineTo(i, j + ((i / 8) % 2 ? 2 : -2)); g.stroke(); } });
+    wicker.repeat.set(3, 2);
+    const basket = new THREE.BoxGeometry(0.34 * k, 0.24 * k, 0.3 * k).toNonIndexed();
+    { const p = basket.attributes.position, keep = []; for (let i = 0; i < p.count; i += 3) { if (!(p.getY(i) > 0.1 && p.getY(i + 1) > 0.1 && p.getY(i + 2) > 0.1)) keep.push(i); } const g2 = new THREE.BufferGeometry(); for (const nm of ["position", "normal", "uv"]) { const a = basket.attributes[nm], n = a.itemSize, arr = new Float32Array(keep.length * 3 * n); keep.forEach((i, j) => { for (let q = 0; q < 3 * n; q++) arr[j * 3 * n + q] = a.array[i * n + q]; }); g2.setAttribute(nm, new THREE.BufferAttribute(arr, n)); } g2.translate(...Pb(0.59, 0.92)); solidOf(add(g2, new THREE.MeshStandardMaterial({ map: wicker, side: THREE.DoubleSide, roughness: 0.9, emissive: night ? 0x6a4a20 : 0, emissiveMap: wicker, emissiveIntensity: night ? 0.45 : 0 })), "bicycle"); }
+    // three baguettes standing up out of the basket
+    solidOf(add(merge([stick(Pb(0.5, 0.82, -0.06), Pb(0.7, 1.58, -0.09), 0.042 * k, [0, 0.3, 1]), stick(Pb(0.6, 0.82, 0.03), Pb(0.8, 1.5, 0.05), 0.042 * k, [0, 0.3, 1]), stick(Pb(0.64, 0.82, -0.01), Pb(0.66, 1.6, -0.02), 0.04 * k, [0, 0.3, 1])].map(NI)), crustMat, { shadow: true }), "bicycle");
+
+    // the bistro table, 16 times life: marble top, a brass rim, a cast-iron foot
+    const T = TABLE, ts = T.s, Pt = (u, y, v = 0) => [T.x + u * ts, y * ts, T.z + v * ts];
+    const tparts = [
+      [new THREE.CylinderGeometry(0.2 * ts, 0.21 * ts, 0.03 * ts, 32).translate(...Pt(0, 0.015)), 0x1e1e20],
+      [new THREE.CylinderGeometry(0.06 * ts, 0.2 * ts, 0.05 * ts, 32).translate(...Pt(0, 0.055)), 0x1e1e20],
+      [new THREE.CylinderGeometry(0.022 * ts, 0.03 * ts, (T.height - 0.1) * ts, 14).translate(...Pt(0, T.height / 2 + 0.02)), 0x1e1e20],
+      [new THREE.CylinderGeometry(0.1 * ts, 0.03 * ts, 0.04 * ts, 18).translate(...Pt(0, T.height - 0.045)), 0x1e1e20],
+      [new THREE.CylinderGeometry(T.top * ts, T.top * ts, 0.022 * ts, 48).translate(...Pt(0, T.height - 0.011)), 0xf2efe8],
+      [new THREE.TorusGeometry(T.top * ts, 0.008 * ts, 6, 64).rotateX(Math.PI / 2).translate(...Pt(0, T.height - 0.012)), 0xd8a640],
+      // the espresso: saucer, cup, handle, coffee
+      [new THREE.CylinderGeometry(0.065 * ts, 0.05 * ts, 0.01 * ts, 28).translate(...Pt(-0.1, T.height + 0.005, -0.08)), 0xfbfaf6],
+      [new THREE.CylinderGeometry(0.034 * ts, 0.026 * ts, 0.055 * ts, 24, 1, true).translate(...Pt(-0.1, T.height + 0.0375, -0.08)), 0xfbfaf6],
+      [new THREE.CircleGeometry(0.031 * ts, 24).rotateX(-Math.PI / 2).translate(...Pt(-0.1, T.height + 0.058, -0.08)), 0x3a1e0c],
+      [new THREE.TorusGeometry(0.015 * ts, 0.004 * ts, 6, 14).translate(...Pt(-0.1 + 0.036, T.height + 0.04, -0.08)), 0xfbfaf6],
+      // a plate for the croissant, two sugar cubes, a spoon
+      [new THREE.CylinderGeometry(0.095 * ts, 0.075 * ts, 0.01 * ts, 32).translate(...Pt(0.09, T.height + 0.005, 0.07)), 0xfbfaf6],
+      [new THREE.BoxGeometry(0.018 * ts, 0.014 * ts, 0.018 * ts).rotateY(0.4).translate(...Pt(-0.18, T.height + 0.007, 0.06)), 0xffffff],
+      [new THREE.BoxGeometry(0.018 * ts, 0.014 * ts, 0.018 * ts).rotateY(1.1).translate(...Pt(-0.155, T.height + 0.007, 0.085)), 0xffffff],
+      [new THREE.BoxGeometry(0.1 * ts, 0.004 * ts, 0.012 * ts).rotateY(-0.5).translate(...Pt(-0.02, T.height + 0.012, -0.12)), 0xc8ccd0],
+    ];
+    solidOf(add(colored(tparts), paint(0.32, { roughness: 0.3, metalness: 0.15 }), { shadow: true }), "table");
+    // the croissant on its plate (the same crescent as the finish arch, lying down)
+    {
+      const cp = croissantPath(40).map((q) => ({ ...q }));
+      const g = loaf(cp, 0, 0, { seg: 18, flat: 0.9, lobes: 7, lobeAmp: 0.18 });
+      g.rotateZ(-Math.PI / 2); g.computeBoundingBox();
+      const bbx = g.boundingBox, kk = (0.17 * ts) / (bbx.max.z - bbx.min.z);
+      g.scale(kk, kk, kk); g.computeBoundingBox();
+      const b2 = g.boundingBox;
+      g.translate(T.x + 0.09 * ts - (b2.min.x + b2.max.x) / 2, (T.height + 0.01) * ts - b2.min.y, T.z + 0.07 * ts - (b2.min.z + b2.max.z) / 2);
+      solidOf(add(g, croissantMat, { shadow: true }), "table");
+    }
+    if (night) glows([Pt(0.5, 0.05, 0.5), Pt(-0.5, 0.05, -0.5), Pb(0, 0.1, 1.2), Pb(0, 0.1, -1.2)], 0xffd8a0, 18, 0.35);
+  }
+
+  // ---------------------------------------------------------- the Arc de Triomphe: sculpture groups, coffered vault, Fames, modillions
+  {
+    const A = ARC, k = A.s, hw = A.vaultW / 2, spr = A.vaultH - hw;
+    const stoneM = stone(0xf0e6cf, 0.62, 0x9a8058);
+    // the two great groups on the east face (Le Départ de 1792 and Le
+    // Triomphe de 1810, stylised): a pedestal, standing warriors, and a
+    // winged genius above them, sword raised (in the group's solid)
+    const grp = [], backs = [];
+    for (const g of ARC_GROUPS) {
+      const f = g.x - g.w / 2, mir = g.z > A.z ? -1 : 1, Pg = (u, y, v) => [f + u, y, g.z + mir * v];   // u: out from the face, v: along it
+      const ped = 5.5 * k;
+      backs.push(box(3.4, ped - 0.6, g.d - 0.6, f + 1.7, 0.6, g.z), box(3.6, 0.6, g.d, f + 1.8, 0, g.z), box(3.6, 0.6, g.d, f + 1.8, ped - 0.6, g.z));
+      backs.push(box(0.6, g.h - ped - 1.0, g.d - 1.2, f + 0.3, ped, g.z));               // the relief ground behind the figures
+      // a standing figure, h tall, its front facing out: legs astride, a
+      // cuirass, a cloak behind, a crested helmet, arms to the given hands
+      const figure = (u, v, h, { lean = 0, hands = [], helmet = true } = {}) => {
+        const at = (du, dy, dv) => Pg(u + du + lean * dy, ped + dy, v + dv);
+        for (const sv of [-1, 1]) grp.push(curve([at(0.05 * h, 0.03 * h, sv * 0.12 * h), at(0.06 * h, 0.27 * h, sv * 0.1 * h), at(0, 0.52 * h, sv * 0.07 * h)], 0.065 * h, 8, 8));
+        grp.push(new THREE.SphereGeometry(1, 14, 10).scale(0.11 * h, 0.2 * h, 0.17 * h).translate(...at(0, 0.68 * h, 0)));
+        grp.push(new THREE.SphereGeometry(1, 12, 8).scale(0.04 * h, 0.3 * h, 0.2 * h).translate(...at(-0.08 * h, 0.55 * h, 0)));
+        grp.push(new THREE.SphereGeometry(0.075 * h, 12, 10).translate(...at(0.01 * h, 0.92 * h, 0)));
+        if (helmet) { grp.push(new THREE.SphereGeometry(0.083 * h, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2).translate(...at(0.005 * h, 0.935 * h, 0))); grp.push(new THREE.SphereGeometry(1, 10, 6).scale(0.11 * h, 0.05 * h, 0.018 * h).translate(...at(-0.01 * h, 1.0 * h, 0))); }
+        for (const [hu, hy, hv] of hands) {
+          const sh = at(0, 0.82 * h, Math.sign(hv || 1) * 0.16 * h), hd = at(hu * h, hy * h, hv * h), el = [(sh[0] + hd[0]) / 2 + 0.04 * h, (sh[1] + hd[1]) / 2 - 0.06 * h, (sh[2] + hd[2]) / 2 + (hd[2] - g.z) * 0.08];
+          grp.push(curve([sh, el, hd], 0.045 * h, 10, 8));
+        }
+      };
+      figure(1.8, -3.3, 10.4, { lean: -0.03, hands: [[0.06, 1.12, -0.13], [0.12, 0.62, 0.1]] });                // raising his sword
+      grp.push(rod(Pg(1.8 + 0.6, ped + 11.6, -4.7), Pg(1.9, ped + 15.6, -5.2), 0.16, 6));
+      grp.push(new THREE.CylinderGeometry(1.25, 1.25, 0.35, 18).rotateZ(Math.PI / 2).translate(...Pg(3.05, ped + 6.4, -2.2)));   // his shield
+      figure(2.0, -0.2, 9.6, { lean: 0.02, hands: [[0.1, 1.05, 0.1], [0.1, 0.95, -0.12]] });                    // a youth, both arms up
+      figure(1.7, 2.7, 9.9, { lean: 0.04, hands: [[0.1, 0.72, 0.12], [0.08, 0.55, -0.1]], helmet: false });       // an old soldier
+      figure(2.2, 4.7, 5.6, { hands: [[0.1, 0.75, -0.15]], helmet: false });                                       // a child
+      // the genius above, flying forward: robe, body, head, two great
+      // wings spread along the wall, one arm and sword thrust out
+      const gy = 20.6;
+      grp.push(new THREE.SphereGeometry(1, 14, 10).scale(0.95, 2.4, 1.1).rotateZ(0.3 * (f > A.x ? -1 : 1)).translate(...Pg(1.8, gy, 0)));
+      grp.push(new THREE.SphereGeometry(1, 12, 8).scale(0.6, 1.8, 1.5).translate(...Pg(1.4, gy - 2.0, 0.3)));
+      grp.push(new THREE.SphereGeometry(0.64, 12, 10).translate(...Pg(2.35, gy + 2.6, -0.2)));
+      for (const sv of [-1, 1]) grp.push(new THREE.SphereGeometry(1, 14, 8).scale(0.3, 3.4, 1.35).rotateX(sv * mir * 0.95).translate(...Pg(1.0, gy + 0.9, sv * 2.6)));
+      grp.push(curve([Pg(2.0, gy + 1.8, -0.6), Pg(2.8, gy + 2.4, -1.4), Pg(3.25, gy + 2.9, -2.1)], 0.3, 8, 8));
+      grp.push(rod(Pg(3.25, gy + 2.9, -2.1), Pg(3.3, gy + 4.6, -2.6), 0.15, 6));
+    }
+    solidOf(add(merge(grp.map((g) => boxUV(NI(g), 0.25))), stone(0xfff4dc, 0.6, 0xa08860), { shadow: true }), "arcgroup");
+    solidOf(add(merge(backs.map((g) => boxUV(NI(g), 0.25))), stone(0xd8ccb2, 0.32, 0x8a7050), { shadow: true }), "arcgroup", "arc");
+    // the Fames in the spandrels over the great vault (both faces): reclining
+    // winged figures blowing trumpets, in low relief
+    const fames = [];
+    for (const ex of [-1, 1]) for (const sv of [-1, 1]) {
+      const x = A.x + ex * (A.depth / 2 + 0.08), y = spr + hw * 0.92, z = A.z + sv * hw * 0.78, rot = sv * 0.55;
+      const body = new THREE.SphereGeometry(1, 12, 8).scale(0.25, 0.9, 3.4).rotateX(rot).translate(x, y + 0.6, z + sv * 0.6);
+      const wing = new THREE.SphereGeometry(1, 10, 8).scale(0.2, 1.8, 2.4).rotateX(rot - sv * 0.6).translate(x, y + 2.4, z + sv * 2.0);
+      const trumpet = new THREE.ConeGeometry(0.25, 3.2, 8).rotateX(sv * 1.2).translate(x, y + 1.6, z - sv * 3.2);
+      fames.push(body, wing, trumpet);
+    }
+    // modillions under the main cornice, all the way round
+    const ym = 40.2 * k - 0.6;
+    for (const ex of [-1, 1]) for (let z = A.z - A.width / 2 + 0.8; z <= A.z + A.width / 2 - 0.8; z += 1.6) fames.push(box(1.4, 0.6, 0.45, A.x + ex * (A.depth / 2 + 0.7), ym, z));
+    for (const ez of [-1, 1]) for (let x = A.x - A.depth / 2 + 0.8; x <= A.x + A.depth / 2 - 0.8; x += 1.6) fames.push(box(0.45, 0.6, 1.4, x, ym, A.z + ez * (A.width / 2 + 0.7)));
+    add(merge(fames.map((g) => boxUV(NI(g), 0.25))), stoneM);
+    // the great vault's coffered ceiling (rosettes in square coffers) and
+    // the names of the battles and generals cut in the walls under it
+    const coffer = tex(128, 128, (g, w) => {
+      g.fillStyle = "#efe3c8"; g.fillRect(0, 0, w, w);
+      const grad = g.createLinearGradient(0, 0, w, w); grad.addColorStop(0, "#b8a888"); grad.addColorStop(1, "#d6c8a8");
+      g.fillStyle = grad; g.fillRect(14, 14, w - 28, w - 28);
+      g.fillStyle = "#e6d8b8"; g.fillRect(26, 26, w - 52, w - 52);
+      g.fillStyle = "#c8a870"; for (let a = 0; a < 8; a++) { g.save(); g.translate(64, 64); g.rotate((a * Math.PI) / 4); g.beginPath(); g.ellipse(0, -12, 6, 13, 0, 0, 7); g.fill(); g.restore(); }
+      g.fillStyle = "#9a7a48"; g.beginPath(); g.arc(64, 64, 6, 0, 7); g.fill();
+    });
+    const vault = new THREE.CylinderGeometry(hw - 0.04, hw - 0.04, A.depth - 0.1, 28, 1, true, 0, Math.PI);
+    vault.rotateZ(Math.PI / 2); vault.translate(A.x, spr, A.z);
+    { const uv = vault.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 7, uv.getY(i) * 7); }
+    coffer.wrapS = coffer.wrapT = THREE.RepeatWrapping;
+    add(vault, new THREE.MeshStandardMaterial({ color: 0xffffff, map: coffer, side: THREE.BackSide, roughness: 0.9, emissive: night ? 0xa08860 : 0, emissiveMap: coffer, emissiveIntensity: night ? 0.55 : 0 }));
+    const names = tex(256, 256, (g, w, h) => {
+      g.fillStyle = "#eadfc6"; g.fillRect(0, 0, w, h);
+      g.fillStyle = "rgba(90,70,40,0.55)";
+      for (let c = 0; c < 4; c++) for (let r = 0; r < 18; r++) { const len = 20 + ((c * 7 + r * 13) % 30); g.fillRect(c * 64 + 32 - len / 2, 40 + r * 11, len, 4); }
+      g.fillStyle = "rgba(90,70,40,0.35)"; g.fillRect(0, 0, w, 22); g.fillRect(0, h - 10, w, 10);
+      g.strokeStyle = "rgba(90,70,40,0.5)"; g.lineWidth = 3; for (let c = 1; c < 4; c++) { g.beginPath(); g.moveTo(c * 64, 30); g.lineTo(c * 64, h - 16); g.stroke(); }
+    });
+    const walls = [];
+    for (const sv of [-1, 1]) {
+      const q = new THREE.PlaneGeometry(A.depth - 0.2, spr - 1.0);
+      q.rotateY(sv < 0 ? 0 : Math.PI); q.translate(A.x, 0.9 + (spr - 1.0) / 2, A.z + sv * (hw - 0.04));
+      walls.push(q);
+    }
+    add(merge(walls), new THREE.MeshStandardMaterial({ map: names, roughness: 0.9, emissive: night ? 0x8a7050 : 0, emissiveMap: names, emissiveIntensity: night ? 0.6 : 0 }));
+    if (night) glows([[A.x + A.depth / 2 + 7, 2, A.z - 22.4], [A.x + A.depth / 2 + 7, 2, A.z + 22.4], [A.x, spr - 4, A.z]], 0xffd9a0, 26, 0.35);
+  }
+
+  // ---------------------------------------------------------- the Pont Alexandre III: candelabra, gilded Pegasus
+  {
+    const zc = (SEINE.z0 + SEINE.z1) / 2, B3 = BRIDGES.find((b) => b.pylons);
+    // bronze candelabra with three lanterns on both bridges' parapets
+    const cand = [], globes = [], gl = [];
+    for (const b of BRIDGES) for (const sx of [-1, 1]) for (let dz = -BRIDGE.half + 6; dz <= BRIDGE.half - 6; dz += 10) {
+      const x = b.x + sx * (b.w / 2 - 0.3), y = bridgeTop(dz) + 1.1, z = zc + dz;
+      cand.push(new THREE.LatheGeometry([[0.3, 0], [0.3, 0.5], [0.2, 0.7], [0.14, 1.2], [0.09, 3.2], [0.13, 3.35], [0.08, 3.5], [0.06, 3.9]].map(([r, h]) => new THREE.Vector2(r, h)), 10).translate(x, y, z));
+      for (const s of [-1, 1]) cand.push(curve([[x, y + 3.3, z], [x, y + 3.45, z + s * 0.45], [x, y + 3.75, z + s * 0.7]], 0.05, 8, 6));
+      for (const [gy, gz, r] of [[4.15, 0, 0.3], [3.95, -0.72, 0.24], [3.95, 0.72, 0.24]]) { globes.push(new THREE.SphereGeometry(r, 12, 10).translate(x, y + gy, z + gz).toNonIndexed()); gl.push([x, y + gy, z + gz]); }
+    }
+    add(merge(cand.map(NI)), new THREE.MeshStandardMaterial({ color: 0x3a3226, roughness: 0.45, metalness: 0.7, emissive: night ? 0x241a10 : 0 }));
+    add(merge(globes), new THREE.MeshStandardMaterial({ color: 0xfff2d0, emissive: 0xffd68a, emissiveIntensity: night ? 1.5 : 0.25, roughness: 0.2 }));
+    if (night) glows(gl, 0xffd690, 2.6, 0.9);
+    // on each pylon, Fame holding back a rearing winged horse, gilded
+    // (inside the pylon's solid: 6 m square, to 22 m)
+    const peg = [];
+    const wing = new THREE.Shape([[0, 0], [0.4, 0.9], [0.5, 1.9], [0.25, 2.8], [-0.2, 3.1], [-0.4, 2.6], [-0.55, 2.7], [-0.6, 2.1], [-0.8, 2.15], [-0.75, 1.5], [-0.95, 1.45], [-0.75, 0.8], [-0.5, 0.2]].map(([a, b]) => new THREE.Vector2(a, b)));
+    for (const sx of [-1, 1]) for (const z0 of [SEINE.z1 + 4, SEINE.z0 - 4]) {
+      const x0 = B3.x + sx * 24, y0 = 17.8, f = -sx;                          // the horse rears toward the deck's middle
+      const Pp = (u, y, v) => [x0 + f * u, y0 + y, z0 + v];
+      peg.push(new THREE.SphereGeometry(1, 14, 10).scale(1.25, 0.62, 0.55).rotateZ(f * 0.5).translate(...Pp(0, 1.45, 0)));         // body, rearing
+      peg.push(curve([Pp(0.8, 1.95, 0), Pp(1.15, 2.6, 0), Pp(1.25, 3.15, 0)], 0.32, 8, 8));                                         // neck
+      peg.push(new THREE.SphereGeometry(1, 10, 8).scale(0.62, 0.28, 0.26).rotateZ(f * -0.6).translate(...Pp(1.55, 3.0, 0)));       // head
+      for (const v of [-0.22, 0.22]) {
+        peg.push(curve([Pp(0.7, 1.3, v), Pp(1.3, 1.6, v), Pp(1.45, 1.1, v)], 0.13, 8, 6));                                          // forelegs, raised
+        peg.push(curve([Pp(-0.8, 1.0, v), Pp(-1.05, 0.5, v), Pp(-0.95, 0.0, v)], 0.15, 8, 6));                                      // hind legs
+      }
+      peg.push(curve([Pp(-1.1, 1.4, 0), Pp(-1.7, 1.0, 0), Pp(-1.9, 0.4, 0)], 0.16, 8, 6));                                          // tail
+      for (const sv of [-1, 1]) { const w = new THREE.ExtrudeGeometry(wing, { depth: 0.12, bevelEnabled: false }); w.scale(0.8, 0.8, 1); w.rotateY(f > 0 ? 0 : Math.PI); w.rotateX(sv * 0.55); w.translate(...Pp(0.1, 1.75, sv * 0.3)); peg.push(w); }
+      // Fame beside it, one arm up holding the bridle
+      peg.push(new THREE.LatheGeometry([[0.5, 0], [0.42, 1.2], [0.3, 2.2], [0.36, 2.55], [0.12, 2.75], [0.01, 2.75]].map(([r, h]) => new THREE.Vector2(r, h)), 12).translate(...Pp(-0.2, 0, z0 < zc ? -1.6 : 1.6)));
+      peg.push(new THREE.SphereGeometry(0.26, 10, 8).translate(...Pp(-0.2, 2.95, z0 < zc ? -1.6 : 1.6)));
+      peg.push(curve([Pp(-0.2, 2.45, z0 < zc ? -1.4 : 1.4), Pp(0.4, 2.9, z0 < zc ? -0.9 : 0.9), Pp(1.0, 2.9, z0 < zc ? -0.25 : 0.25)], 0.11, 8, 6));
+    }
+    solidOf(add(merge(peg.map(NI)), gold, { shadow: true }), "pylon");
   }
 
   if (trees.length) instances(clipped, treeMat, trees);

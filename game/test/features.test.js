@@ -10,7 +10,7 @@ import { hoverThrottle, climbPowerRatio } from "../src/physics/flight.js";
 import { buildWorld, RING_RADIUS, STOP_SIZE, landmarkPad } from "../src/sim/world.js";
 import { MAPS, mapById } from "../src/sim/maps.js";
 import { MISSIONS, FLIGHTS, TEST_RANGE, ROUTE_CITY, DINNER_RUSH, DELIVERY_POD_KG, missionById, loadedPayload } from "../src/sim/missions.js";
-import { Session, DT } from "../src/sim/session.js";
+import { Session, DT, BOOST_LOCKED } from "../src/sim/session.js";
 import { DroneSim, PAYLOAD_RANGE, STATUS } from "../src/sim/droneSim.js";
 import { AIPilot } from "../src/sim/ai.js";
 import { hoverPoint, explainChange } from "../src/sim/explain.js";
@@ -102,10 +102,13 @@ for (const m of FLIGHTS) {
       // pilot's cruise (it climbs to the pad's height + 2-8 m before it
       // leaves, see sim/autopilot.js), up to the pad's winch zone; the
       // pickup and drop-off pads are landable and open to the sky.
+      // (the leg into the pickup: from the start, or from the last gate
+      // before it, as the Street Race's two quiz gates on the way)
       const st = w.stops[0];
+      const from = w.pathPoints[w.pathPoints.findIndex((q) => q.x === st.x && q.z === st.z) - 1];
       for (let k = 0; k <= 60; k++) {
         const t = k / 60;
-        const p = { x: w.start.x + t * (st.x - w.start.x), y: st.roof + 2, z: w.start.z + t * (st.z - w.start.z) };
+        const p = { x: from.x + t * (st.x - from.x), y: st.roof + 2, z: from.z + t * (st.z - from.z) };
         if (Math.hypot(p.x - st.x, p.z - st.z) < 6) continue;
         for (const b of w.buildings) assert.ok(!inside(p, b, 1.5), `${m.id} pickup leg blocked at ${JSON.stringify(p)} by ${b.kind}`);
       }
@@ -270,16 +273,20 @@ test("delivery: setup rules", () => {
 
 // ---------------------------------------------------------------- the shared delivery mechanic
 
-test("every level is a delivery: pickup first, then the gates, then the drop-off (Dinner Rush: its orders)", () => {
+test("every level is a delivery: a pickup, the gates, then the drop-off (Dinner Rush: its orders)", () => {
   for (const m of FLIGHTS) {
     assert.ok(m.delivery, `${m.id} has a delivery job`);
     assert.equal(m.payload, m.delivery.pod, `${m.id} takes off with the empty pod`);
     assert.deepEqual({ hold: m.delivery.hold, zone: m.delivery.zone }, { hold: DINNER_RUSH.hold, zone: DINNER_RUSH.zone }, `${m.id}: the same winch everywhere`);
     const s = new Session(m);
     if (m.route.gates.length && !m.route.courier) {
-      assert.deepEqual(s.tasks.map((t) => [t.kind, t.afterGates]), [["pickup", false], ["dropoff", true]], m.id);
+      // the pickup comes first, unless gates are flown on the way to it
+      // (gate.leg 0: the Street Race's first two quiz gates)
+      const before = m.route.gates.some((g) => g.leg === 0);
+      assert.deepEqual(s.tasks.map((t) => [t.kind, t.afterGates]), [["pickup", before], ["dropoff", true]], m.id);
       assert.equal(s.tasks[1].stop.at, "finish", `${m.id}: the drop-off is at the finish`);
-      assert.equal(s.objective().kind, "stop", `${m.id}: the pickup is the first objective`);
+      assert.equal(s.objective().kind, before ? "gate" : "stop", `${m.id}: the first objective`);
+      assert.equal(before, m.id === "street-race", "only the race flies gates before its pickup");
     } else assert.equal(s.tasks.length, 2 * m.delivery.orders.length);
   }
 });
@@ -397,6 +404,39 @@ test("missing a gate (passing its plane outside the rings) is reported once", ()
   assert.equal(missed.length, 1);
   assert.equal(missed[0].above, true);
   assert.equal(s.playerRacer.nextGate, 0, "the gate still has to be flown");
+});
+
+test("Street Race quiz gates: a wrong ring locks your boost until the next gate; a right one never does; other levels never lock", () => {
+  const m = missionById("street-race");
+  assert.ok(m.wrongRingLocksBoost && m.quiz.length === m.route.gates.length, "every gate of the race is a quiz gate");
+  const through = (s, ring) => {
+    const g = s.world.gates[s.playerRacer.nextGate], f = s.player.flight;
+    f.airborne = true; s.player.status = STATUS.FLYING;
+    f.pos = { x: ring.x - g.normal.x * 3, y: ring.y, z: ring.z - g.normal.z * 3 };
+    for (let i = 0; i < 30 && s.world.gates[s.playerRacer.nextGate] === g; i++) { f.vel = { x: g.normal.x * 10, y: 0, z: g.normal.z * 10 }; s.step({ forward: 0 }); }
+    assert.notEqual(s.world.gates[s.playerRacer.nextGate], g, "flew through the gate");
+    return s.events.filter((e) => e.type === "quiz").at(-1);
+  };
+  const boostFor = (s, secs) => { const b0 = s.stats.boostTime; for (let t = 0; t < secs; t += DT) s.step({ forward: 1, boost: true }); return s.stats.boostTime - b0; };
+  const s = new Session(m);
+  const g0 = s.world.gates[0], q0 = s.questions[0];
+  const wrong = through(s, g0.rings[(q0.answer + 1) % 3]);
+  assert.equal(wrong.correct, false); assert.equal(wrong.boostLocked, true);
+  assert.ok(wrong.question.explain.startsWith(BOOST_LOCKED), "the answer toast says why the boost stopped");
+  assert.equal(s.questions[0].explain.startsWith(BOOST_LOCKED), false, "the question itself is unchanged");
+  assert.equal(s.answers[0].boostLocked, true);
+  assert.equal(boostFor(s, 1), 0, "no boost while locked");
+  // the next gate, answered right, gives it back
+  const right = through(s, s.world.gates[1].rings[s.questions[1].answer]);
+  assert.equal(right.correct, true); assert.equal(right.boostLocked, false);
+  assert.ok(boostFor(s, 1) > 0.9, "boost again after the next gate");
+  // the rivals fly the middle ring and are never asked
+  assert.ok(s.answers.every((a) => a.question === s.questions[a.gate].id) && s.answers.length === 2);
+  // a level without boost never locks anything
+  const fd = missionById("first-delivery");
+  const s2 = new Session({ ...fd, delivery: undefined, payload: loadedPayload(fd), route: { ...fd.route, stops: undefined } });
+  const e2 = through(s2, s2.world.gates[0].rings[(s2.questions[0].answer + 1) % 3]);
+  assert.equal(e2.boostLocked, false); assert.equal(s2.playerRacer.boostLocked, false);
 });
 
 test("race splits and live standings", () => {

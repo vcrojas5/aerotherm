@@ -100,28 +100,44 @@ export const ROUTE_STREET_CIRCUIT = {
   finish: { x: -50, z: -35, roof: 26, size: 40 },
 };
 
-// Paris (src/locations/paris.js): Street Race, one lap of four gates
-// (about 1.4 km) from the Esplanade des Invalides: north over the Pont
-// Alexandre III to the Champs-Élysées (G1), west along the Champs under
-// the giant baguette and through the Arc de Triomphe's great vault (G2,
-// just past its west face), south past the Trocadéro and over the Pont
-// d'Iéna into the Eiffel Tower (G3, under its first floor, between the
-// four pillars), a turn inside the tower, the home straight east to the
-// finish arch (G4) and down onto the start pad. The home straight is a
-// 30 m boulevard: you leave the tower's turn a few metres off its line.
+// Paris (src/locations/paris.js): Street Race, a sprint of about 900 m
+// (the old 1.3 km lap without its first leg, from the Esplanade over the
+// Pont Alexandre III), three quiz gates and a pickup on the way. The grid
+// lines up across the Champs-Élysées where the avenue crosses it, facing
+// the Arc; west under the giant baguette and through the Arc de Triomphe's
+// great vault to the first quiz gate on the Étoile (just past the Arc's
+// west face: room to slide over to ring A or C); south between the wings
+// of the Palais de Chaillot (quiz); down onto the Pont d'Iéna for the
+// croissants; into the Eiffel Tower (quiz, under its first floor, between
+// the four pillars); a turn inside the tower and the home straight east,
+// the boost sprint, to the finish line under the giant croissant. Every
+// leg into a quiz gate is 70 m or more, so its question shows in time
+// (src/ui/quizCue.js).
 export const ROUTE_PARIS_LAP = {
-  start: { x: 0, z: 40 },
-  // every drone stops on the Pont Alexandre III for the parcel (a wide pad:
+  start: { x: 0, z: -300, yaw: Math.PI / 2 },
+  // the yard stops short of the baguette bags' roofs on the Champs
+  yard: 30,
+  // the quiz gates stand in open squares (the Étoile, the Trocadéro, the
+  // tower's base): nothing is built where the A/B/C rings need room
+  quizPlaza: { before: 45, after: 4, half: 25 },
+  // every drone stops on the Pont d'Iéna for the parcel (a wide pad:
   // five drones share it, each on its own spot, PIT below), and the race
-  // ends with the drop-off on the start pad
+  // ends with the drop-off on the finish line (its pad is wider: the five
+  // spots run along the street you arrive on)
   stops: [
-    { id: "bridge", kind: "pickup", name: "Pont Alexandre III", landmark: "bridge", tol: 0.3, near: { x: PARIS_BRIDGES[1].x, z: (SEINE.z0 + SEINE.z1) / 2 }, radius: 14 },
-    { id: "finish", kind: "finish", name: "Finish line", at: "finish", radius: 14 },
+    { id: "bridge", kind: "pickup", name: "Pont d'Iéna", landmark: "bridge", tol: 0.3, near: { x: PARIS_BRIDGES[0].x, z: (SEINE.z0 + SEINE.z1) / 2 }, radius: 14 },
+    { id: "finish", kind: "finish", name: "Finish line", at: "finish", radius: 18 },
   ],
   gates: [
-    { x: 0, y: 18, z: -300 }, { x: -300, y: 15, z: -300 }, { x: -300, y: 18, z: 0 }, { x: -40, y: 14, z: 0 },
+    { x: -335, y: 15, z: -300, quiz: 0, leg: 0 },   // the Étoile, past the Arc's great vault
+    { x: -300, y: 16, z: -196, quiz: 1, leg: 0 },   // the Trocadéro, between the Palais de Chaillot's wings
+    { x: -300, y: 16, z: 0, quiz: 2 },              // inside the Eiffel Tower, croissants aboard
   ],
-  finish: { x: 0, z: 40, roof: 0, kind: "hub" },
+  finish: { x: -40, z: 0, roof: 0, kind: "hub" },  // under the giant croissant (CROISSANT_ARCH)
+  // the city is still laid out round the first lap (from the Esplanade,
+  // over the Pont Alexandre III, up to the Champs and round), so every
+  // block, and every roof the map's props stand on, is as it was
+  cityPath: [{ x: 0, z: 40 }, { x: 0, z: -122.75 }, { x: 0, z: -300 }, { x: -300, z: -300 }, { x: -300, z: 0 }, { x: -40, z: 0 }, { x: 0, z: 40 }],
 };
 
 // Mesa Heights (avenues every 90 m, streets every 60 m): a tour of the
@@ -175,19 +191,22 @@ export const ROUTE_SAN_FRANCISCO = {
   finish: { x: 600, z: -40, roof: 20, size: 40 },
 };
 
-// Giza (src/locations/giza.js): the relay leg for Fan Failure: pick up
-// the antivenom on the head of the (twice life-size) Sphinx, then six
-// gates, each at a monument: through the loop of a giant gold ankh standing between Khufu
-// and Khafre, round Khafre and across into the gap between it and
-// Menkaure, where two Horus falcons guard the way, through
-// the gateway of Pylon I (the same straight line runs down the
-// hypostyle hall's nave, out through Pylon III, between obelisks,
-// between the colossi of Bastet and Anubis and past Tutankhamun's mask),
-// through the sun disk of Ra that the scarab Khepri rolls, and down the
-// village lane to the hospital on the Nile.
+// Giza (src/locations/giza.js): the relay leg for Fan Failure, a short
+// hop (about 680 m) with a quiz gate on every leg: from the start pad,
+// the pyramids ahead, up to the antivenom on the head of the (twice
+// life-size) Sphinx; down off its paws to a quiz square on the plateau;
+// over the scarab Khepri, with Ra's sun disk just off your right, to a
+// quiz square where the village lane (x = -175, the avenue of the gods
+// carried on south) meets the edge of the plateau; down the lane to a
+// third quiz square between the houses; and across to
+// the hospital on the Nile. The legs to the quiz gates are 105-145 m,
+// so each question shows in time (src/ui/quizCue.js). Each gate stands
+// in a small square (quizPlaza): the A/B/C rings need the room either
+// side, and the lane between keeps its houses.
 export const ROUTE_GIZA = {
   start: { x: 0, z: 0 },
   yard: 20,
+  quizPlaza: { before: 25, after: 4, half: 25 },
   // the antivenom waits on top of the Sphinx's head (the highest flat top
   // of the "giza-sphinx" solids, read from the map); the hospital helipad
   // on the Nile is the drop-off
@@ -196,12 +215,9 @@ export const ROUTE_GIZA = {
     { id: "hospital", kind: "hospital", name: "Nile Hospital", at: "finish" },
   ],
   gates: [
-    { x: 85, y: 32, z: -480 },     // through the gold ankh between Khufu and Khafre
-    { x: 85, y: 24, z: -700 },     // round Khafre, past the camel caravan
-    { x: -175, y: 24, z: -630 },   // into the gap between Khafre and Menkaure, by the Horus falcons
-    { x: -175, y: 20, z: -485 },   // Pylon I's gateway, then straight down the temple and the avenue of the gods
-    { x: -175, y: 20, z: -75 },    // through Ra's sun disk
-    { x: -175, y: 16, z: 150 },    // down the village lane
+    { x: -100, y: 20, z: -110, quiz: 0 },   // on the plateau below the Sphinx, the Valley Temple behind you
+    { x: -175, y: 20, z: -16, quiz: 1 },    // over Khepri, past Ra's sun disk, into the village lane
+    { x: -175, y: 20, z: 128, quiz: 2 },    // down the lane, between the houses
   ],
   finish: { x: -120, z: 210, roof: 40, size: 26 },   // the hospital tower on the Nile, beside the lane; its helipad is 40 m up
 };
@@ -440,39 +456,58 @@ export const MISSIONS = [
     id: "street-race",
     map: "paris",
     title: "Street Race",
-    tagline: "One lap of Paris on a 38 °C heatwave night: through the Eiffel Tower, under a giant baguette, against four drones. Boost wins races and cooks motors.",
-    ambient: 38,
-    // the empty pod; the 1.35 kg crate of croissants makes 2.95 kg
+    tagline: "A sprint across Paris on a 42 °C heatwave night: under a giant baguette, through the Arc and the Eiffel Tower, a question at every gate, four drones to beat. Boost wins races and cooks motors.",
+    // 42 °C: Paris's record is 42.6 °C (25 July 2019)
+    ambient: 42,
+    // the empty pod; the 0.4 kg box of croissants makes 2.0 kg
     payload: DELIVERY_POD_KG,
     route: ROUTE_PARIS_LAP,
-    delivery: parcel("Croissants", 1.35, "bridge", "finish", { slots: PIT }),
-    // Every drone has flown a 4-minute warm-up lap with a 3 kg load
+    delivery: parcel("Croissants", 0.4, "bridge", "finish", { slots: PIT }),
+    // Every drone has flown a 4-minute warm-up lap with a 3.9 kg load
     // (simulated in the model, each with its own fans), so the motors start
-    // warm (67 °C) and one lap is enough for boost to matter. All five set
-    // down on the Pont Alexandre III (each on its own spot of a 14 m pad),
-    // winch up 1.35 kg of croissants and race the four gates to the drop-off
-    // on the start pad; the pickup's stop also lets the motors breathe, so
-    // the parcel is 1.35 kg, not the old lap's 1.4 kg: at 1.3 kg boosting
-    // everywhere survives, at 1.4 kg boosting on the straights runs at
-    // 79.2-79.7 °C and a sloppy pilot cuts out once in three.
-    // Measured with the keyboard pilot (test/playability.test.js; corners
-    // 8 m/s, seeds 7919/15838/23757; 12 more seeds in brackets): boosting
-    // the whole way cuts the motors out at 78-79 s (75-93 s, 12 of 12);
-    // boosting on the straights wins in 110-114 s (108-114 s, 12 of 12)
-    // with the motors at 78.9-79.1 °C of 80 (at most 79.4); no boost
-    // finishes second in 118-121 s behind Blaze (115 s; it never wins, 0 of
-    // 12); a sloppy pilot boosting on the straights finishes on the podium
-    // in 115-127 s (12 of 12 finish); Drift is last (188 s).
-    prewarm: { seconds: 240, strategy: "Optimized", speed: 0.8, payload: 3.0 },
+    // warm (75.5 °C). All five set down on the Pont d'Iéna (each on its own
+    // spot of a 14 m pad), winch up the croissants and race on to the
+    // drop-off on the finish line. The race is short (about 900 m), so
+    // boosting everywhere has little time to outheat boosting on the
+    // straights, and the motors' heat in a steady boost at 38 °C levels off
+    // at 79 °C, under their 80 °C limit: only a hotter night (42 °C) makes
+    // boosting the whole way cut them out (every temperature in this model
+    // rises with the air's, degree for degree). The parcel is light
+    // because hovering, not boost, is what heats a sloppy pilot's motors:
+    // at the pads, hovering with 0.4 kg makes much less heat than with the
+    // old lap's 1.35 kg, while a boost makes about the same extra heat
+    // either way (+72 % at 2.0 kg, +62 % at 2.95 kg).
+    // Measured with the keyboard pilot answering every gate right
+    // (test/playability.test.js; corners 8 m/s, seeds 7919/15838/23757;
+    // 21 more seeds, 7919 x 4-24, in brackets): boosting the whole way
+    // cuts the motors out at 43-58 s (43-64 s, 24 of 24), before the
+    // finish; boosting on the straights wins in 80-81 s (78-83 s, 24 of 24)
+    // with the motors at 78.8-78.9 °C of 80 (at most 79.1); no boost
+    // finishes second in 86-89 s behind Blaze (85 s; it wins 1 of 24); a
+    // sloppy pilot boosting on the straights finishes second in 88-89 s
+    // (82-100 s, 24 of 24 finish, on the podium, at most 79.7 °C); Drift is
+    // last (140 s). Answering wrong costs the boost until the next gate:
+    // flying the middle ring at every gate (the last one wrong: no boost on
+    // the home straight) still wins in 80-83 s; every ring wrong finishes
+    // in 84-87 s and loses to Blaze half the time (6 seeds). At 3.8 kg the
+    // whole-way booster survives 2 of 24; at 3.6 kg, 8 of 12.
+    prewarm: { seconds: 240, strategy: "Optimized", speed: 0.8, payload: 3.9 },
     // a night race (look only): the Paris map is lit for it (src/locations/paris.js)
     boost: true,
     rivals: ["blaze", "frost", "volt", "drift"],
-    quiz: [],
+    // a question at every gate: drag after the Champs, mass before the
+    // croissants, and what boost costs the motors before the home straight.
+    // Each right answer is the middle ring or the one on the inside of the
+    // next turn. The rivals fly the middle ring and are never asked; a
+    // wrong ring locks your boost until the next gate (session.js)
+    quiz: ["drag-cube", "payload", "boost-heat"],
+    wrongRingLocksBoost: true,
     defaultStrategy: "Optimized",
     timeLimit: 600,
-    par: 112,
+    par: 80,
     brief: [
-      "Every drone sets down on the Pont Alexandre III for a crate of croissants, then races: through the Mona Lisa's frame, under the baguette, through the Arc and the Eiffel Tower, and home under the croissant to the finish pad. Hold B to boost from 16 to 24 m/s: without it, Blaze is just faster.",
+      "From the Champs-Élysées: under the baguette, through the Arc, down onto the Pont d'Iéna for the croissants, through the Eiffel Tower and home to the finish under the croissant. Hold B to boost from 16 to 24 m/s: without it, Blaze is just faster.",
+      "Every gate asks a question: fly through the right ring, A, B or C. The rivals don't answer. A wrong ring: no boost until the next gate.",
       "Every drone flew a warm-up lap, so the motors start warm. Air drag takes power that grows with the cube of speed: at 24 m/s the motors make about 70 % more heat.",
       "Boost on the long straights, ease off for the corners. Boost the whole way and the motors cut out before the finish.",
     ],
@@ -487,44 +522,53 @@ export const MISSIONS = [
     victoria: { code: "FT-03", name: "Loss of cooling" },
     map: "giza",
     title: "Fan Failure",
-    tagline: "A hot drone, seven gates through the monuments of Giza, a hospital on the Nile, and fans that won't last.",
+    tagline: "A hot drone, three quiz gates from the Sphinx to a hospital on the Nile, and fans that won't last.",
     ambient: 43,
-    // the empty pod, then a 0.4 kg box of antivenom: 2.0 kg, which with
-    // Giza's smooth, straight legs makes the ESCs (not the motors) the limit
+    // the empty pod, then a 0.2 kg pack of antivenom vials: 1.8 kg. (A
+    // lighter parcel works the motors less on the short, turning legs, so
+    // the ESCs, not the motors, end closest to their limit. The motors
+    // still reach 76-77 °C of 80 mid-flight, enough for the HUD's "Motors
+    // hot: keep it fast and level" tip, which is the right advice for both.)
     payload: DELIVERY_POD_KG,
     route: ROUTE_GIZA,
-    delivery: parcel("Antivenom", 0.4, "sphinx", "hospital"),
+    delivery: parcel("Antivenom", 0.2, "sphinx", "hospital"),
     // (the late-afternoon light, the hottest hour, is the Giza map's own theme)
     rivals: [],
-    quiz: [],
+    // one question on every leg after the pickup, about what happens now:
+    // what the fans did cool, why fast flight keeps the ESCs cooler, and
+    // why they keep warming
+    quiz: ["fans-cool", "translational-lift", "first-law"],
     defaultStrategy: "Optimized",
-    // Relay: this drone has just flown 12 minutes of cruise at 43 °C with
-    // a 2 kg parcel. The game simulates that leg for its starting state
-    // (ESCs at 70.9 °C). Then, 10 s after you lift off, both cooling fans
-    // fail for good (Victoria's FT-03, "Loss of cooling", made permanent):
-    // they die on the climb to the antivenom on the Sphinx's head (51 m).
+    // Relay: this drone has just hovered 12 minutes on station at 43 °C
+    // with a 1.9 kg load (fans on Auto). The game simulates that leg for
+    // its starting state: hovering works the electronics harder than
+    // cruising, and the battery is down to 42 %, so the ESCs start at
+    // 76.5 °C (the motors 74 °C). Then, 10 s after you lift off, both
+    // cooling fans fail for good (Victoria's FT-03, "Loss of cooling",
+    // made permanent): they die on the climb to the antivenom on the
+    // Sphinx's head (51 m).
     // Measured with the keyboard pilot (test/playability.test.js, corners 8;
-    // 20 seeds, the test's three among them): a quick pilot picks up at
-    // 35-37 s and delivers in 2:49-2:58 with every star (20 of 20), the ESCs
-    // peaking at 81.4-82.7 °C and the motors at most 76.1 °C; a sloppy
-    // pilot takes 3:00-3:19, peaks at 82.9-85 °C and loses a star in 19 of
-    // 20 runs (overheats in 2); hovering after the fans die (empty pod)
-    // cooks the ESCs in 4:42; a minute's wait on the pad (fans still
-    // working) cools them by 3-4 °C but costs the time star. (The climb to
-    // the pickup and its 3 s hold made the flight 30 s longer: the hand-over
-    // is 3 minutes earlier, and the time star 3:00 instead of 2:30.)
-    prewarm: { seconds: 720, strategy: "Optimized", speed: 0.8, payload: 2.0 },
+    // 20 seeds, the test's three among them): a quick pilot delivers in
+    // 1:33-1:40 with every star (20 of 20), the ESCs peaking at
+    // 82.2-82.8 °C and the motors at most 77.1 °C; a sloppy pilot takes
+    // 1:40-1:58, peaks at 82.8-85 °C and loses a star in 18 of 20 runs
+    // (overheats in 2); hovering after the fans die (empty pod) cooks the
+    // ESCs in 3:10; a minute's wait on the pad (fans still working) cools
+    // them but costs the time star. (The route is a third of the old
+    // six-gate tour's 1.9 km, so the hand-over is hotter: the old one,
+    // 12 minutes of cruise, reached only 78 °C on this route.)
+    prewarm: { seconds: 720, strategy: "Optimized", speed: 0, payload: 1.9 },
     fanFailAfter: 10,
-    timeLimit: 600,
-    par: 180,
+    timeLimit: 300,
+    par: 105,
     brief: [
-      "You take over at a relay pad by the Sphinx. This drone has just flown 12 minutes across the desert at 43 °C, so its electronics start hot.",
-      "Pick up the antivenom on the Sphinx's head, then fly through the gold ankh between the pyramids, through the temple, through Ra's sun disk and down the village lane to the hospital on the Nile.",
+      "You take over at a relay pad by the Sphinx. This drone has just hovered 12 minutes on station at 43 °C, so its electronics start hot.",
+      "Pick up the antivenom on the Sphinx's head, then fly three quiz gates, past Ra's sun disk and down the village lane, to the hospital on the Nile. Fly through the right answer.",
       "Something is wrong with the cooling fans. When they fail, the ESCs can only shed heat by natural convection. Fast, level flight needs the least power; hovering and climbing heat the ESCs fastest.",
     ],
     stars: [
       { label: "Deliver without overheating", test: (r) => r.delivered },
-      { label: "Deliver within 3:00 (time on the pad counts)", test: (r) => r.delivered && r.time <= 180 },
+      { label: "Deliver within 1:45 (time on the pad counts)", test: (r) => r.delivered && r.time <= 105 },
       { label: "Keep the ESCs 2 °C below their limit", test: (r) => r.delivered && r.peakMargins.find((m) => m.label === "ESC").margin >= 2 },
     ],
   },

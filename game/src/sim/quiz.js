@@ -6,7 +6,7 @@
 
 import { makeParams, aircraftMass, escCapacitance, POWER_DATA, THROTTLE_DATA } from "../physics/params.js";
 import { rates, makeControl, interp } from "../physics/thermal.js";
-import { hoverThrottle, climbPowerRatio, powerRatio, hoverInducedVelocity, FLIGHT } from "../physics/flight.js";
+import { hoverThrottle, climbPowerRatio, powerRatio, hoverInducedVelocity, throttleForFlight, FLIGHT } from "../physics/flight.js";
 
 const r1 = (x) => Math.round(x * 10) / 10;
 const r0 = (x) => Math.round(x);
@@ -33,7 +33,29 @@ export function modelFacts(P = makeParams()) {
     cruise12: levelFlightRatio(P, 12),
     inducedVelocity: r.induced_velocity_m_s,
     escCap: escCapacitance(P.esc),
+    // racing (Street Race): full stick and boost, level flight
+    v0: FLIGHT.maxHorizontalSpeed,
+    v1: FLIGHT.boostSpeed,
+    drag0: dragPower(P, FLIGHT.maxHorizontalSpeed),
+    drag1: dragPower(P, FLIGHT.boostSpeed),
+    motorHeat0: rates(y, levelThrottle(P, FLIGHT.maxHorizontalSpeed), makeControl({ mode: "constant", speed: 1 }), P).motor_heat_W,
+    motorHeat1: rates(y, levelThrottle(P, FLIGHT.boostSpeed), makeControl({ mode: "constant", speed: 1 }), P).motor_heat_W,
   };
+}
+
+// Power to push through the air in level flight at V (flight model F4):
+// drag ½ρ·CdA·V² times V.
+export const dragPower = (P, V) => 0.5 * P.system.air_density * FLIGHT.cdA * V ** 3;
+
+// Throttle for steady level flight at V: thrust tilts forward to balance
+// drag (F4) and the rotors' induced flow follows momentum theory (F7),
+// exactly as the flight model works it out.
+export function levelThrottle(P, V) {
+  const m = aircraftMass(P), g = P.system.gravity;
+  const D = 0.5 * P.system.air_density * FLIGHT.cdA * V * V;
+  const T = Math.hypot(m * g, D);
+  const s = D / T;
+  return throttleForFlight(T / P.system.n_motors, V * s, V * Math.sqrt(1 - s * s), P);
 }
 
 // Power ratio (vs hover, same thrust) in steady level flight at speed V:
@@ -118,6 +140,20 @@ export function buildQuestions(P = makeParams()) {
       answer: 0,
       explain: "Every heat-transfer term in the model is proportional to a temperature difference, and heat generation does not depend on temperature. So the whole temperature history shifts up by exactly the 15 °C of extra ambient.",
     },
+    "drag-cube": {
+      concept: "Drag power ∝ v³",
+      prompt: `Boosting down the Champs-Élysées from ${f.v0} to ${f.v1} m/s, the power it takes to push through the air grows about…`,
+      options: [`${r1((f.v1 / f.v0) ** 2)} times`, `${r1((f.v1 / f.v0) ** 3)} times`, `${r1((f.v1 / f.v0) ** 4)} times`],
+      answer: 1,
+      explain: `Drag grows with speed squared, and you push through it ${r1(f.v1 / f.v0)} times faster, so its power, P = ½ρ·CdA·v³, grows with the cube: ${r1(f.v1 / f.v0)}³ = ${r1((f.v1 / f.v0) ** 3)}. For this drone: ${r0(f.drag0)} W at ${f.v0} m/s, ${r0(f.drag1)} W at ${f.v1} m/s.`,
+    },
+    "boost-heat": {
+      concept: "Power → heat",
+      prompt: `With the croissants aboard, boosting at ${f.v1} m/s instead of ${f.v0} makes each motor turn about how much more power into heat?`,
+      options: [`About ${r0((f.motorHeat1 / f.motorHeat0 - 1) * 100)} % more`, "None: the fans carry it away", `About ${r1(f.drag1 / f.drag0)} times as much`],
+      answer: 0,
+      explain: `Each motor wastes a share of its power as heat: about ${r1(f.motorHeat0)} W at ${f.v0} m/s, ${r1(f.motorHeat1)} W at ${f.v1} m/s. Drag is only part of the power (the rest holds the ${r1(f.mass)} kg drone up), so the heat grows less than the drag. The fans cool the ESCs, not the motors.`,
+    },
     "payload": {
       concept: "Mass → heat",
       prompt: "Why does a heavier package make the motors run hotter?",
@@ -132,4 +168,4 @@ export function buildQuestions(P = makeParams()) {
   };
 }
 
-export const ALL_QUIZ_IDS = ["heat-source", "fan-law", "first-law", "fans-cool", "sssf", "bernoulli", "climb-power", "translational-lift", "ambient", "payload"];
+export const ALL_QUIZ_IDS = ["heat-source", "fan-law", "first-law", "fans-cool", "sssf", "bernoulli", "climb-power", "translational-lift", "ambient", "payload", "drag-cube", "boost-heat"];

@@ -13,10 +13,10 @@
 // ============================================================
 
 import {
-  makeParams, aircraftMass, batteryEnergyJ, motorCapacitance, sinkSurfaceArea, sinkMass, propellerDiskArea,
+  makeParams, batteryEnergyJ, motorCapacitance, sinkSurfaceArea, sinkMass, propellerDiskArea,
 } from "../physics/params.js";
 import { rates, makeControl, heatsinkCooling, rk4Step, capacitances, CONTROLLERS, initialState } from "../physics/thermal.js";
-import { hoverThrottle, throttleForFlight, FLIGHT } from "../physics/flight.js";
+import { hoverThrottle, FLIGHT } from "../physics/flight.js";
 import { hoverPoint } from "./explain.js";
 import { prewarmState } from "./session.js";
 import { designParams, checkDesign, BASELINE_DESIGN } from "./design.js";
@@ -49,14 +49,9 @@ function ratesAt(P, throttle, control = PASSIVE, y = null) {
 }
 
 // Throttle for steady level flight at V (thrust tilts forward to balance
-// drag, flight model F4 + F7), exactly as the flight model works it out.
-export function levelThrottle(P, V) {
-  const m = aircraftMass(P), g = P.system.gravity;
-  const D = 0.5 * P.system.air_density * FLIGHT.cdA * V * V;
-  const T = Math.hypot(m * g, D);
-  const s = D / T;
-  return throttleForFlight(T / P.system.n_motors, V * s, V * Math.sqrt(1 - s * s), P);
-}
+// drag, flight model F4 + F7): the quiz's, so the cards and the quiz agree.
+import { levelThrottle } from "./quiz.js";
+export { levelThrottle };
 
 // Run the thermal model from state y (RK4, like the flight) and sample
 // one temperature. Stops early when that part reaches `stopAt`.

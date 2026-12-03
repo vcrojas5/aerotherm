@@ -835,7 +835,7 @@ button.link:hover { color: var(--paper); text-decoration-color: var(--paper); }
 /* what to do now: above the bottom bar while a part is near its limit */
 .hud-act { position: absolute; transform: translateX(-50%); padding: 8px 16px 9px; border-left: 4px solid var(--warn); text-align: left; white-space: nowrap; }
 .hud-act .a { display: flex; align-items: baseline; gap: 10px; font-size: 19px; font-weight: 700; }
-.hud-act .a b { color: var(--warn); }
+.hud-act .a b { color: var(--warn); white-space: nowrap; }
 .hud-act .a kbd { font-size: 12px; margin: 0 3px 0 8px; }
 .hud-act .w { font-size: 13px; color: var(--muted); margin-top: 2px; }
 .hud-act .tmp { color: var(--paper); font-weight: 600; font-variant-numeric: tabular-nums; }

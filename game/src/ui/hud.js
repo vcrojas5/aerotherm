@@ -16,6 +16,9 @@ import { RING_RADIUS } from "../sim/world.js";
 import { quizLead, quizCardOn, QUIZ_CUE } from "./quizCue.js";
 import { coach, windAt, windWord } from "./coach.js";
 
+// coaching tips a non-urgent heat reminder steps aside for (updateAct)
+const WIND_TIPS = new Set(["wind-intro", "headwind"]);
+
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
 // What tripped at a limit: "ESC thermal cut-out", "Battery cut-off", ...
 export const cutoutTitle = (f) => (f.kind === "battery" ? "Battery cut-off" : f.component === "Battery" ? "Battery over-temperature cut-off" : `${f.component} thermal cut-out`);
@@ -348,11 +351,13 @@ export class Hud {
         node.style.maxHeight = `${Math.max(160, H - bottom - topLimit)}px`;
         node.classList.toggle("more", !node.hidden && node.scrollTop + node.clientHeight < node.scrollHeight - 4);
       }
-      if (this.racePos) Object.assign(this.racePos.style, { right: `${this.side !== null ? this.panels()[this.side].offsetWidth + 28 : 16}px`, bottom: `${bottom + 8}px` });
+      const sideReserve = this.side !== null ? this.panels()[this.side].offsetWidth + 28 : 16;
+      if (this.racePos) Object.assign(this.racePos.style, { right: `${sideReserve}px`, bottom: `${bottom + 8}px` });
       const tw = Math.min(600, W - 40);
-      this.act.style.bottom = `${bottom + 10}px`; this.act.style.left = "50%";
-      const actH = this.act.hidden ? 0 : this.act.offsetHeight + 8;
-      Object.assign(this.toasts.style, { left: `${(W - tw) / 2}px`, width: `${tw}px`, transform: "none", bottom: `${bottom + 12 + actH}px` });
+      const raceLeft = this.racePos ? W - sideReserve - this.racePos.offsetWidth : Infinity;
+      const actBottom = this.placeAct(W / 2, bottom + 10, 16, W - sideReserve, raceLeft, bottom + 8);
+      const toastBottom = this.act.hidden ? bottom + 12 : actBottom + this.act.offsetHeight + 10;
+      Object.assign(this.toasts.style, { left: `${(W - tw) / 2}px`, width: `${tw}px`, transform: "none", bottom: `${toastBottom}px` });
       return null;
     }
     this.chartPanel.style.bottom = `${bottom}px`;
@@ -376,6 +381,7 @@ export class Hud {
       node.classList.toggle("more", !node.hidden && node.scrollTop + node.clientHeight < node.scrollHeight - 4);
     }
     if (this.side !== null) rightReserve = this.panels()[this.side].offsetWidth + 16 + 12;
+    const sideReserve = rightReserve;
     // the race position sits at the bottom right, left of an open side
     // panel; the toast band ends before it
     if (this.racePos) {
@@ -393,13 +399,36 @@ export class Hud {
     const band = Math.max(260, W - rightReserve - left);
     const tw = Math.min(640, band);
     const tl = left + (band - tw) / 2;
-    this.act.style.bottom = `${bottom + 36}px`; this.act.style.left = `${left + band / 2}px`;
-    const actH = this.act.hidden ? 0 : this.act.offsetHeight + 14;
-    Object.assign(this.toasts.style, { left: `${tl}px`, width: `${tw}px`, transform: "none", bottom: `${bottom + 30 + actH}px` });
+    const actBottom = this.placeAct(left + band / 2, bottom + 36, left, W - sideReserve, W - rightReserve + 12, bottom + 8);
+    const toastBottom = this.act.hidden ? bottom + 30 : actBottom + this.act.offsetHeight + 8;
+    Object.assign(this.toasts.style, { left: `${tl}px`, width: `${tw}px`, transform: "none", bottom: `${toastBottom}px` });
     Object.assign(this.keysHint.style, { left: `${left + band / 2}px`, bottom: `${bottom - 4}px` });
     if (!this.keysHint.hidden) this.hintW = this.keysHint.scrollWidth; // measure while visible (no flicker)
     this.keysHint.hidden = band < (this.hintW ?? 0) + 20;
     return null;
+  }
+
+  // The "what to do now" prompt: centred at cx, `b` px above the bottom,
+  // when it fits between lo and the race position (raceLeft; its bottom
+  // edge `raceB` px above the screen bottom). When it doesn't (a narrow
+  // screen with a side panel open, a long warning), it moves up above
+  // the race position, into the full width lo..hi left of the side panel,
+  // and wraps if it is still wider. Returns the bottom offset it got.
+  placeAct(cx, b, lo, hi, raceLeft, raceB) {
+    const a = this.act;
+    Object.assign(a.style, { width: "", whiteSpace: "" });
+    let w = a.hidden ? 0 : a.offsetWidth;
+    const lim = this.racePos ? Math.min(hi, raceLeft - 8) : hi;
+    if (a.hidden || (cx - w / 2 >= lo && cx + w / 2 <= lim)) {
+      Object.assign(a.style, { left: `${cx}px`, bottom: `${b}px` });
+      return b;
+    }
+    if (w > hi - lo) { w = Math.max(200, hi - lo); Object.assign(a.style, { width: `${w}px`, whiteSpace: "normal" }); }
+    const c = Math.max(lo + w / 2, Math.min(hi - w / 2, cx));
+    const above = this.racePos && c + w / 2 > raceLeft - 8 ? raceB + this.racePos.offsetHeight + 12 : b;
+    const nb = Math.max(b, above);
+    Object.assign(a.style, { left: `${c}px`, bottom: `${nb}px` });
+    return nb;
   }
 
   // The off-screen objective arrow, as racing and flight games mark an
@@ -621,7 +650,7 @@ export class Hud {
     const live = !this.session.mission.free && !p.finished && p.status !== "parked";
     const fan = p.lastRates?.fan_speed ?? 0;
     const chargeLow = p.coolingCharge !== null && !p.chargeEmpty && fan > 0.6 && p.chargeLeftWh / p.coolingCharge < 0.35;
-    let msg = null, level = "warn", tmp = `${Math.round(hot.t)}° of ${hot.lim}°`;
+    let msg = null, soft = false, level = "warn", tmp = `${Math.round(hot.t)}° of ${hot.lim}°`;
     const res = p.P.battery.minimum_soc, left = p.soc - res;
     if (live && this.session.mission.endurance && left < 0.06 && margin >= 4) {
       msg = { head: "Battery low", act: "Fly straight to the pad and land", why: "Landed, the motors use nothing. Hovering and climbing drain it fastest." };
@@ -633,7 +662,7 @@ export class Hud {
     } else if (live && margin < 8) {
       const m = this.actionFor(p, part);
       const soon = this.fc && this.fc.component === part && this.fc.seconds < 240;
-      if (margin < 4 || m.always || soon) msg = m;
+      if (margin < 4 || m.always || soon) { msg = m; soft = margin >= 4 && !m.always; }
       if (margin < 4) level = "danger";
     }
     // Fans and wind coaching (coach.js), below the heat warnings above.
@@ -642,7 +671,12 @@ export class Hud {
     // and 30 s have passed (so a gusty leg doesn't flash it on and off).
     let hold = 2000;
     if (live && p.flight.airborne && this.flownAt === null) this.flownAt = p.t;
-    if (live && !msg) {
+    // A heat line that isn't urgent (4 °C or more under the limit, fans
+    // already on) gives way to the wind tips alone (the intro, the headwind
+    // line), each for its 4.5 s: on San
+    // Francisco the ESCs are handed over within 8 °C of their limit, and that
+    // reminder could otherwise fill the whole first 30 s aloft.
+    if (live && (!msg || soft)) {
       const esc = p.margins().find((x) => x.label === "ESC");
       const c = coach({
         wind: windAt(p), escMargin: esc ? esc.margin : Infinity,
@@ -652,10 +686,15 @@ export class Hud {
         // the wind intro: once, in the first 30 s aloft (a heat warning can come first)
         firstFlight: this.flownAt !== null && p.t - this.flownAt < 30,
       });
-      const tip = c && c.level === "tip" ? (this.tips[c.id] ??= { on: false, shown: -Infinity, off: -Infinity }) : null;
-      if (c && !tip) { msg = c; level = c.level; tmp = esc && c.id === "esc-heating" ? `${Math.round(esc.value)}° of ${esc.limitValue}°` : c.tmp; }
-      else if (tip && !tip.on && p.t - tip.off >= 8 && p.t - tip.shown >= 30) { msg = c; level = "tip"; tmp = c.tmp; tip.shown = p.t; hold = 4500; }
-      for (const [id, t] of Object.entries(this.tips)) { const on = c?.id === id; if (t.on && !on) t.off = p.t; t.on = on; }
+      if (!msg || WIND_TIPS.has(c?.id)) {
+        const heat = msg; msg = null;
+        const tip = c && c.level === "tip" ? (this.tips[c.id] ??= { on: false, shown: -Infinity, off: -Infinity }) : null;
+        if (c && !tip) { msg = c; level = c.level; tmp = esc && c.id === "esc-heating" ? `${Math.round(esc.value)}° of ${esc.limitValue}°` : c.tmp; }
+        else if (tip && !tip.on && p.t - tip.off >= 8 && p.t - tip.shown >= 30) { msg = c; level = "tip"; tmp = c.tmp; tip.shown = p.t; hold = 4500; }
+        for (const [id, t] of Object.entries(this.tips)) { const on = c?.id === id; if (t.on && !on) t.off = p.t; t.on = on; }
+        // a wind tip shown: the heat line comes back when its 4.5 s are up
+        if (heat && !msg && !(WIND_TIPS.has(this.actMsg?.id) && this.now < this.actUntil)) msg = heat;
+      }
     }
     if (p.chargeEmpty && this.actMsg?.head === "Charge low") this.actMsg = null;
     // once shown, it stays at least 2 s, so it doesn't flicker on and off
@@ -1005,7 +1044,7 @@ export class Hud {
       // above the status bar, before giving up and stepping aside.
       const wasHidden = this.quiz.hidden;
       this.quiz.hidden = false;
-      const box = this.quizRingBox(g, project), m = this.quizBlocked ? 40 : -1;
+      const box = this.quizRingBox(g, project), m = this.quizBlocked ? 40 : 16; // (a margin: the camera keeps turning after this frame)
       const hits = () => { const r = this.quiz.getBoundingClientRect(); return !!box && box.left < r.right + m && box.right > r.left - m && box.top < r.bottom + m && box.bottom > r.top - m; };
       this.quiz.classList.remove("low");
       if (hits()) { this.quiz.classList.add("low"); if (hits()) this.quiz.classList.remove("low"); }

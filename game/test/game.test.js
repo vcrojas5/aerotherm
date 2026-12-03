@@ -6,9 +6,9 @@ import assert from "node:assert/strict";
 
 import { makeParams } from "../src/physics/params.js";
 import { rates, makeControl } from "../src/physics/thermal.js";
-import { hoverThrottle } from "../src/physics/flight.js";
+import { hoverThrottle, FLIGHT } from "../src/physics/flight.js";
 import { buildWorld, ringCrossed, RING_RADIUS, onPad } from "../src/sim/world.js";
-import { buildQuestions, modelFacts } from "../src/sim/quiz.js";
+import { buildQuestions, modelFacts, levelThrottle } from "../src/sim/quiz.js";
 import { MISSIONS, TEST_RANGE, ROUTE_CITY, ROUTE_MESA_TOUR, missionById, loadedPayload } from "../src/sim/missions.js";
 import { Session, DT, validateSetup } from "../src/sim/session.js";
 import { AIPilot } from "../src/sim/ai.js";
@@ -102,6 +102,22 @@ test("quiz: every claim matches the physics model", () => {
     assert.ok(f.climbRatio4 > 1.2 && f.climbRatio4 < 1.4);
     // translational lift: cruising at 12 m/s needs clearly less than hover
     assert.ok(f.cruise12 > 0.55 && f.cruise12 < 0.85, `cruise ratio ${f.cruise12}`);
+    // drag-cube: drag power is 1/2 rho CdA v^3, so 1.5 times the speed is
+    // 1.5^3 times the power; the options are the square, the cube, the 4th power
+    const k = FLIGHT.boostSpeed / FLIGHT.maxHorizontalSpeed;
+    assert.ok(Math.abs(f.drag1 / f.drag0 - k ** 3) < 1e-12);
+    assert.ok(Math.abs(f.drag0 - 0.5 * P.system.air_density * FLIGHT.cdA * FLIGHT.maxHorizontalSpeed ** 3) < 1e-9);
+    assert.deepEqual(q["drag-cube"].options, [k ** 2, k ** 3, k ** 4].map((x) => `${Math.round(x * 10) / 10} times`));
+    assert.equal(q["drag-cube"].options[q["drag-cube"].answer], `${Math.round(k ** 3 * 10) / 10} times`);
+    // boost-heat: the motor heat at full stick and on boost, in steady level
+    // flight, from the thermal model (it does not depend on the fans)
+    const heat = (V, fan) => rates(y, levelThrottle(P, V), makeControl({ mode: "constant", speed: fan }), P).motor_heat_W;
+    assert.equal(heat(FLIGHT.boostSpeed, 0), heat(FLIGHT.boostSpeed, 1), "the fans don't touch the motors' heat");
+    const pct = Math.round((heat(FLIGHT.boostSpeed, 1) / heat(FLIGHT.maxHorizontalSpeed, 1) - 1) * 100);
+    assert.ok(pct > 30 && pct < 100, `boost heat +${pct} %`);
+    assert.equal(q["boost-heat"].options[q["boost-heat"].answer], `About ${pct} % more`);
+    // ...and less than the drag's growth: drag is only part of the power
+    assert.ok(heat(FLIGHT.boostSpeed, 1) / heat(FLIGHT.maxHorizontalSpeed, 1) < f.drag1 / f.drag0);
   }
 });
 

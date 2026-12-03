@@ -56,14 +56,20 @@ describe("city reveal", { skip: SKIP, timeout: 30 * 60 * 1000 }, () => {
       assert.ok(s1.overlay && s1.hudHidden && s1.override, JSON.stringify(s1));
       assert.ok(s1.trail, "the route flown is drawn");
       assert.match(await page.$eval(".intro.reveal .rv-stamp", (e) => e.textContent), /Delivered|Finished/);
-      // the camera: never inside or brushing a solid, and it rises high above the drone
+      // the camera: never inside or brushing a solid, and it rises high above the drone.
+      // "Brushing": a solid at the camera or 1.5 m round it, or within 1 m
+      // below or above it. Tested in 3-D (world.solidAt), so a camera
+      // under an arch (Paris lands under the giant croissant) is free,
+      // while one inside or on top of the arch is not; for a building
+      // standing on the ground it is the same test as "1 m above its roof".
       const path = await page.evaluate((dur) => {
         const A = window.__aerotherm, w = A.game.session.world, out = { bad: [], maxUp: 0, n: 0 };
         const f = A.game.session.player.flight.pos;
+        const touches = (x, y, z) => w.solidAt(x, y - 1, z) || w.solidAt(x, y, z) || w.solidAt(x, y + 1, z);
         while (A.game.state === "reveal" && out.n < 60 * (dur + 1)) {
           A.advance(1 / 30); out.n++;
           const c = A.scene.camera.position;
-          for (const [dx, dz] of [[0, 0], [1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]]) if (c.y < w.groundHeight(c.x + dx, c.z + dz) + 1) { out.bad.push([c.x, c.y, c.z].map(Math.round)); break; }
+          for (const [dx, dz] of [[0, 0], [1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]]) if (touches(c.x + dx, c.y, c.z + dz)) { out.bad.push([c.x, c.y, c.z].map(Math.round)); break; }
           out.maxUp = Math.max(out.maxUp, c.y - f.y);
         }
         return out;

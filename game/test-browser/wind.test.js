@@ -73,9 +73,15 @@ describe("Wind in Chrome", { skip: SKIP, timeout: 10 * 60 * 1000 }, () => {
       if (r.act && seen.at(-1)?.head !== r.act.head) seen.push({ ...r.act, t: Math.round(r.t), strategy: r.strategy });
       // the player does what the prompt says: Auto when the ESCs heat up...
       if (!switched && /ESCs (heating|hot)/.test(r.act?.head ?? "")) { assert.match(r.act.text, /2\s*Auto/); await page.keyboard.press("Digit2"); switched = true; }
-      // ...and, later, tries Max for a while, to be told to go back to Auto
+      // ...and, later, tries Max for a while, to be told to go back to Auto.
+      // On the city route the ESCs stay within 8 °C of the limit all flight
+      // (handed over at 78 °C), so the line that sends a Max player back is
+      // "Charge low: Switch to Auto 2" (hud.js, at 35 % of the charge left:
+      // t ≈ 121 s after Max at 100 s), not coach.js's "Auto saves charge",
+      // which needs the ESCs 10 °C under the limit or a tailwind with 6 °C.
+      // The player follows whichever comes.
       if (switched && !maxed && r.t > 100) { await page.keyboard.press("Digit3"); maxed = true; }
-      if (maxed && /Auto saves charge/.test(r.act?.text ?? "") && r.strategy === "Continuous") await page.keyboard.press("Digit2");
+      if (maxed && /Auto saves charge|Switch to Auto/.test(r.act?.text ?? "") && r.strategy === "Continuous") await page.keyboard.press("Digit2");
       if (r.done) break;
     }
     const heads = seen.map((x) => x.head);
@@ -89,8 +95,9 @@ describe("Wind in Chrome", { skip: SKIP, timeout: 10 * 60 * 1000 }, () => {
     // the headwind leg (west along the Marina) brings its line
     const hw = first(/^Headwind$/);
     assert.ok(hw && /Keep full speed/.test(hw.text) && /m\/s wind/.test(hw.text), JSON.stringify(heads));
-    // on Max with ESCs cooled (or a tailwind): back to Auto to save the charge
-    assert.ok(seen.some((x) => /Auto saves charge/.test(x.text) && x.strategy === "Continuous"), JSON.stringify(seen));
+    // on Max: told to go back to Auto to save the charge (the charge running
+    // low, or the ESCs cooled / a tailwind), in time to land (asserted below)
+    assert.ok(seen.some((x) => /Auto saves charge|Switch to Auto/.test(x.text) && x.strategy === "Continuous"), JSON.stringify(seen));
     // never a claim that the wind cools the drone
     assert.ok(seen.every((x) => !/wind (cools|cooling)|breeze cools/i.test(x.text)));
     const res = await page.evaluate(() => window.__aerotherm.game.session.result?.status ?? window.__aerotherm.game.session.player.status);

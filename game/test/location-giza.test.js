@@ -1,8 +1,10 @@
 // Giza (src/locations/giza.js), the Fan Failure level: a compact plateau
-// with larger-than-life monuments, a handful of gates each at a monument,
-// gates and pyramids in view from the start pad, fly-throughs that are
-// honest (the drone fits through, the rims are solid), and what you see
-// is what you hit (the drawing and the solids come from the same numbers).
+// with larger-than-life monuments, a short relay (the pickup on the
+// Sphinx's head, then a quiz gate on every leg to the hospital), the
+// first gate and the pyramids in view from the start pad, fly-throughs
+// that are honest (the drone fits through, the rims are solid), and what
+// you see is what you hit (the drawing and the solids come from the same
+// numbers).
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -30,22 +32,57 @@ test("Fan Failure is flown at Giza, still Victoria's FT-03 relay with the fans f
   assert.equal(typeof GIZA.decorate, "function");
 });
 
-test("a handful of gates, each at a monument, on a compact plateau", () => {
-  assert.ok(gates.length >= 5 && gates.length <= 7, `${gates.length} gates`);
+test("a short hop: the pickup on the Sphinx's head, then three quiz gates and the hospital, under 700 m in all", () => {
   const pickup = world.stops[0];
-  const at = [
-    near(pickup, SPHINX.x, SPHINX.rump + SPHINX.s * 66, 60) && world.buildings.some((b) => b.kind === "giza-sphinx" && b.h === pickup.roof),   // the pickup, on the Sphinx's head
-    near(gates[0], ANKH.x, ANKH.z, 1),                             // the ankh's loop
-    gates.some((g) => near(g, TEMPLE.x, TEMPLE.anchor, 1)),        // Pylon I's gateway
-    gates.some((g) => near(g, RA.x, RA.z, 1)),                     // Ra's sun disk
-  ];
-  assert.deepEqual(at, [true, true, true, true]);
-  // monuments within a kilometre square; legs no longer than the temple's straight
+  assert.ok(near(pickup, SPHINX.x, SPHINX.rump + SPHINX.s * 66, 20) && world.buildings.some((b) => b.kind === "giza-sphinx" && b.h === pickup.roof), "the pickup, on the Sphinx's head");
+  assert.ok(pickup.roof > 45, `the head is high (${pickup.roof} m)`);
+  // every gate is a quiz gate (no plain rings), one question each, in order
+  assert.equal(gates.length, 3);
+  assert.deepEqual(gates.map((g) => g.quiz), [0, 1, 2]);
+  assert.equal(m.quiz.length, gates.length);
+  assert.ok(world.gates.every((g) => g.rings.length === 3 && g.leg === 1), "A/B/C rings, all flown with the antivenom aboard");
+  // legs: each quiz gate 70-150 m after the point before it, so its question
+  // card (src/ui/quizCue.js: shown 60-130 m out) is up in time; the whole
+  // flight, start to hospital, is under 700 m
+  const pts = [{ ...m.route.start }, pickup, ...gates, m.route.finish];
+  const legs = pts.slice(1).map((p, i) => Math.hypot(p.x - pts[i].x, p.z - pts[i].z));
+  for (const L of legs.slice(1, 1 + gates.length)) assert.ok(L >= 70 && L <= 150, `quiz leg ${L.toFixed(0)} m`);
+  const total = legs.reduce((a, b) => a + b, 0);
+  assert.ok(total > 500 && total < 700, `route ${total.toFixed(0)} m`);
+  // the start pad is close to both ends: the Sphinx and the hospital
+  assert.ok(legs[0] < 220 && Math.hypot(m.route.finish.x - m.route.start.x, m.route.finish.z - m.route.start.z) < 260);
+  // monuments within a kilometre square
   const mon = LANDMARKS.filter((b) => !["giza-plateau", "giza-nile"].includes(b.kind)).map((b) => ({ ...b, d: b.d ?? b.w }));
   const xs = mon.flatMap((b) => [b.x - b.w / 2, b.x + b.w / 2]), zs = mon.flatMap((b) => [b.z - b.d / 2, b.z + b.d / 2]);
   assert.ok(Math.max(...xs) - Math.min(...xs) < 1000 && Math.max(...zs) - Math.min(...zs) < 1000, "monuments fit in 1 km");
-  const pts = [{ ...m.route.start, y: 0 }, pickup, ...gates];
-  for (let i = 0; i < pts.length - 1; i++) assert.ok(Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z) < 420, `leg ${i}`);
+});
+
+test("each quiz gate stands in an open square: from the leg's line, 30 m out, every ring can be reached in a straight slide", () => {
+  for (const g of world.gates) {
+    const from = { x: g.center.x - g.normal.x * 30, y: g.center.y, z: g.center.z - g.normal.z * 30 };
+    for (const r of g.rings) {
+      for (let k = 0; k <= 30; k++) {
+        const t = k / 30, p = { x: from.x + t * (r.x - from.x), y: r.y, z: from.z + t * (r.z - from.z) };
+        assert.ok(!inSolid(p, DRONE_RADIUS + 1), `gate ${g.index} ring ${r.label} blocked at ${p.x.toFixed(0)}, ${p.z.toFixed(0)}`);
+      }
+    }
+  }
+});
+
+test("past Ra's sun disk and over Khepri: a pilot lined up early for ring A, B or C still clears them", () => {
+  // the leg from the first quiz gate to the second, and the same line 16 m
+  // either side (a pilot who read the card early and slid over), at 20 m
+  const a = world.gates[0].center, b = world.gates[1], n = b.normal, s = b.side;
+  let passRa = Infinity;
+  for (const off of [-16, 0, 16]) {
+    for (let k = 0; k <= 100; k++) {
+      const t = k / 100, p = { x: a.x + t * (b.center.x - a.x) + s.x * off, y: 20, z: a.z + t * (b.center.z - a.z) + s.z * off };
+      assert.ok(!inSolid(p, DRONE_RADIUS + 1), `offset ${off} blocked at ${p.x.toFixed(0)}, ${p.z.toFixed(0)}`);
+      if (Math.abs(p.z - RA.z) < 3) passRa = Math.min(passRa, Math.abs(p.x - RA.x) - RA.R);
+    }
+  }
+  assert.ok(passRa > 3 && passRa < 25, `Ra's disk is right beside the leg (${passRa.toFixed(1)} m off its rim)`);
+  assert.ok(n.z > 0.5, "the leg runs south, toward the village");
 });
 
 test("the three pyramids keep their real slopes; Khufu tops the flight ceiling, so you go round it", () => {
@@ -66,12 +103,15 @@ test("larger than life: the Sphinx, the gods, the ankh and the sun disk are colo
   assert.ok(RA.R * 2 > 35, "the sun disk is over 35 m across");
 });
 
-test("from the start pad you see the first gates and all three pyramids", () => {
+test("from the start pad you see the first quiz gate, the Sphinx and all three pyramids", () => {
   const probe = worldProbe(world);
   const eye = { x: m.route.start.x, y: 2, z: m.route.start.z + 3.6 };   // the follow camera on the pad
   // (a gate inside an arch: sample the line against the solids themselves, raised ones included)
   const sees = (a, b) => { const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z)); for (let i = 1; i < n - 3; i++) { const t = i / n; if (inSolid({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t })) return false; } return true; };
-  for (const g of gates.slice(0, 2)) assert.ok(sees(eye, g), `gate at ${g.x}, ${g.z}`);
+  assert.ok(sees(eye, gates[0]), `gate at ${gates[0].x}, ${gates[0].z}`);
+  // the pickup on the Sphinx's head is in plain view straight ahead (a drone in its winch zone, 6 m up)
+  const up = world.stops[0];
+  assert.ok(probe.sees(eye, { x: up.x, y: up.roof + 6, z: up.z }), "the Sphinx's head");
   // each pyramid's upper part is in view over everything in front of it
   // (points 1 m off the middle of each south face, the face toward the pad, at 55-85 % of its height)
   for (const p of [KHUFU, KHAFRE, MENKAURE]) {
@@ -80,9 +120,9 @@ test("from the start pad you see the first gates and all three pyramids", () => 
   }
 });
 
-// ring points (the gate's circle) in world space
-function ringPoints(i, n = 24) {
-  const g = world.gates[i], c = g.center, s = g.side;
+// ring points (a gate's circle, or one of a quiz gate's A/B/C rings) in world space
+function ringPoints(i, c = world.gates[i].center, n = 24) {
+  const s = world.gates[i].side;
   return Array.from({ length: n }, (_, k) => { const a = (k / n) * Math.PI * 2; return { x: c.x + s.x * Math.cos(a) * RING_RADIUS, y: c.y + Math.sin(a) * RING_RADIUS, z: c.z + s.z * Math.cos(a) * RING_RADIUS }; });
 }
 const inSolid = (p, pad = 0) => world.buildings.some((b) => {
@@ -92,26 +132,37 @@ const inSolid = (p, pad = 0) => world.buildings.some((b) => {
   return Math.abs(p.x - b.x) <= b.w / 2 + pad && Math.abs(p.z - b.z) <= b.d / 2 + pad && p.y <= b.h + pad && p.y >= (b.y0 ?? 0) - pad;
 });
 
-test("every gate's ring is clear of every solid by more than the drone's size (the ankh's loop, the gateway, the sun disk)", () => {
-  for (let i = 0; i < gates.length; i++) for (const p of ringPoints(i)) assert.ok(!inSolid(p, DRONE_RADIUS + 0.5), `gate ${i} ring at ${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}`);
+test("every ring of every quiz gate is clear of every solid by more than the drone's size", () => {
+  for (let i = 0; i < gates.length; i++) for (const r of world.gates[i].rings) for (const p of ringPoints(i, r)) assert.ok(!inSolid(p, DRONE_RADIUS + 0.5), `gate ${i} ring ${r.label} at ${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}`);
 });
 
+// The fly-throughs are no longer gates on the relay (it is a short quiz
+// hop now), but they still stand on the map for anyone who strays from it:
+// they must stay honest. Each faces z: its opening is in the x-y plane.
+const OPENINGS = {
+  pylon: { center: { x: TEMPLE.x, y: 20, z: TEMPLE.anchor }, side: { x: 1, z: 0 } },
+  disk: { center: { x: RA.x, y: RA.y, z: RA.z }, side: { x: 1, z: 0 } },
+};
+
 test("fly-throughs are real: the rims round the ankh's loop, Pylon I's gateway and the sun disk are solid", () => {
-  // just outside each ring, a little beyond the opening, there is stone or gold
-  const rimHit = (i, r) => {
-    const g = world.gates[i], c = g.center, s = g.side;
+  // just outside each opening, a little beyond it, there is stone or gold
+  const rimHit = (o, r) => {
+    const c = o.center, s = o.side;
     let hits = 0;
     for (let k = 0; k < 16; k++) { const a = (k / 16) * Math.PI * 2; if (inSolid({ x: c.x + s.x * Math.cos(a) * r, y: c.y + Math.sin(a) * r, z: c.z + s.z * Math.cos(a) * r })) hits++; }
     return hits;
   };
-  const ankh = gates.findIndex((g) => near(g, ANKH.x, ANKH.z, 1)), pylon = gates.findIndex((g) => near(g, TEMPLE.x, TEMPLE.anchor, 1)), disk = gates.findIndex((g) => near(g, RA.x, RA.z, 1));
   // the ankh's loop, in its own plane: halfway between the hole and the outer edge, all round
   let ah = 0;
   for (let k = 0; k < 24; k++) { const a = (k / 24) * Math.PI * 2, s = ANKH.s; if (inSolid({ x: ANKH.x + Math.cos(a) * s * (ANKH.ai + ANKH.ao) / 2, y: s * (ANKH.cy + Math.sin(a) * (ANKH.bi + ANKH.bo) / 2), z: ANKH.z })) ah++; }
   assert.equal(ah, 24, "ankh loop");
-  assert.ok(ankh >= 0);
-  assert.ok(rimHit(disk, RA.hole + 3) >= 14, "sun disk");
-  assert.ok(rimHit(pylon, 16) >= 10, "pylon gateway");
+  assert.ok(rimHit(OPENINGS.disk, RA.hole + 3) >= 14, "sun disk");
+  assert.ok(rimHit(OPENINGS.pylon, 16) >= 10, "pylon gateway");
+  // and the openings themselves are clear by more than the drone's size
+  for (const o of Object.values(OPENINGS)) for (let k = 0; k < 24; k++) {
+    const a = (k / 24) * Math.PI * 2, c = o.center;
+    assert.ok(!inSolid({ x: c.x + o.side.x * Math.cos(a) * RING_RADIUS, y: c.y + Math.sin(a) * RING_RADIUS, z: c.z + o.side.z * Math.cos(a) * RING_RADIUS }, DRONE_RADIUS + 0.5), `opening at ${c.x}, ${c.z}`);
+  }
 });
 
 test("a drone flies through Pylon I's gateway and the ankh's loop untouched, and bumps into the lintel and the loop's rim", () => {
@@ -129,8 +180,7 @@ test("a drone flies through Pylon I's gateway and the ankh's loop untouched, and
   const lin = fly(TEMPLE.x, lintel + 2, tz(P1.z0) - 40, Math.PI, 6);
   assert.ok(lin.bumps >= 1 && lin.flight.pos.z < tz(P1.z0), "the lintel is a wall");
   // northward through the ankh (yaw 0: forward is -z)
-  const g = gates.find((q) => near(q, ANKH.x, ANKH.z, 1));
-  const a = fly(ANKH.x, g.y, ANKH.z + 40, 0, 6);
+  const a = fly(ANKH.x, ANKH.cy * ANKH.s - 6, ANKH.z + 40, 0, 6);   // a little below the loop's centre
   assert.equal(a.bumps, 0, "through the loop");
   assert.ok(a.flight.pos.z < ANKH.z - 10);
   const rim = fly(ANKH.x + ANKH.s * (ANKH.ai + 1.5), ANKH.cy * ANKH.s, ANKH.z + 40, 0, 6);
@@ -138,8 +188,9 @@ test("a drone flies through Pylon I's gateway and the ankh's loop untouched, and
 });
 
 test("the long straight from Pylon I to the sun disk runs down the temple's axis, between the gods", () => {
-  const p = gates.findIndex((g) => near(g, TEMPLE.x, TEMPLE.anchor, 1));
-  assert.ok(near(gates[p + 1], RA.x, RA.z, 1) && gates[p + 1].x === TEMPLE.x, "straight on to the disk");
+  // (the axis carries on south as the relay's village lane, x = TEMPLE.x)
+  assert.equal(RA.x, TEMPLE.x);
+  assert.ok(gates.slice(1).every((g) => g.x === TEMPLE.x), "the lane's quiz gates are on the axis");
   // statues of the avenue stand on both sides of the line, close to it
   const avenue = STATUES.filter((s) => ["bastet", "anubis", "tut"].includes(s.god));
   assert.ok(avenue.some((s) => s.x < TEMPLE.x - 20) && avenue.some((s) => s.x > TEMPLE.x + 20));

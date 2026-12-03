@@ -18,6 +18,8 @@ import { checkDesign, designParams, isBaseline } from "./design.js";
 export const DT = 1 / 60;           // fixed physics step [s]
 const WARN_MARGIN = 10;              // deg C: amber warning
 const DANGER_MARGIN = 5;             // deg C: red warning
+// what a wrong quiz ring costs in a race (mission.wrongRingLocksBoost)
+export const BOOST_LOCKED = "No boost until the next gate.";
 
 export { PAYLOAD_RANGE, AMBIENT_RANGE };
 
@@ -91,13 +93,15 @@ export class Session {
     const questions = buildQuestions(makeParams({ system: { ambient_temp: ambient, initial_temp: ambient, payload_mass: quizMass } }));
     this.questions = mission.quiz.map((id) => ({ id, ...questions[id] }));
 
-    const start = mission.route.start;
+    // every drone starts facing the route's start yaw (0: north), the rivals
+    // beside you, `dx` metres to your right
+    const start = mission.route.start, yaw0 = start.yaw ?? 0;
     const make = (name, strat, dx) => new DroneSim({
       name,
       params: design && name === "You" ? designParams(design, { payload_mass: payload }) : makeParams({ system: { payload_mass: payload } }),
       strategy: strat,
       ambient,
-      start: { x: start.x + dx, y: 0, z: start.z, yaw: 0 },
+      start: { x: start.x + dx * Math.cos(yaw0), y: 0, z: start.z - dx * Math.sin(yaw0), yaw: yaw0 },
       // A mid-flight fan failure (mission.fanFailAfter seconds after the
       // player first lifts off) only affects the player; rivals keep fans.
       fanHealthAt: name === "You" && mission.fanFailAfter !== undefined
@@ -196,12 +200,14 @@ export class Session {
 
   // Is a drone inside a stop's winch zone (low over the pad and nearly
   // still, flying or landed)?
+  // (A pad on a humped bridge deck is flat only within its `tol`: a drone
+  // landed on the deck a slice lower, inside that tolerance, is on it.)
   inZone(stop, drone = this.player) {
     const z = this.mission.delivery.zone;
     const f = drone.flight;
     const above = f.pos.y - stop.roof;
     const speed = Math.hypot(f.vel.x, f.vel.y, f.vel.z);
-    return Math.hypot(f.pos.x - stop.x, f.pos.z - stop.z) <= this.zoneRadius(stop) && above >= -0.01 && above <= z.maxHeight && speed <= z.maxSpeed;
+    return Math.hypot(f.pos.x - stop.x, f.pos.z - stop.z) <= this.zoneRadius(stop) && above >= -Math.max(0.01, stop.tol ?? 0) && above <= z.maxHeight && speed <= z.maxSpeed;
   }
 
   stepDelivery(racer = this.playerRacer) {
@@ -311,9 +317,10 @@ export class Session {
       const d = racer.drone;
       if (d.falling) { this.stepFall(racer); continue; }
       if (d.finished) continue;
-      // boost only counts in missions that allow it (races)
+      // boost only counts in missions that allow it (races), and not while
+      // a wrong quiz ring has locked it (until the next gate)
       const input = racer.ai ? this.aiInput(racer)
-        : this.mission.boost ? playerInput : { ...playerInput, boost: false };
+        : this.mission.boost && !racer.boostLocked ? playerInput : { ...playerInput, boost: false };
       if (racer.isPlayer && input.boost && d.flight.airborne) this.stats.boostTime = (this.stats.boostTime ?? 0) + DT;
       const prev = { ...d.flight.pos };
       const bumpsBefore = d.bumps;
@@ -413,11 +420,19 @@ export class Session {
       this.emit("split", { index: gate.index, leader: ahead ? ahead.drone.name : null, gap: ahead ? this.time - ahead.splits[gate.index] : null });
     }
     if (!racer.isPlayer) return;
+    // the next gate passed gives back a boost that a wrong ring locked
+    racer.boostLocked = false;
     if (gate.quiz !== undefined) {
       const q = this.questions[gate.quiz];
       const correct = ring.option === q.answer;
-      this.answers.push({ gate: gate.index, question: q.id, chosen: ring.option, correct });
-      this.emit("quiz", { correct, chosen: ring.label, answerLabel: "ABC"[q.answer], question: q });
+      // A race with quiz gates (mission.wrongRingLocksBoost): the rivals
+      // fly the middle ring and are never asked; you are, and a wrong ring
+      // locks your boost until the next gate (or the finish). The HUD's
+      // answer toast says so before the explanation.
+      const lock = !correct && !!this.mission.boost && !!this.mission.wrongRingLocksBoost;
+      racer.boostLocked = lock;
+      this.answers.push({ gate: gate.index, question: q.id, chosen: ring.option, correct, boostLocked: lock });
+      this.emit("quiz", { correct, chosen: ring.label, answerLabel: "ABC"[q.answer], question: lock ? { ...q, explain: `${BOOST_LOCKED} ${q.explain}` } : q, boostLocked: lock });
     } else {
       this.emit("gate", { index: gate.index });
     }

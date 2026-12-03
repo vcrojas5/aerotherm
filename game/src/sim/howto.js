@@ -38,10 +38,10 @@ const HOWTO = {
     tip: "Land on the pads (the motors stop, no battery used). Hovering drains it fastest.",
   }),
   "street-race": (m) => ({
-    situation: `${m.rivals.length + 1} drones pick up at the ${pickup(m)}, then race ${m.route.gates.length} gates home. ${m.ambient} °C at night; every motor is warm.`,
+    situation: `${m.rivals.length + 1} drones race ${m.route.gates.length} quiz gates, picking up at the ${pickup(m)} on the way. ${m.ambient} °C at night; every motor is warm.`,
     keys: [["B", "Boost: 16 → 24 m/s"], ["W A S D", "Fly"], ["Space / Shift", "Up / down"]],
     lose: "Motors over 80 °C cut out, and the drone falls.",
-    tip: "Boost on the straights only. The fans can't cool the motors.",
+    tip: "Boost on the straights only. The fans can't cool the motors. A wrong ring: no boost until the next gate.",
   }),
   "fan-failure": (m) => ({
     situation: `${m.ambient} °C, a hot drone, antivenom on ${pickup(m).replace(/^The /, "the ")}'s head, and the cooling fans will fail ${m.fanFailAfter} s after take-off.`,

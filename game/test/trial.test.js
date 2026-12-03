@@ -76,9 +76,9 @@ test("heat sinks matter where the user measured it: fan failure, fans-off budget
   const cbBig = trialFlight(cb, { strategy: "Passive", design: BIG });
   assert.equal(cbBig.passed, true, "a big sink flies Cool on a Budget with the fans off");
   assert.equal(trialFlight(cb, { strategy: "Passive", design: LIGHT }).failure?.component, "ESC");
-  // The race: the big sink's 78 g barely shows in the motors, because
-  // boosting on the straights, not the mass, sets their heat (measured on
-  // the Paris course: 78.89 vs 78.93 °C). It must still finish.
+  // The race: the big sink's 78 g shows only a little in the motors,
+  // because boosting on the straights, not the mass, sets their heat
+  // (measured on the Paris sprint: 78.90 vs 79.37 °C). It must still finish.
   const srBase = trialFlight(sr), srBig = trialFlight(sr, { design: BIG });
   assert.ok(srBase.passed && srBig.passed, `race: base ${srBase.peaks.motor}, big ${srBig.peaks.motor}`);
   assert.ok(srBig.peaks.motor < srBig.limits.motor, "but still under the limit");

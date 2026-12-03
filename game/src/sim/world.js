@@ -211,6 +211,13 @@ export function buildWorld(course, { map = null, corridor = course.corridor ?? (
   ];
   const segments = [];
   for (let i = 0; i < pathPoints.length - 1; i++) segments.push([pathPoints[i], pathPoints[i + 1]]);
+  // The district is laid out round course.cityPath (default: the path
+  // flown): its extent, and which blocks count as near the route (taller,
+  // finer lots). A race that now flies only part of its city's first lap
+  // keeps that city lot for lot (its landmarks stand on those roofs).
+  const cityPts = course.cityPath ?? pathPoints;
+  const citySegs = [];
+  for (let i = 0; i < cityPts.length - 1; i++) citySegs.push([cityPts[i], cityPts[i + 1]]);
 
   // Landmark buildings: the hospital (landing roof) and delivery stops.
   const hs = finish.size ?? 46;
@@ -243,7 +250,7 @@ export function buildWorld(course, { map = null, corridor = course.corridor ?? (
   const plazas = course.plazas ?? [];
   const overlap = (x, z, w, d, o, pad = 0) => Math.abs(x - o.x) < (w + o.w) / 2 + pad && Math.abs(z - o.z) < (d + o.d) / 2 + pad;
   const rectPointDist = (x, z, w, d, px, pz) => Math.hypot(Math.max(Math.abs(px - x) - w / 2, 0), Math.max(Math.abs(pz - z) - d / 2, 0));
-  const pathDist = (x, z, w, d) => { let m = Infinity; for (const [a, b] of segments) m = Math.min(m, rectSegDist(x, z, w, d, a, b)); return m; };
+  const pathDist = (x, z, w, d) => { let m = Infinity; for (const [a, b] of citySegs) m = Math.min(m, rectSegDist(x, z, w, d, a, b)); return m; };
   const startClear = city.startClear ?? 30;
   // Why a lot stays empty (null: it may be built on)
   const blockedBy = (x, z, w, d) => {
@@ -273,8 +280,8 @@ export function buildWorld(course, { map = null, corridor = course.corridor ?? (
 
   // Map extent: the route's bounding box plus a margin of city.
   const M = city.margin ?? 320;
-  const minX = Math.min(...pathPoints.map((p) => p.x)) - M, maxX = Math.max(...pathPoints.map((p) => p.x)) + M;
-  const minZ = Math.min(...pathPoints.map((p) => p.z)) - M, maxZ = Math.max(...pathPoints.map((p) => p.z)) + M;
+  const minX = Math.min(...cityPts.map((p) => p.x)) - M, maxX = Math.max(...cityPts.map((p) => p.x)) + M;
+  const minZ = Math.min(...cityPts.map((p) => p.z)) - M, maxZ = Math.max(...cityPts.map((p) => p.z)) + M;
   const emptyCells = []; // scenery only (squares, parks, sand); no effect on flight
   const A = city.grid.avenue, S = city.grid.street;
   const ax = [], sz = [];

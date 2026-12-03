@@ -33,6 +33,9 @@ test("the cards state each level's real numbers and the part that ends it", () =
   // the race is motor-limited, and the fans don't cool the motors
   assert.match(card("street-race").lose, /Motors over 80/);
   assert.match(card("street-race").tip, /fans can't cool the motors/);
+  // and what a wrong quiz ring costs in the race (session.js)
+  assert.ok(missionById("street-race").wrongRingLocksBoost);
+  assert.match(card("street-race").tip, /wrong ring: no boost until the next gate/i);
   assert.match(card("fan-failure").situation, /10 s after take-off/);
   assert.match(card("fan-failure").lose, /ESCs over 85/);
   // every gate level starts with its pickup, named as on the map
