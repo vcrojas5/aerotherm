@@ -1,9 +1,21 @@
+# Python
 __pycache__/
-.DS_Store
+*.py[cod]
+.pytest_cache/
 .venv/
+venv/
+
+# Node (game/)
 node_modules/
 game/dist/*.map
+
 # class leaderboard data written by the running site
 game_scores.json
 game_scores.damaged-*.json
 .game_scores.json.*.tmp
+
+# editors and OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

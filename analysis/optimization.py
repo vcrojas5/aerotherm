@@ -27,7 +27,7 @@ import matplotlib.pyplot as plt
 
 from scipy.integrate import trapezoid
 
-from parameters import (
+from aerotherm_model.parameters import (
     SYSTEM,
     BATTERY,
     MOTOR,
@@ -37,7 +37,7 @@ from parameters import (
     FLIGHT_PROFILE
 )
 
-from model import (
+from aerotherm_model.model import (
     CoolingControl,
     simulate,
     summarize
@@ -49,8 +49,9 @@ from model import (
 # ============================================================
 
 OUT = (
-    Path(__file__).resolve().parent
-    / "optimization_results"
+    Path(__file__).resolve().parents[1]
+    / "results"
+    / "optimization"
 )
 
 OUT.mkdir(exist_ok=True)

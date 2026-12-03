@@ -36,9 +36,14 @@ test("page 05 embeds the game: downloads and full screen allowed, saves work, ke
     await p.evaluate(() => document.querySelector("iframe").scrollIntoView({ block: "center" }));
     const box = await (await p.$("iframe")).boundingBox();
     await p.mouse.click(box.x + box.width * 0.75, box.y + box.height * 0.5);
+    // this test is about the embed and the class board: skip the cards, the
+    // flyover and the How to play card (each has its own tests)
+    await frame.evaluate(() => { const a = window.__aerotherm; a.setIntros(false); a.setCutscenes(false); a.setHowtos(false); });
     await frame.evaluate(() => { window.__aerotherm.screens.roadmap("first-delivery"); document.querySelector('#screen [data-a="begin"]').click(); });
     await frame.evaluate(() => { const t = document.querySelector('#screen input[data-k="tutorial"]'); if (t?.checked) t.click(); document.querySelector('#screen [data-act="go"]').click(); });
     await p.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.4);
+    // every level starts with the start lights: fly after GO
+    await frame.waitForFunction(() => { const g = window.__aerotherm.game; return g.state === "play" && (g.countdown === null || g.countdown <= 0); }, { timeout: 20000 });
     await p.keyboard.down("Space"); await new Promise((r) => setTimeout(r, 2500)); await p.keyboard.up("Space");
     const inside = await frame.evaluate(() => ({ alt: window.__aerotherm.game.session.player.flight.pos.y, fs: document.fullscreenEnabled, ls: (() => { try { localStorage.setItem("aerotherm-probe", "1"); localStorage.removeItem("aerotherm-probe"); return true; } catch { return false; } })() }));
     assert.ok(inside.alt > 3, `climbed to ${inside.alt} m with the real Space key`);

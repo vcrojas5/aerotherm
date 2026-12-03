@@ -5,6 +5,11 @@
 // ============================================================
 
 import { DEFAULT_CITY } from "./world.js";
+import { PARIS } from "../locations/paris.js";
+import { LOS_ANGELES } from "../locations/los-angeles.js";
+import { newYork } from "../locations/new-york.js";
+import { SAN_FRANCISCO } from "../locations/san-francisco.js";
+import { GIZA } from "../locations/giza.js";
 
 // Every map is a compact district on a street grid (see buildWorld):
 // grid spacing and widths set the street plan, `near` / `far` the height
@@ -12,6 +17,11 @@ import { DEFAULT_CITY } from "./world.js";
 // occasional tower. Buildings by the route are taller than the gates, so
 // you fly between them, not over them.
 export const MAPS = {
+  paris: PARIS,
+  giza: GIZA,
+  "los-angeles": LOS_ANGELES,
+  "new-york": newYork,
+  "san-francisco": SAN_FRANCISCO,
   downtown: {
     id: "downtown",
     name: "Downtown",

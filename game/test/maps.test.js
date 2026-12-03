@@ -1,10 +1,10 @@
 // Maps and city geometry: the exact lane clearance, pyramid collision,
 // every course flyable along its gate line, streets walled by buildings
-// taller than the gates, the Midtown street canyon, and the delivery map.
+// taller than the gates, and the delivery map.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildWorld, rectSegDist, solidTop, ALTITUDE_CEILING, DRONE_RADIUS } from "../src/sim/world.js";
+import { buildWorld, rectSegDist, solidTop, DRONE_RADIUS } from "../src/sim/world.js";
 import { MAPS } from "../src/sim/maps.js";
 import { MISSIONS, FLIGHTS, missionById } from "../src/sim/missions.js";
 import { DroneSim } from "../src/sim/droneSim.js";
@@ -12,6 +12,10 @@ import { ROADMAP, unlockedIds } from "../src/ui/roadmap.js";
 
 const worldOf = (m) => buildWorld(m.route, { map: MAPS[m.map] });
 const topAt = (w, x, z) => Math.max(0, ...w.buildings.map((b) => solidTop(b, x, z)));
+// the same, for a line at height y: a raised solid (y0 > 0: an arch's
+// vault, a bridge deck, the Eiffel Tower's first floor) that the line
+// passes under with 2 m to spare does not count
+const topOver = (w, x, z, y) => Math.max(0, ...w.buildings.map((b) => (b.y0 > 0 && y < b.y0 - 2 ? -Infinity : solidTop(b, x, z))));
 
 test("rectSegDist: 0 when the segment crosses the rectangle, else the true gap", () => {
   // 10 x 10 box at the origin
@@ -39,7 +43,9 @@ test("pyramids: the sloped face is solid, you can land on it, and the drone is p
 });
 
 test("flying into a pyramid face is a wall, not a free ramp; landing on a face works", () => {
-  const w = worldOf(missionById("pyramid-run"));
+  // a great pyramid (230 m base, 139 m tall) alone on open ground
+  const G = { kind: "pyramid", shape: "pyramid", x: 0, z: 0, w: 230, h: 139 };
+  const w = buildWorld({ start: { x: 0, z: 600 }, gates: [], finish: { x: 0, z: 900, roof: 10 } }, { map: { city: { seed: 1, block: 70, minH: 1, rangeNear: 0, rangeFar: 0, plazaChance: 1, landmarks: [G] } } });
   const P = w.buildings.find((b) => b.kind === "pyramid" && b.h === 139);
   for (const fwd of [1, 0.5, 0.25]) {
     // start 45 m east of the base, face west (forward = (-sin yaw, -cos yaw))
@@ -60,8 +66,9 @@ test("flying into a pyramid face is a wall, not a free ramp; landing on a face w
 });
 
 // Every gate course can be flown on the straight line between gates
-// (climbing linearly from the pad): nothing solid within 2 m below it,
-// checked at the drone's edge too. Rooftop deliveries fly over the city
+// (climbing linearly from the pad): nothing solid within 2 m below it
+// (or 2 m above it, where it passes under a raised solid), checked at
+// the drone's edge too. Rooftop deliveries fly over the city
 // by design and are covered by the playability tests.
 for (const m of FLIGHTS.filter((x) => x.route.gates.length)) {
   test(`${m.id}: the straight gate line is clear of every building`, () => {
@@ -72,7 +79,7 @@ for (const m of FLIGHTS.filter((x) => x.route.gates.length)) {
       for (let d = i === 0 ? 60 : 0; d <= L; d += 2) {
         const t = d / L, x = a.x + t * (b.x - a.x), z = a.z + t * (b.z - a.z), y = a.y + t * (b.y - a.y);
         for (const [ox, oz] of [[0, 0], [DRONE_RADIUS, 0], [-DRONE_RADIUS, 0], [0, DRONE_RADIUS], [0, -DRONE_RADIUS]]) {
-          const top = topAt(w, x + ox, z + oz);
+          const top = topOver(w, x + ox, z + oz, y);
           assert.ok(top < y - 2, `leg ${i}->${i + 1} at (${x.toFixed(0)}, ${z.toFixed(0)}): solid to ${top.toFixed(1)} m, line at ${y.toFixed(1)} m`);
         }
       }
@@ -88,16 +95,22 @@ test("every course runs between buildings, not over them: the buildings beside e
     const w = worldOf(m);
     const pts = [{ ...m.route.start, y: 0 }, ...m.route.gates];
     let n = 0, taller = 0;
-    for (const b of w.buildings.filter((x) => x.kind === "block")) {
+    // city blocks, plus a city's own landmark walls standing on the ground
+    // (in Paris much of the route runs past the Grand Palais, the Arc, the
+    // tower's pillars): both are walls you fly between
+    const landmarkWall = (x) => x.kind !== "block" && !x.shape && !(x.y0 > 0) && x.h >= 15 && !["hospital", "restaurant", "home"].includes(x.kind);
+    let blocks = 0;
+    for (const b of w.buildings.filter((x) => x.kind === "block" || landmarkWall(x))) {
       let legY = -1;
       for (let i = 0; i < pts.length - 1; i++) if (rectSegDist(b.x, b.z, b.w, b.d, pts[i], pts[i + 1]) < 20) legY = Math.max(legY, pts[i].y, pts[i + 1].y);
       if (legY < 0) continue;
-      n++;
+      if (b.kind !== "block") { if (b.h >= legY + 4) n++; continue; }   // a landmark counts only as a wall above you
+      n++; blocks++;
       if (b.h >= legY + 4) taller++;
       assert.ok(b.h >= 15, `${m.id}: a ${b.h.toFixed(1)} m building beside the route`);
     }
     assert.ok(n >= minNear, `${m.id}: only ${n} buildings beside the route`);
-    assert.ok(taller / n >= 0.85, `${m.id}: ${taller} of ${n} beside the route are taller than the gates`);
+    assert.ok(taller / blocks >= 0.85, `${m.id}: ${taller} of ${blocks} city blocks beside the route are taller than the gates`);
   }
   // and nothing is left of the old low "infill" blocks
   for (const m of FLIGHTS) assert.ok(!worldOf(m).buildings.some((b) => b.kind === "low"));
@@ -114,40 +127,9 @@ test("maps are compact: each district is about a kilometre across, built wall to
   }
 });
 
-test("Midtown is a street canyon: the lane is exactly clear, towers stand at the kerb, some rise above the ceiling", () => {
-  const m = missionById("canyon-run"), w = worldOf(m);
-  const path = [m.route.start, ...m.route.gates];
-  const blocks = w.buildings.filter((b) => b.kind === "block");
-  for (const b of blocks) for (let i = 0; i < path.length - 1; i++) assert.ok(rectSegDist(b.x, b.z, b.w, b.d, path[i], path[i + 1]) >= m.route.corridor, "nothing in the 6 m lane");
-  // along the first avenue leg, both sides are walls of tall buildings within 16 m of the centre line
-  let walled = 0, n = 0;
-  for (let z = -100; z >= -380; z -= 5) {
-    if (Math.abs(z % 80) < 12 || Math.abs(z % 80) > 68) continue; // cross streets (every 80 m, 20 m wide)
-    n++;
-    const tallAt = (x) => w.buildings.some((b) => b.h >= 40 && Math.abs(x - b.x) <= b.w / 2 && Math.abs(z - b.z) <= b.d / 2);
-    if (tallAt(-16) && tallAt(16)) walled++;
-  }
-  assert.ok(walled / n > 0.85, `avenue walled on both sides ${walled}/${n}`);
-  assert.ok(blocks.some((b) => b.h > ALTITUDE_CEILING), "supertall towers you cannot fly over");
-  assert.ok(w.streets.x.length > 4 && w.streets.z.length > 8);
-});
-
-test("Pyramid Valley: the two great pyramids top the 120 m ceiling; town only near the pad; nothing built on the river", () => {
-  const m = missionById("pyramid-run"), w = worldOf(m);
-  const pyr = w.buildings.filter((b) => b.kind === "pyramid");
-  assert.equal(pyr.length, 3);
-  assert.equal(pyr.filter((b) => b.h > ALTITUDE_CEILING).length, 2);
-  const small = pyr.find((b) => b.h < 100), tip = m.route.gates.find((g) => Math.hypot(g.x - small.x, g.z - small.z) < 1);
-  assert.ok(tip && tip.y - 5 > small.h, "a gate floats over the small pyramid's tip");
-  const R = MAPS.pyramids.city.townRadius, river = MAPS.pyramids.city.river;
-  for (const b of w.buildings.filter((x) => x.kind === "block")) assert.ok(Math.hypot(b.x - m.route.start.x, b.z - m.route.start.z) <= R + 40);
-  for (const b of w.buildings) assert.ok(b.x + b.w / 2 < river.x0 || b.x - b.w / 2 > river.x1, "nothing on the river");
-  assert.ok(w.buildings.filter((b) => b.kind === "mastaba").length > 30, "tomb fields beside the pyramids");
-});
-
 test("the delivery map lists every mission once, with a place and a goal", () => {
   assert.deepEqual(ROADMAP.map((r) => r.id), MISSIONS.map((m) => m.id), "the map and the mission list share one order");
-  assert.deepEqual(MISSIONS.map((m) => m.id), ["first-delivery", "cool-budget", "dinner-rush", "street-race", "canyon-run", "pyramid-run", "fan-failure"]);
+  assert.deepEqual(MISSIONS.map((m) => m.id), ["first-delivery", "cool-budget", "dinner-rush", "street-race", "fan-failure"]);
   for (const r of ROADMAP) { assert.ok(r.place && r.goal); assert.ok(r.x > 0 && r.x < 1000 && r.y > 0 && r.y < 600); }
 });
 
@@ -159,6 +141,44 @@ test("deliveries unlock in map order: each opens once the one before is delivere
   best[ids[1]] = 3; best[ids[2]] = 1;
   assert.deepEqual([...unlockedIds((id) => best[id] ?? 0)], ids.slice(0, 4));
   // a delivery already flown stays open (e.g. played with the unlock switch on)
-  assert.ok(unlockedIds((id) => (id === ids[5] ? 2 : 0)).has(ids[5]));
+  assert.ok(unlockedIds((id) => (id === ids[4] ? 2 : 0)).has(ids[4]));
   assert.equal(unlockedIds(() => 0, true).size, ROADMAP.length, "the Settings switch opens all");
+});
+
+test("a raised solid (y0 > 0): fly under it, bump into it, land on top of it", async () => {
+  const { buildWorld } = await import("../src/sim/world.js");
+  const { DroneSim } = await import("../src/sim/droneSim.js");
+  const route = { start: { x: 0, z: 0 }, gates: [{ x: 0, y: 10, z: -200 }], finish: { x: 0, z: -260, roof: 20, size: 30 } };
+  const city = { seed: 1, margin: 60, grid: { avenue: { spacing: 100, width: 24 }, street: { spacing: 70, width: 18 } }, near: [20, 30], far: [10, 20],
+    landmarks: [{ kind: "billboard", x: 0, z: -100, w: 30, d: 2, h: 22, y0: 14, clearance: 0 }] };
+  const w = buildWorld(route, { map: { city } });
+  const fly = (y) => {
+    const d = new DroneSim({ start: { x: 0, y: 0, z: -80, yaw: 0 } });
+    d.flight.pos.y = y; d.flight.airborne = true;
+    for (let t = 0; t < 4; t += 1 / 60) d.step({ forward: 1, climb: 0 }, 1 / 60, w);
+    return d;
+  };
+  const under = fly(8);
+  assert.equal(under.bumps, 0, "under the board: clear");
+  assert.ok(under.flight.pos.z < -110, `flew past it (${under.flight.pos.z.toFixed(1)})`);
+  const into = fly(18);
+  assert.ok(into.bumps >= 1, "at its height: a wall");
+  assert.ok(into.flight.pos.z > -100, "stopped in front of it");
+  // its top is ground only from above; from below it is not
+  assert.equal(w.groundHeight(0, -100, 23, 23), 22);
+  assert.equal(w.groundHeight(0, -100, 8, 8), 0);
+});
+
+test("solidAt: free under a raised solid, solid inside it and inside buildings and the ground", async () => {
+  const { buildWorld } = await import("../src/sim/world.js");
+  const route = { start: { x: 0, z: 0 }, gates: [{ x: 0, y: 10, z: -200 }], finish: { x: 0, z: -260, roof: 20, size: 30 } };
+  const city = { seed: 1, margin: 60, grid: { avenue: { spacing: 100, width: 24 }, street: { spacing: 70, width: 18 } }, near: [20, 30], far: [10, 20],
+    landmarks: [{ kind: "arch", x: 0, z: -100, w: 30, d: 4, h: 40, y0: 25, clearance: 0 }] };
+  const w = buildWorld(route, { map: { city } });
+  assert.equal(w.solidAt(0, 12, -100, 0.3), false, "under the arch: free");
+  assert.equal(w.solidAt(0, 30, -100, 0.3), true, "inside the arch");
+  assert.equal(w.solidAt(0, 24.8, -100, 0.3), true, "within the pad below it");
+  assert.equal(w.solidAt(0, 0.1, -100, 0.3), true, "the ground");
+  assert.equal(w.solidAt(0, 22, -260, 0.3), false, "above the hospital roof");
+  assert.equal(w.solidAt(0, 10, -260, 0.3), true, "inside the hospital");
 });

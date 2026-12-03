@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { launch, startMission, SKIP } from "./harness.js";
 
 const RETURNING = { "aerotherm.v1": JSON.stringify({ hangar: { done: true }, tutorialDone: true }) };
-const FLIGHT_IDS = ["first-delivery", "cool-budget", "dinner-rush", "street-race", "canyon-run", "pyramid-run", "fan-failure"];
+const FLIGHT_IDS = ["first-delivery", "cool-budget", "dinner-rush", "street-race", "fan-failure"];
 
 // state of the flight, the intro and the player's drone
 const snap = (page) => page.evaluate(() => {
@@ -124,7 +124,7 @@ describe("level intro and start lights", { skip: SKIP, timeout: 300000 }, () => 
     assert.ok(d < 6, `camera behind the drone after a skip (${d.toFixed(1)} m)`);
     // a click, and Esc
     for (const how of ["click", "Escape", "Space"]) {
-      await startMission(page, "canyon-run");
+      await startMission(page, "street-race");
       await advance(page, 1.5);
       if (how === "click") await page.mouse.click(700, 450); else await page.keyboard.press(how);
       st = await snap(page);
@@ -132,7 +132,7 @@ describe("level intro and start lights", { skip: SKIP, timeout: 300000 }, () => 
       assert.equal(st.simT, 0);
     }
     // M (sound) keeps its job and does not skip
-    await startMission(page, "canyon-run");
+    await startMission(page, "street-race");
     await advance(page, 0.5);
     const muted = await page.evaluate(() => window.__aerotherm.audio.muted);
     await page.keyboard.press("KeyM");

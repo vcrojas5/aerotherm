@@ -26,6 +26,7 @@ import { hoverPoint } from "../sim/explain.js";
 import { FT05 } from "../sim/flightTest.js";
 import { cachedTrial, peekTrial, trialKey } from "../sim/trial.js";
 import { STRATEGY_INFO, fmtClock } from "./hud.js";
+import { fanModes } from "./droneDiagram.js";
 import { mountSinkView } from "./sinkView3d.js";
 import { icon } from "./icons.js";
 import { playDidYouKnow } from "./cutscene.js";
@@ -95,15 +96,18 @@ export function levelSetup(screens, mission, { progress, kicker, ftTag }) {
   const tips = mission.brief.slice(1);
 
   // ---------------------------------------------------------------- setup
+  // what each setting does and costs, from the model's controllers and fan law
+  const MODES = fanModes(P);
   const fanNote = () => {
-    const extra = mission.fanFailAfter !== undefined ? ` The fans fail ${mission.fanFailAfter} s after take-off.`
-      : mission.coolingCharge ? ` Fans run on the ${Math.round(mission.coolingCharge * 1000)} mWh charge.` : "";
-    return STRATEGY_INFO[strategy].text + extra;
+    const extra = mission.fanFailAfter !== undefined ? ` They fail ${mission.fanFailAfter} s after take-off.`
+      : mission.coolingCharge ? ` They run on a ${Math.round(mission.coolingCharge * 1000)} mWh charge.` : "";
+    return `${MODES[strategy].what} · ${MODES[strategy].cost}. The fans blow through the ESC heat sinks: they cool the ESCs only, never the motors or the battery.${extra}`;
   };
   const fanBtn = (n) => {
     const info = STRATEGY_INFO[n];
     return `<button class="choice su-fan" role="radio" data-s="${n}" aria-pressed="${n === strategy}" aria-checked="${n === strategy}" title="${info.text}">
-      <span class="sf-name"><kbd>${info.key}</kbd>${info.short}</span>
+      <span class="sf-name"><kbd>${info.key}</kbd>${info.short}<small class="sf-cost">${MODES[n].cost}</small></span>
+      <span class="sf-what">${MODES[n].tag}</span>
       <span class="sf-bar"><i></i></span>
       <span class="sf-esc">…</span><span class="sf-wh"></span></button>`;
   };
@@ -133,7 +137,7 @@ export function levelSetup(screens, mission, { progress, kicker, ftTag }) {
         ${mission.id === "first-delivery" ? `<label class="bf-toggle"><span><b>Step-by-step tutorial</b><i>Shows every control as you fly</i></span><input type="checkbox" data-k="tutorial" ${tutorial ? "checked" : ""}><span class="bf-switch" aria-hidden="true"></span></label>` : ""}
       </section>
       <section class="bf-col su-setup">
-        <div class="bf-label">Fans <span class="su-sub">ESC peak · fan energy on this level</span></div>
+        <div class="bf-label">Fans <span class="lab-tag su-esc-only">cool the ESCs only</span><span class="su-sub">ESC peak · fan energy on this level</span></div>
         <div class="bf-fans su-fans" role="radiogroup" aria-label="Fan setting">${FAN_ORDER.map(fanBtn).join("")}</div>
         <p class="bf-note" aria-live="polite">${fanNote()}</p>
         <div class="bf-label su-sink-label">Heat sinks <span class="lab-tag su-kind"></span><button class="su-reset" data-act="reset" aria-label="Back to the baseline heat sink">${TURN}Baseline</button></div>

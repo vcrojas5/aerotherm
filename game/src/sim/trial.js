@@ -14,11 +14,11 @@ import { autoFly } from "./autopilot.js";
 import { STATUS } from "./droneSim.js";
 import { isBaseline } from "./design.js";
 
-// One steady pilot: quick reactions, brakes for corners (Midtown's
-// canyon a little slower), and in a race boosts on the straights only,
+// One steady pilot: quick reactions, brakes for corners, and in a race
+// boosts on the straights only,
 // the line test/playability.test.js shows is fast and keeps the motors alive.
 export function trialPilot(mission) {
-  return { react: 0.15, yawTol: 5, seed: 7919, corners: mission.id === "canyon-run" ? 6 : 8, boost: mission.boost ? "straights" : undefined };
+  return { react: 0.15, yawTol: 5, seed: 7919, corners: 8, boost: mission.boost ? "straights" : undefined };
 }
 
 const PARTS = [["battery", 0, "Battery"], ["esc", 1, "ESC"], ["motor", 2, "Motor"]];

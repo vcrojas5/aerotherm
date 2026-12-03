@@ -7,6 +7,7 @@
 export const RING_RADIUS = 5;      // m  (10 m diameter gates)
 export const QUIZ_SPACING = 16;    // m  between A / B / C rings
 export const DRONE_RADIUS = 0.45;  // m  (650 mm wheelbase / 2 + margin)
+export const DRONE_HALF_HEIGHT = 0.3; // m  (frame, legs and parcel)
 export const ALTITUDE_CEILING = 120; // m (FAA Part 107 limit, 400 ft)
 export const PAD_RADIUS = 7;       // m
 
@@ -54,6 +55,9 @@ export function rectSegDist(x, z, w, d, a, b) {
 
 // Height of a building's solid at (x, z): its roof for a box, the
 // sloped face for a pyramid (square base w, apex height h).
+// A box may be raised (y0 > 0: a billboard over a street, the deck of an
+// arch, a Ferris wheel's rim): it is solid only from y0 up to h, so a
+// drone can fly underneath it.
 export function solidTop(b, x, z) {
   if (b.shape === "pyramid") {
     const r = Math.max(Math.abs(x - b.x), Math.abs(z - b.z));
@@ -163,7 +167,7 @@ export function buildWorld(course, { map = null, corridor = course.corridor ?? (
     if (water && x + w / 2 > water.xMin) return "water";
     if (river && x + w / 2 > river.x0 - 6 && x - w / 2 < river.x1 + 6) return "water";
     if (city.townRadius && Math.hypot(x - course.start.x, z - course.start.z) > city.townRadius) return "sand";
-    for (const lm of landmarks) if (overlap(x, z, w, d, lm, 12)) return "open";
+    for (const lm of landmarks) if (overlap(x, z, w, d, lm, lm.clearance ?? 12)) return "open";   // clearance 0: lots may stand right up to it (a billboard across a street)
     if (rectPointDist(x, z, w, d, course.start.x, course.start.z) < startClear) return "open";
     if (hospital && overlap(x, z, w, d, hospital, city.hospitalClear ?? 7)) return "open";
     for (const st of stops) if (overlap(x, z, w, d, { x: st.x, z: st.z, w: STOP_SIZE, d: STOP_SIZE }, 2)) return "open";
@@ -303,6 +307,20 @@ export function buildWorld(course, { map = null, corridor = course.corridor ?? (
       return g;
     },
 
+    // Is the point (x, y, z) inside anything solid (within `pad` m)? The
+    // ground, a building, a pyramid's slope, or a raised solid between its
+    // y0 and h. (groundHeight(x, z) with no height counts a raised solid as a
+    // full column, which is right for landing but wrong for "is this point
+    // free": the camera uses this to stay out of walls but fly under arches.)
+    solidAt(x, y, z, pad = 0) {
+      if (y < pad) return true;
+      for (const b of near_(x, z)) {
+        if (b.shape === "pyramid") { if (y < solidTop(b, x, z) + pad) return true; continue; }
+        if (Math.abs(x - b.x) <= b.w / 2 + pad && Math.abs(z - b.z) <= b.d / 2 + pad && y < b.h + pad && y > (b.y0 ?? 0) - pad) return true;
+      }
+      return false;
+    },
+
     // Push the drone out of building walls and below the ceiling.
     // Returns true if a wall was touched this step. The world is shared
     // by every drone, so each drone counts its own bumps (DroneSim).
@@ -320,6 +338,8 @@ export function buildWorld(course, { map = null, corridor = course.corridor ?? (
           top = b.h * (1 - r / (b.w / 2));
           allow = 0.05;
         } else inside = Math.abs(p.x - b.x) <= b.w / 2 + DRONE_RADIUS && Math.abs(p.z - b.z) <= b.d / 2 + DRONE_RADIUS;
+        // a raised solid: clear underneath it (the drone is about 0.3 m tall)
+        if (b.y0 > 0 && p.y + DRONE_HALF_HEIGHT < b.y0) inside = false;
         if (inside && p.y < top - allow) {
           p.x = prev.x; p.z = prev.z;
           flight.vel.x = 0; flight.vel.z = 0;

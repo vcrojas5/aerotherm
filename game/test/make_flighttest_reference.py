@@ -16,7 +16,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.abspath(os.path.join(HERE, "..", "..")))
 
-from live_engine import FlightTest  # noqa: E402
+from aerotherm_model.live_engine import FlightTest  # noqa: E402
 
 SERIES_AT = (0, 30, 60, 179, 180, 181, 240, 300, 450, 599, 600, 899, 900, 1200)
 

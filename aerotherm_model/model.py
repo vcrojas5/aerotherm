@@ -31,7 +31,7 @@ import pandas as pd
 
 from scipy.integrate import solve_ivp
 
-from parameters import (
+from aerotherm_model.parameters import (
     SYSTEM,
     BATTERY,
     MOTOR,
@@ -44,7 +44,7 @@ from parameters import (
     RPM_DATA,
     FLIGHT_PROFILE
 )
-from parameters import MotorParameters
+from aerotherm_model.parameters import MotorParameters
 
 
 # ============================================================
@@ -1300,11 +1300,12 @@ if __name__ == "__main__":
     # Create baseline results folder
 
     out = (
-        Path(__file__).resolve().parent
-        / "baseline_results"
+        Path(__file__).resolve().parents[1]
+        / "results"
+        / "baseline"
     )
 
-    out.mkdir(exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
 
     # Export simulation data
 

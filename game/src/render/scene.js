@@ -870,7 +870,13 @@ export class GameScene {
     }
     // a raised camera looks down at the drone rather than past it
     const tilt = eMax > e0 ? Math.min(1, Math.max(0, (this.armEl - e0) / (eMax - e0))) : 0;
-    this.camLook.lerp(target.clone().addScaledVector(back, (xr ? -0.6 : -2.5) * (1 - 0.85 * tilt)), k);
+    // ...and a camera pulled in close (a wall behind) looks at the drone, not
+    // past it: the look-ahead shrinks with the arm, so the drone stays in frame
+    // (and its aim drops from above the drone onto the drone itself)
+    const near = Math.min(1, Math.max(0, this.armLen / full));
+    const look = target.clone().addScaledVector(back, (xr ? -0.6 : -2.5) * (1 - 0.85 * tilt) * near);
+    look.y -= (target.y - fp.y) * (1 - near);
+    this.camLook.lerp(look, k);
     this.camera.position.copy(this.camPos);
     if (this.shake > 0) {
       const a = 0.12 * this.shake;
@@ -912,6 +918,9 @@ export class GameScene {
         [lx, ly] = this.clearOfPanels(lx, ly, tag.size, align, W, H);
         if (!tag.placed) { tag.placed = true; tag.sx = lx; tag.sy = ly; }
         else { tag.sx += (lx - tag.sx) * ease; tag.sy += (ly - tag.sy) * ease; }
+        // the eased position too: it trails the target for a few frames and
+        // must not slide under a panel or a quiz-ring letter on the way
+        [tag.sx, tag.sy] = this.clearOfPanels(tag.sx, tag.sy, tag.size, align, W, H);
         const ax = px1(tag.sx), ay = px1(tag.sy);
         const [w, h] = tag.size;
         tag.style.transform = `translate(${px1(ax - (align === "end" ? w : align === "mid" ? w / 2 : 0))}px, ${px1(ay - h / 2)}px)`;
@@ -973,7 +982,7 @@ export class GameScene {
     for (let d = step; d <= len + 1e-6; d += step) {
       const x = from.x + dir.x * d, y = from.y + dir.y * d, z = from.z + dir.z * d;
       for (const [ox, oz] of [[0, 0], [pad, 0], [-pad, 0], [0, pad], [0, -pad]]) {
-        if (w.groundHeight(x + ox, z + oz) > y - pad) return Math.max(0.5, d - 0.45);
+        if (w.solidAt(x + ox, y, z + oz, pad)) return Math.max(0.5, d - 0.45);
       }
     }
     return len;

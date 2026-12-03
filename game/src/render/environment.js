@@ -687,6 +687,13 @@ export function buildEnvironment(scene, world, map, { renderer, sky, sun, ambien
   if (env.desert) desertPieces(root, world, rand, updaters);
   if (world.river) riverPieces(root, world, rand, updaters);
   if (world.buildings.some((b) => b.kind === "pyramid" || b.kind === "obelisk")) monumentPieces(root, world, rand, blocked);
+  // A location's own landmarks (src/locations/<city>.js): it draws them
+  // here; their solids are in map.city.landmarks (sim/world.js), so what
+  // you see and what you hit come from the same numbers.
+  if (map.decorate) {
+    try { map.decorate({ THREE, root, world, map, rand, night, updaters, blocked, quality, renderer }); }
+    catch (err) { console.warn(`${map.id}: landmarks failed to draw`, err); }
+  }
 
   return {
     root,

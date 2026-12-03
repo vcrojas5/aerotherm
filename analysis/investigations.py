@@ -22,7 +22,7 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 
-from parameters import (
+from aerotherm_model.parameters import (
     SYSTEM,
     BATTERY,
     MOTOR,
@@ -32,7 +32,7 @@ from parameters import (
     FLIGHT_PROFILE
 )
 
-from model import (
+from aerotherm_model.model import (
     CoolingControl,
     simulate,
     summarize
@@ -44,8 +44,9 @@ from model import (
 # ============================================================
 
 OUT = (
-    Path(__file__).resolve().parent
-    / "investigation_results"
+    Path(__file__).resolve().parents[1]
+    / "results"
+    / "investigations"
 )
 
 OUT.mkdir(exist_ok=True)

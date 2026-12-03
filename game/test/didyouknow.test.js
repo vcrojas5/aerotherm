@@ -10,7 +10,6 @@ import { interp } from "../src/physics/thermal.js";
 import { hoverThrottle, FLIGHT } from "../src/physics/flight.js";
 import { MISSIONS, FLIGHTS, TEST_RANGE, missionById } from "../src/sim/missions.js";
 import { didYouKnow, hasDidYouKnow, bodyRuns, DYK_LEVEL_IDS, fmt } from "../src/sim/didyouknow.js";
-import { payloadHover } from "../src/sim/lessons.js";
 import { Progress, memoryStorage, STORAGE_KEY } from "../src/sim/progress.js";
 import { renderFigure, playDidYouKnow } from "../src/ui/cutscene.js";
 
@@ -29,7 +28,7 @@ function numbers(v, out = []) {
 // ---------------------------------------------------------------- coverage and shape
 
 test("every flight level has 2-3 cards, and nothing else does", () => {
-  assert.ok(FLIGHTS.length >= 6);
+  assert.ok(FLIGHTS.length >= 5);
   for (const m of FLIGHTS) {
     const cards = didYouKnow(m);
     assert.ok(cards.length >= 2 && cards.length <= 3, `${m.id}: ${cards.length} cards`);
@@ -143,34 +142,6 @@ test("Street Race: drag power is cube law, and boost makes more motor heat", () 
   assert.ok(h.h0 < h.hHover, "cruising makes less heat than hovering (translational lift)");
 });
 
-test("Canyon Run: climb power is W v, and momentum theory adds more", () => {
-  const m = missionById("canyon-run");
-  const P = makeParams({ system: { payload_mass: m.payload } });
-  const c = card("canyon-run", "climb-energy").nums;
-  near(c.mgv, aircraftMass(P) * 9.81 * FLIGHT.maxClimbRate, 1e-9, "m g v");
-  near(c.mgh, aircraftMass(P) * 9.81 * m.route.finish.roof, 1e-9, "m g h to the helipad");
-  const r = card("canyon-run", "climb-power").nums;
-  const T = (aircraftMass(P) * 9.81) / 4;
-  const vh = Math.sqrt(T / (2 * 1.184 * propellerDiskArea(P.system)));
-  const x = FLIGHT.maxClimbRate / (2 * vh);
-  near(r.ratio, x + Math.sqrt(x * x + 1), 1e-9, "Vc/2vh + sqrt((Vc/2vh)^2 + 1)");
-  near(r.pClimb, r.pHover * r.ratio, 1e-9, "climb power");
-});
-
-test("Pyramid Run: the shrinking temperature gap and the heavy crate's countdown", () => {
-  const m = missionById("pyramid-run");
-  const g = card("pyramid-run", "delta-t").nums;
-  assert.equal(g.gapHot, 80 - m.ambient);
-  assert.equal(g.gapMild, 80 - 25);
-  const h = card("pyramid-run", "mass-heat").nums;
-  assert.ok(Number.isFinite(h.hit) && h.hit > 30 && h.hit < 360, `hover hits the limit: ${h.hit}`);
-  assert.equal(h.lightHit, null, "a 2 kg load never reaches the limit in 6 minutes");
-  // the Learn section's own hover-to-limit run (another code path, 0.1 s step) agrees
-  const ref = payloadHover(m.payload, m.ambient, 360).secondsToMotorLimit;
-  near(h.hit, ref, 1.5, "time to the motor limit");
-  assert.ok(h.motorHeat > h.lightHeat);
-});
-
 test("Fan Failure: natural convection, the hover countdown and the sink trade-off", () => {
   const m = missionById("fan-failure");
   const P = makeParams();
@@ -204,34 +175,34 @@ test("formatting helpers", () => {
 test("progress: seen flags persist per level", () => {
   const store = memoryStorage();
   const p = new Progress(store);
-  assert.equal(p.dykSeen("pyramid-run"), false);
-  assert.equal(p.markDykSeen("pyramid-run"), true);
-  assert.equal(p.dykSeen("pyramid-run"), true);
-  assert.equal(p.dykSeen("canyon-run"), false, "other levels unaffected");
+  assert.equal(p.dykSeen("fan-failure"), false);
+  assert.equal(p.markDykSeen("fan-failure"), true);
+  assert.equal(p.dykSeen("fan-failure"), true);
+  assert.equal(p.dykSeen("street-race"), false, "other levels unaffected");
   const again = new Progress(store);   // a reload
-  assert.equal(again.dykSeen("pyramid-run"), true);
-  again.markDykSeen("canyon-run");
-  assert.deepEqual(Object.keys(again.dykSeenMap()).sort(), ["canyon-run", "pyramid-run"]);
+  assert.equal(again.dykSeen("fan-failure"), true);
+  again.markDykSeen("street-race");
+  assert.deepEqual(Object.keys(again.dykSeenMap()).sort(), ["fan-failure", "street-race"]);
   // other saved progress is untouched
   again.setMuted(true);
-  assert.equal(again.dykSeen("pyramid-run"), true);
+  assert.equal(again.dykSeen("fan-failure"), true);
   again.reset();
-  assert.equal(again.dykSeen("pyramid-run"), false);
+  assert.equal(again.dykSeen("fan-failure"), false);
 });
 
 test("progress: seen flags survive corrupt or blocked storage", () => {
-  for (const bad of ["not json{", JSON.stringify({ dykSeen: "yes" }), JSON.stringify({ dykSeen: ["pyramid-run"] }), JSON.stringify({ dykSeen: null }), JSON.stringify([1, 2]), JSON.stringify({ dykSeen: { "pyramid-run": "true" } })]) {
+  for (const bad of ["not json{", JSON.stringify({ dykSeen: "yes" }), JSON.stringify({ dykSeen: ["fan-failure"] }), JSON.stringify({ dykSeen: null }), JSON.stringify([1, 2]), JSON.stringify({ dykSeen: { "fan-failure": "true" } })]) {
     const store = memoryStorage();
     store.setItem(STORAGE_KEY, bad);
     const p = new Progress(store);
-    assert.equal(p.dykSeen("pyramid-run"), false, `reads as unseen: ${bad}`);
-    assert.equal(p.markDykSeen("pyramid-run"), true);
-    assert.equal(p.dykSeen("pyramid-run"), true, `repaired: ${bad}`);
+    assert.equal(p.dykSeen("fan-failure"), false, `reads as unseen: ${bad}`);
+    assert.equal(p.markDykSeen("fan-failure"), true);
+    assert.equal(p.dykSeen("fan-failure"), true, `repaired: ${bad}`);
   }
   const throwing = { getItem() { throw new Error("blocked"); }, setItem() { throw new Error("blocked"); }, removeItem() { throw new Error("blocked"); } };
   const p = new Progress(throwing);
-  assert.equal(p.dykSeen("pyramid-run"), false);
-  assert.equal(p.markDykSeen("pyramid-run"), false, "could not save, and says so");
+  assert.equal(p.dykSeen("fan-failure"), false);
+  assert.equal(p.markDykSeen("fan-failure"), false, "could not save, and says so");
   assert.doesNotThrow(() => p.reset());
   const none = new Progress(null);
   assert.equal(none.dykSeen("x"), false);
@@ -247,10 +218,10 @@ test("playDidYouKnow: no cards, already seen or no root -> onDone at once, retur
   assert.equal(playDidYouKnow({}, TEST_RANGE, { onDone, progress: p }), null);
   assert.equal(playDidYouKnow({}, undefined, { onDone, progress: p }), null);
   assert.equal(playDidYouKnow({}, { id: "every-gram", title: "Gone" }, { onDone, progress: p }), null);
-  p.markDykSeen("pyramid-run");
-  assert.equal(playDidYouKnow({}, missionById("pyramid-run"), { onDone, progress: p }), null);
-  assert.equal(playDidYouKnow(null, missionById("canyon-run"), { onDone, progress: p, force: true }), null);
+  p.markDykSeen("fan-failure");
+  assert.equal(playDidYouKnow({}, missionById("fan-failure"), { onDone, progress: p }), null);
+  assert.equal(playDidYouKnow(null, missionById("street-race"), { onDone, progress: p, force: true }), null);
   assert.equal(done, 5, "onDone called once for each, synchronously");
-  assert.equal(p.dykSeen("canyon-run"), false, "nothing shown, nothing marked seen");
+  assert.equal(p.dykSeen("street-race"), false, "nothing shown, nothing marked seen");
   assert.doesNotThrow(() => playDidYouKnow(null, null), "onDone is optional");
 });

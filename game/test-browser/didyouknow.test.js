@@ -19,7 +19,7 @@ import { launch, SKIP } from "./harness.js";
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const SHOTS = process.env.DYK_SHOTS ?? join(tmpdir(), "aerotherm-dyk-shots");
 const RETURNING = { "aerotherm.v1": JSON.stringify({ hangar: { done: true }, tutorialDone: true, unlockAll: true }) };
-const LEVELS = ["first-delivery", "cool-budget", "dinner-rush", "street-race", "canyon-run", "pyramid-run", "fan-failure"];
+const LEVELS = ["first-delivery", "cool-budget", "dinner-rush", "street-race", "fan-failure"];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // The cutscene and the level list, bundled for injection (the game's own
@@ -49,7 +49,7 @@ async function open(h, { width = 1440, height = 900, reducedMotion = false, stor
   if (reducedMotion) await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
   await page.addScriptTag({ content: BUNDLE });
   // the delivery map, the screen Begin is pressed on
-  await page.evaluate(() => window.__aerotherm.screens.roadmap("pyramid-run"));
+  await page.evaluate(() => window.__aerotherm.screens.roadmap("street-race"));
   return page;
 }
 const state = (page) => page.evaluate(() => {
@@ -69,7 +69,7 @@ describe("Did you know? cutscene", { skip: SKIP, timeout: 6 * 60 * 1000 }, () =>
     // a key in the first moment (a double press on Begin) does not skip card 1
     // (dispatched in the same task: headless WebGL frames delay real key presses)
     const n = await page.evaluate(() => {
-      const count = window.__dyk.play("pyramid-run");
+      const count = window.__dyk.play("street-race");
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
       document.querySelector("#screen .dyk-body").click();
       return count;
@@ -80,7 +80,7 @@ describe("Did you know? cutscene", { skip: SKIP, timeout: 6 * 60 * 1000 }, () =>
     let s = await state(page);
     assert.deepEqual([s.open, s.step, s.done, s.sheetInert], [true, 0, 0, true], JSON.stringify(s));
     assert.match(s.focus, /dyk-next/, "focus starts on Next");
-    assert.equal(s.title, await page.evaluate(() => window.__dyk.didYouKnow(window.__dyk.MISSIONS.find((m) => m.id === "pyramid-run"))[0].title));
+    assert.equal(s.title, await page.evaluate(() => window.__dyk.didYouKnow(window.__dyk.MISSIONS.find((m) => m.id === "street-race"))[0].title));
 
     await sleep(350);
     // other listeners on the page never see the keys the cutscene uses
@@ -100,10 +100,10 @@ describe("Did you know? cutscene", { skip: SKIP, timeout: 6 * 60 * 1000 }, () =>
     assert.deepEqual([s.open, s.done, s.sheetInert], [false, 1, false], JSON.stringify(s));
     assert.equal(await page.evaluate(() => window.__leak), 0, "no key leaked to the game");
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("aerotherm.v1")).dykSeen);
-    assert.deepEqual(saved, { "pyramid-run": true });
+    assert.deepEqual(saved, { "street-race": true });
 
     // not again automatically: onDone at once, nothing drawn
-    assert.equal(await page.evaluate(() => window.__dyk.play("pyramid-run")), null);
+    assert.equal(await page.evaluate(() => window.__dyk.play("street-race")), null);
     s = await state(page);
     assert.deepEqual([s.open, s.done], [false, 2]);
     // a level with no cards just goes on
@@ -114,25 +114,32 @@ describe("Did you know? cutscene", { skip: SKIP, timeout: 6 * 60 * 1000 }, () =>
     // ...and after the game is opened again (same browser storage, not reset)
     const again = await h.page({ width: 1440, height: 900 });
     await again.addScriptTag({ content: BUNDLE });
-    assert.equal(await again.evaluate(() => window.__dyk.play("pyramid-run")), null, "seen survives a reload");
-    assert.equal(await again.evaluate(() => window.__dyk.play("canyon-run")), 2, "other levels still show");
+    assert.equal(await again.evaluate(() => window.__dyk.play("street-race")), null, "seen survives a reload");
+    assert.equal(await again.evaluate(() => window.__dyk.play("dinner-rush")), 2, "other levels still show");
     await again.close();
   });
 
   test("replay with force; Esc, Skip and clicks", async () => {
     const page = await open(h);
     // Esc skips from the first card
-    await page.evaluate(() => window.__dyk.play("canyon-run"));
+    await page.evaluate(() => window.__dyk.play("dinner-rush"));
     await page.keyboard.press("Escape");
     let s = await state(page);
     assert.deepEqual([s.open, s.done], [false, 1], "Esc skips at once (no input guard on skipping)");
     assert.equal(await page.evaluate(() => window.__aerotherm.game.state), "menu", "Esc did not reach the game");
 
-    // forced replay of a seen level; a click on the card goes on, Skip ends it
-    assert.equal(await page.evaluate(() => window.__dyk.play("canyon-run", { force: true })), 2);
+    // forced replay of a seen level; a click on the card (or selecting its
+    // text) does NOT go on, Next does; Skip ends it
+    assert.equal(await page.evaluate(() => window.__dyk.play("dinner-rush", { force: true })), 2);
     await sleep(350);
     await page.click("#screen .dyk-body");
-    assert.equal((await state(page)).step, 1);
+    assert.equal((await state(page)).step, 0, "a click on the card's text stays on this card");
+    // drag-select the text with the mouse: still the same card
+    const box = await page.$eval("#screen .dyk-body", (e) => { const r = e.getBoundingClientRect(); return { x: r.x + 4, y: r.y + r.height / 2, w: r.width }; });
+    await page.mouse.move(box.x, box.y); await page.mouse.down(); await page.mouse.move(box.x + box.w * 0.6, box.y, { steps: 6 }); await page.mouse.up();
+    assert.equal((await state(page)).step, 0, "selecting text stays on this card");
+    await page.click("#screen .dyk-next");
+    assert.equal((await state(page)).step, 1, "Next goes on");
     await page.click('#screen .dyk-step[data-i="0"]');
     assert.equal((await state(page)).step, 0, "a step marker jumps back");
     await page.click("#screen .dyk-skip");

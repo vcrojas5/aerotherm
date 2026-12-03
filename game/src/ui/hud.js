@@ -4,7 +4,8 @@
 // ============================================================
 
 import { COMPONENTS, PAYLOAD_RANGE, AMBIENT_RANGE } from "../sim/droneSim.js";
-import { infernoGradientCss, tempToCss, SCALE_MIN, SCALE_MAX } from "../render/thermalColor.js";
+import { tempToCss } from "../render/thermalColor.js";
+import { DroneDiagram, fanModes } from "./droneDiagram.js";
 import { explainChange } from "../sim/explain.js";
 import { engineeringGrade } from "../sim/grade.js";
 import { propellerDiskArea, escContactResistance, aircraftMass, batteryEnergyJ } from "../physics/params.js";
@@ -12,20 +13,18 @@ import { storedThermal } from "../physics/thermal.js";
 import { timeToLimit } from "../sim/forecast.js";
 import { bearing, turnCue } from "../render/guide.js";
 
-const BAR_H = 300;
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
 // What tripped at a limit: "ESC thermal cut-out", "Battery cut-off", ...
 export const cutoutTitle = (f) => (f.kind === "battery" ? "Battery cut-off" : f.component === "Battery" ? "Battery over-temperature cut-off" : `${f.component} thermal cut-out`);
 export const fmtClock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const hex = (c) => `#${c.toString(16).padStart(6, "0")}`;
-const yFor = (t) => BAR_H * (1 - (Math.min(SCALE_MAX, Math.max(SCALE_MIN, t)) - SCALE_MIN) / (SCALE_MAX - SCALE_MIN));
 const fx = (x, d = 1) => (Number.isFinite(x) ? x.toFixed(d) : "–");
 
 export const STRATEGY_INFO = {
-  Passive: { key: "1", short: "Off", text: "Fans off. Heat sinks rely on natural convection. Zero cooling energy." },
-  Optimized: { key: "2", short: "Auto", text: "Victoria's optimized controller (\"Optimized\" on her website): 0 % at 55 °C up to 50 % at 80 °C (ESC temperature)." },
-  Continuous: { key: "3", short: "Max", text: "All fans at 100 % the whole flight. Coolest ESCs, most fan energy." },
-  Adaptive: { key: "4", short: "Ramp", text: "Fans ramp from 0 % at 45 °C to 100 % at 70 °C (ESC temperature)." },
+  Passive: { key: "1", short: "Off", text: "Fans off. The ESC heat sinks rely on natural convection. Zero cooling energy." },
+  Optimized: { key: "2", short: "Auto", text: "Victoria's optimized controller (\"Optimized\" on her website): 0 % at 55 °C up to 50 % at 80 °C (ESC temperature). The fans cool the ESCs only." },
+  Continuous: { key: "3", short: "Max", text: "All fans at 100 % the whole flight. Coolest ESCs, most fan energy. The fans cool the ESCs only." },
+  Adaptive: { key: "4", short: "Ramp", text: "Victoria's adaptive controller: fans ramp from 0 % at 45 °C to 100 % at 70 °C (ESC temperature). The fans cool the ESCs only." },
 };
 // the three fan settings on the status bar
 export const FAN_BUTTONS = ["Passive", "Optimized", "Continuous"];
@@ -59,7 +58,7 @@ export class Hud {
     r.classList.remove("cut", "lights-out");
     const m = session.mission;
     this.alertEl = null;
-    this.actKey = null; this.actMsg = null; this.actUntil = 0; this.fc = null;
+    this.actKey = null; this.actMsg = null; this.actUntil = 0; this.fc = null; this.lastWhat = null;
     this.side = null;
     this.lastSlow = -Infinity;
 
@@ -118,37 +117,18 @@ export class Hud {
     this.turnSvg = this.turnEl.firstChild; this.turnText = this.turnEl.lastChild;
     this.turn = null;
 
-    // Thermal scale
-    const th = el("div", "panel thermal");
-    const ticks = el("div", "ticks");
-    this.tickSpans = [];
-    for (let t = SCALE_MIN; t <= SCALE_MAX; t += 20) { const s = el("span", null, `${t}°C`); s.style.top = `${yFor(t)}px`; ticks.append(s); this.tickSpans.push(s); }
-    const bar = el("div", "bar");
-    bar.style.background = infernoGradientCss("to top");
-    this.labels = el("div", "labels");
-    this.tags = {};
+    // The drone diagram (top left, both views): every part coloured by how
+    // close it is to its own limit, the closest one named, the fans' state.
+    // It replaces the old vertical gauge and keeps its numbers and forecast.
     const P = session.player.P;
-    for (const c of COMPONENTS) {
-      const lim = c.limit(P);
-      if (lim !== null) {
-        const l = el("div", "limit");
-        l.style.top = `${yFor(lim)}px`;
-        l.title = `${c.label} limit ${lim} °C`;
-        bar.append(l);
-      }
-      const tag = el("div", "tag", `<span class="val"></span><span class="name">${c.label}${lim !== null ? ` <span class="lim">/ ${lim}°</span>` : ""}</span>`);
-      this.labels.append(tag);
-      this.tags[c.key] = tag;
-    }
-    this.airMark = el("div", "air-mark", "");
-    bar.append(this.airMark);
-    this.caption = el("div", "caption");
+    this.dia = new DroneDiagram(P);
+    this.fanModes = fanModes(P);
     // "If you keep flying like this": the model run forward (forecast.js)
     this.forecastEl = el("div", "forecast");
     this.forecastEl.setAttribute("aria-live", "off");
     this.nextForecast = 0;
-    th.append(ticks, bar, this.labels, this.caption, this.forecastEl);
-    r.append(th);
+    this.dia.root.append(this.forecastEl);
+    r.append(this.dia.root);
 
     // Bottom strip
     this.strip = el("div", "panel strip");
@@ -157,7 +137,7 @@ export class Hud {
     [c, this.vThrottle] = cell("Throttle");
     c.title = "Power needed for the current thrust compared with making that thrust in a hover (rotor momentum theory)."; this.mThrottle = el("div", "meter", "<i></i>"); c.append(this.mThrottle, (this.nThrottle = el("div", "note"))); this.strip.append(c);
     [c, this.vPower] = cell("Electrical power"); this.strip.append(c);
-    [c, this.vFan] = cell("Cooling fans"); this.fanCell = c; this.fanKeys = el("div", "fan-keys"); c.append(this.fanKeys); this.strip.append(c);
+    [c, this.vFan] = cell("Fans · cool ESCs only"); this.fanCell = c; c.classList.add("fans"); this.fanKeys = el("div", "fan-keys"); this.fanWhat = el("div", "fan-what"); c.append(this.fanKeys, this.fanWhat); this.strip.append(c);
     // a mission with a cooling charge shows what is left of it; otherwise the fan energy used
     [c, this.vCool] = cell(m.coolingCharge ? "Cooling charge" : "Fan energy"); this.coolCell = c; c.classList.add("cool");
     if (m.coolingCharge) { this.mCool = el("div", "meter charge", "<i></i>"); c.append(this.mCool); }
@@ -176,7 +156,7 @@ export class Hud {
     [c, this.vSpeed] = cell("Speed"); this.strip.append(c);
     r.append(this.strip);
     for (const [name, info] of Object.entries(STRATEGY_INFO)) {
-      const b = el("button", null, `${info.key} ${info.short}`);
+      const b = el("button", null, `<span class="fk-n">${info.key} ${info.short}</span><small class="fk-w">${this.fanModes[name].cost}</small>`);
       b.dataset.s = name; b.title = info.text;
       b.addEventListener("click", () => { this.setFans(name); this.onLabFocusDone(); });
       this.fanKeys.append(b);
@@ -224,10 +204,13 @@ export class Hud {
         <div class="sb-bar"><i></i><b class="sb-lim"></b></div>
         <div class="sb-fore"></div>
       </div>
-      <div class="sb-fans" role="radiogroup" aria-label="Cooling fans">
-        <span class="sb-k">Fans</span>
-        ${FAN_BUTTONS.map((n) => `<button role="radio" data-s="${n}"><kbd>${STRATEGY_INFO[n].key}</kbd>${STRATEGY_INFO[n].short}</button>`).join("")}
-        <span class="sb-failed">Fans failed</span>
+      <div class="sb-fangroup">
+        <div class="sb-fans" role="radiogroup" aria-label="Cooling fans: they cool the ESCs only">
+          <span class="sb-k">Fans<small>ESCs only</small></span>
+          ${FAN_BUTTONS.map((n) => `<button role="radio" data-s="${n}" title="${STRATEGY_INFO[n].text}"><kbd>${STRATEGY_INFO[n].key}</kbd><span class="sf-n">${STRATEGY_INFO[n].short}</span><small class="sf-w">${this.fanModes[n].cost}</small></button>`).join("")}
+          <span class="sb-failed">Fans failed</span>
+        </div>
+        <div class="sb-fwhat"></div>
       </div>
       <div class="sb-charge" title="Cooling charge: the fan energy left for this flight" hidden>
         <span class="sb-k">Cooling charge</span>
@@ -249,7 +232,7 @@ export class Hud {
     this.status.querySelector('[data-a="eng"]').addEventListener("click", () => { this.setEngineer(!this.engineer); this.onLabFocusDone(); });
     this.sb = {
       part: this.status.querySelector(".sb-part"), temp: this.status.querySelector(".sb-temp"), bar: this.status.querySelector(".sb-bar i"),
-      lim: this.status.querySelector(".sb-lim"), fore: this.status.querySelector(".sb-fore"), fans: this.status.querySelector(".sb-fans"),
+      lim: this.status.querySelector(".sb-lim"), fore: this.status.querySelector(".sb-fore"), fans: this.status.querySelector(".sb-fans"), fwhat: this.status.querySelector(".sb-fwhat"),
       batt: this.status.querySelector(".sb-batt"), speed: this.status.querySelector(".sb-speed"), alt: this.status.querySelector(".sb-alt"),
       eng: this.status.querySelector(".sb-eng"), charge: this.status.querySelector(".sb-charge"),
       cbar: this.status.querySelector(".sb-cbar i"), cval: this.status.querySelector(".sb-cval"),
@@ -337,6 +320,8 @@ export class Hud {
   insetRect() {
     const W = window.innerWidth, H = window.innerHeight;
     const bottom = 14 + (this.engineer ? this.strip.offsetHeight : this.status.offsetHeight) + 10;
+    // the drone diagram sits right under the clock / standings panel (both views)
+    this.dia.root.style.top = `${Math.max(110, this.tl.getBoundingClientRect().bottom + 10)}px`;
     if (!this.engineer) {
       // simple view: radar under the objective, toasts centred above the bar
       const objBottom = this.obj.getBoundingClientRect().bottom;
@@ -382,11 +367,8 @@ export class Hud {
       Object.assign(this.racePos.style, { right: `${rightReserve}px`, bottom: `${bottom + 8}px` });
       rightReserve += this.racePos.offsetWidth + 12;
     }
-    // The thermal gauge sits right under the clock / standings panel, and
-    // the chart under the gauge; the chart hides only when there isn't room.
-    const thermalEl = this.root.querySelector(".thermal");
-    thermalEl.style.top = `${Math.max(110, this.tl.getBoundingClientRect().bottom + 10)}px`;
-    const thermal = thermalEl.getBoundingClientRect();
+    // The chart sits under the drone diagram; it hides only when there isn't room.
+    const thermal = this.dia.root.getBoundingClientRect();
     const chartTop = H - bottom - this.chartPanel.offsetHeight;
     this.chartPanel.classList.toggle("no-room", thermal.bottom + 8 > (this.chartPanel.offsetHeight ? chartTop : H - bottom - 150));
     const chartVisible = getComputedStyle(this.chartPanel).display !== "none";
@@ -415,9 +397,7 @@ export class Hud {
     const W = window.innerWidth, H = window.innerHeight;
     const vis = (e) => e && !e.hidden && getComputedStyle(e).display !== "none";
     let left = 16;
-    if (this.engineer) {
-      for (const e of [this.root.querySelector(".thermal"), this.chartPanel]) if (vis(e)) left = Math.max(left, e.getBoundingClientRect().right + 12);
-    }
+    for (const e of [this.dia.root, this.engineer ? this.chartPanel : null]) if (vis(e)) left = Math.max(left, e.getBoundingClientRect().right + 12);
     const bar = this.engineer ? this.strip : this.status;
     const bottom = (vis(bar) ? bar.getBoundingClientRect().top : H) - 12;
     const top = Math.max(16, this.tl.getBoundingClientRect().bottom + 8);
@@ -563,22 +543,31 @@ export class Hud {
   // heat: the closest part is within 8 °C of its limit (where the heat
   // beep starts) and either the fans are off or can't run, or the forecast
   // says it reaches the limit within 4 minutes at this power; always
-  // under 4 °C.
-  // Also when Max is draining a small cooling charge.
+  // under 4 °C. Also when Max is draining a small cooling charge.
+  // It always says whether the fans can help: they blow through the ESC
+  // heat sinks only (thermal.js), so for hot motors or a hot battery the
+  // only cure is less power.
   actionFor(p, part) {
     const keys = (...ks) => ks.map(([k, n]) => `<kbd>${k}</kbd>${n}`).join(" ");
-    const name = part === "ESC" ? "ESCs" : part === "Motor" ? "Motors" : part;
     if (part === "ESC") {
-      if (p.fanHealth() === 0) return { head: `${name} hot`, act: "Fly fast and level", why: p.chargeEmpty ? "No cooling charge left: only less power cools the ESCs." : "No fans: only less power cools the ESCs.", always: true };
-      if ((p.lastRates?.fan_speed ?? 0) < 0.3) return { head: `${name} hot`, act: `Turn the fans up ${keys(["2", "Auto"], ["3", "Max"])}`, why: p.coolingCharge !== null ? "Max drains the charge at least 8× faster than Auto." : "Fans blow the heat off the ESC heat sinks.", always: true };
-      return { head: `${name} hot`, act: "Fly fast and level", why: "The fans are on. Hovering and climbing heat the ESCs most." };
+      const fan = p.lastRates?.fan_speed ?? 0, charge = p.coolingCharge !== null;
+      if (p.fanHealth() === 0) return { head: "ESCs hot", act: "Fly fast and level", why: p.chargeEmpty ? "No charge left for the fans: only less power cools the ESCs" : "Fans failed: only less power cools the ESCs", always: true };
+      // on a cooling charge, Auto: Max drains it at least 8x faster
+      if (fan < 0.3) return charge
+        ? { head: "ESCs hot", act: `Fans help: ${keys(["2", "Auto"])}`, why: "Max drains the charge at least 8× faster than Auto", always: true }
+        : { head: "ESCs hot", act: `Fans help: ${keys(["3", "Max"])}`, why: `Fans cool the ESCs · Max costs ${this.fanModes.Continuous.cost}`, always: true };
+      // fans already running: past about a third of full speed the sink
+      // barely sheds more (heatsinkCooling, baseline sink at 75 °C in 35 °C
+      // air: 2.4 W fans off, 5.3 W at 30 %, 5.7 W at 100 %), so faster fans
+      // are no answer: less power is
+      return { head: "ESCs hot", act: "Fly fast and level", why: "Fans are on · hovering and climbing heat the ESCs most" };
     }
     if (part === "Motor") {
       const v = p.flight.vel, hs = Math.hypot(v.x, v.z);
-      const act = hs > 16.4 ? "Stop boosting" : v.y > 0.5 ? "Stop climbing" : hs < 4 ? "Keep moving: don't hover" : this.session.mission.boost ? "Ease off: no boost, no climbs" : "Keep it fast and level";
-      return { head: `${name} hot`, act, why: "Fans don't cool the motors. Only less power does." };
+      const act = hs > 16.4 ? "Ease off the boost" : v.y > 0.5 ? "Stop climbing" : hs < 4 ? "Keep moving: don't hover" : this.session.mission.boost ? "Ease off: no boost, no climbs" : "Keep it fast and level";
+      return { head: "Motors hot", act, why: "Fans can't cool motors · only less power does" };
     }
-    return { head: `${name} hot`, act: "Ease off the power", why: "Battery heat is I²R: less current, less heat." };
+    return { head: "Battery hot", act: "Ease off the power", why: "Fans can't cool the battery · less current, less I²R heat" };
   }
 
   updateAct(p, hot) {
@@ -795,33 +784,13 @@ export class Hud {
     if (cue) this.turnSvg.style.transform = `rotate(${Math.round((bearing(p.flight.yaw, pos, target) * 180) / Math.PI)}deg)`;
     if (this.turnEl.parentElement !== this.obj) this.obj.append(this.turnEl);
 
-    // Thermal scale
-    const temps = p.temps;
-    const placed = COMPONENTS.map((c) => ({ c, t: temps[c.index], y: yFor(temps[c.index]) })).sort((a, b) => a.y - b.y);
-    // Keep labels 22 px apart: push down, then pull back up from the
-    // bottom of the bar so cool parts never spill into the caption.
-    for (let i = 1; i < placed.length; i++) if (placed[i].y - placed[i - 1].y < 22) placed[i].y = placed[i - 1].y + 22;
-    for (let i = placed.length - 1; i >= 0; i--) placed[i].y = Math.min(placed[i].y, i === placed.length - 1 ? BAR_H : placed[i + 1].y - 22);
-    let tightest = null;
-    for (const it of placed) {
-      const tag = this.tags[it.c.key];
-      tag.style.top = `${it.y}px`;
-      tag.style.setProperty("--c", tempToCss(it.t));
-      tag.querySelector(".val").textContent = `${it.t.toFixed(1)}°`;
-      const lim = it.c.limit(P);
-      tag.classList.toggle("warn", lim !== null && lim - it.t < 10 && lim - it.t >= 5);
-      tag.classList.toggle("danger", lim !== null && lim - it.t < 5);
-      if (lim !== null && (!tightest || lim - it.t < tightest.m)) tightest = { m: lim - it.t, label: it.c.label, lim };
-    }
+    // Drone diagram
+    const fanDead = p.fanHealthAt(p.t) < 1, empty = p.chargeEmpty;
+    const { hot: tight } = this.dia.update({ temps: p.temps, ambient: p.ambient, fan: { speed: p.lastRates?.fan_speed ?? 0, dead: fanDead, empty } });
     // Heat vignette: grows as the tightest part nears its limit, pulses under 3 °C
-    const heat = Math.max(0, Math.min(1, (10 - tightest.m) / 10));
+    const heat = Math.max(0, Math.min(1, (10 - tight.margin) / 10));
     this.vignette.style.opacity = String(heat);
-    this.vignette.classList.toggle("critical", tightest.m < 3);
-    this.airMark.style.top = `${yFor(p.ambient)}px`;
-    // hide the scale tick that the air marker would sit on
-    for (const sp of this.tickSpans) sp.style.visibility = Math.abs(parseFloat(sp.style.top) - yFor(p.ambient)) < 9 ? "hidden" : "visible";
-    this.airMark.title = `Air ${p.ambient} °C`;
-    this.caption.innerHTML = `Tightest margin: <b>${tightest.label} ${tightest.m.toFixed(1)} °C</b> below its ${tightest.lim} °C limit. Air: ${fx(p.ambient, 0)} °C.`;
+    this.vignette.classList.toggle("critical", tight.margin < 3);
     if (now >= this.nextForecast) { this.nextForecast = now + 1000; this.updateForecast(p); }
 
     // Strip
@@ -838,13 +807,17 @@ export class Hud {
     this.nThrottle.textContent = thr > 0 ? note : "";
     this.nThrottle.style.color = ratio > 1.02 || thr > 0.99 ? "var(--warn)" : "var(--air)";
     this.vPower.innerHTML = `${r ? Math.round(r.terminal_power_W) : 0}<small>W</small>`;
-    // fans that can't run: broken (fanDead) or out of charge (empty)
-    const fanDead = p.fanHealthAt(p.t) < 1, empty = p.chargeEmpty;
+    // fans that can't run: broken (fanDead) or out of charge (empty): see the diagram above
     const fanPct = Math.round((r ? r.fan_speed : 0) * 100);
     this.vFan.innerHTML = `${fanPct}<small>% ${fanDead ? "FAILED" : empty ? "NO CHARGE" : fanName(p.strategy)}</small>`;
     this.fanCell.classList.toggle("failed", fanDead || empty);
     this.vFan.title = fanDead ? `The fans are broken: ${Math.round(p.fanHealthAt(p.t) * 100)} % of their speed is available, whatever the strategy asks for.` : empty ? "The cooling charge is empty: the fans have stopped." : "";
     for (const k of this.fanKeys.children) { k.classList.toggle("on", !fanDead && !empty && k.dataset.s === p.strategy); k.disabled = fanDead || empty; }
+    // what the chosen setting does, in a few words (both views)
+    const mode = this.fanModes[p.strategy];
+    const what = fanDead ? "Failed: only less power cools the ESCs now" : empty ? "No charge left: the fans have stopped"
+      : mode ? `${mode.what} · ${mode.cost}` : `By hand: ${Math.round(p.control.speed * 100)} %`;
+    if (what !== this.lastWhat) { this.lastWhat = what; this.fanWhat.textContent = what; this.sb.fwhat.textContent = what; }
     // cooling charge: what is left, in both views
     if (p.coolingCharge !== null) {
       const left = p.chargeLeftWh * 1000, frac = p.chargeLeftWh / p.coolingCharge;

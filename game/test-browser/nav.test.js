@@ -44,7 +44,7 @@ describe("Navigation, rivals, x-ray labels and fan names", { skip: SKIP, timeout
   before(async () => { h = await launch(); });
   after(async () => { await h?.close(); });
 
-  test("First Delivery: right after gate 1 the next gate is unmistakable (turn cue, edge arrow, chevrons sweeping right)", async () => {
+  test("First Delivery: right after gate 1 the next gate is unmistakable (turn cue, edge arrow, chevrons sweeping toward it)", async () => {
     const page = await h.page(VIEW);
     await addPilot(page);
     await startMission(page, "first-delivery");
@@ -56,22 +56,26 @@ describe("Navigation, rivals, x-ray labels and fan names", { skip: SKIP, timeout
     assert.ok(await flyUntil(page, "s.playerRacer.nextGate >= 1"), "passed gate 1");
     await page.evaluate(() => window.__aerotherm.advance(0.2));
     const s = await navState(page);
-    // gate 2 is one block to the right (east) of gate 1
-    assert.equal(s.cue, "Turn right", `objective turn cue: ${s.cue}`);
+    // gate 2 is one block to the side of gate 1 (New York: west along 34th
+    // St, a left turn); which side follows from the gates themselves
+    const side = await page.evaluate(() => { const [g0, g1] = window.__aerotherm.game.session.world.gates; return (g1.center.x - g0.center.x) * -g0.normal.z + (g1.center.z - g0.center.z) * g0.normal.x > 0 ? "right" : "left"; });
+    const sg = side === "right" ? 1 : -1;
+    assert.equal(s.cue, `Turn ${side}`, `objective turn cue: ${s.cue}`);
     assert.doesNotMatch(s.small, /ahead/, "the objective no longer says 'ahead' for a gate to the side");
     assert.ok(s.edge, "the off-screen arrow is showing");
-    assert.ok(s.edge.x > 1440 * 0.75, `arrow on the right side (x ${s.edge.x})`);
-    assert.ok(Math.abs(s.edge.rot - 90) <= 25, `arrow points right (${s.edge.rot}°)`);
+    // (on the left it sits just inside the drone panel, which fills the first ~320 px)
+    assert.ok(sg > 0 ? s.edge.x > 1440 * 0.75 : s.edge.x < 1440 * 0.3, `arrow on the ${side} side (x ${s.edge.x})`);
+    assert.ok(Math.abs(s.edge.rot - sg * 90) <= 25, `arrow points ${side} (${s.edge.rot}°)`);
     assert.match(s.edge.dist, /^\d+ m$/);
     assert.ok(s.edge.y > 120 && s.edge.y < 900 - 120, `arrow clear of the top and bottom HUD (y ${s.edge.y})`);
-    assert.equal(s.turnMode, "right", "the 3D guide is in turn mode, to the right");
+    assert.equal(s.turnMode, side, `the 3D guide is in turn mode, to the ${side}`);
     assert.ok(s.chev.length >= 3, `chevrons showing: ${s.chev.length}`);
     for (const c of s.chev) {
       assert.ok(c.z < 1 && Math.abs(c.x) < 1 && Math.abs(c.y) < 1, `chevron in view (${c.x.toFixed(2)}, ${c.y.toFixed(2)})`);
-      assert.ok(c.x > -0.1, "on the right half: the sweep goes right");
+      assert.ok(sg * c.x > -0.1, `on the ${side} half: the sweep goes ${side}`);
     }
     // the HUD cue and the 3D guide agree, and the arrow pulses for the new gate
-    assert.equal(s.hudTurn, "right");
+    assert.equal(s.hudTurn, side);
     assert.ok(await page.$eval("#hud .nav-edge", (e) => e.classList.contains("fresh")));
     // turn toward it: the cue clears, the arrow gives way to the in-view marker
     assert.ok(await flyUntil(page, "Math.abs(Math.atan2(Math.cos(s.player.flight.yaw) * (s.world.gates[1].center.x - s.player.flight.pos.x) - Math.sin(s.player.flight.yaw) * (s.world.gates[1].center.z - s.player.flight.pos.z), -Math.sin(s.player.flight.yaw) * (s.world.gates[1].center.x - s.player.flight.pos.x) - Math.cos(s.player.flight.yaw) * (s.world.gates[1].center.z - s.player.flight.pos.z))) < 0.2", 20), "the pilot turns to face gate 2");
@@ -193,10 +197,12 @@ describe("Navigation, rivals, x-ray labels and fan names", { skip: SKIP, timeout
     const page = await h.page(VIEW);
     await startMission(page, "first-delivery");
     await page.evaluate(() => { window.__aerotherm.hud.setEngineer(true); window.__aerotherm.advance(0.3); });
-    const keys = await page.$$eval("#hud .fan-keys button", (bs) => bs.map((b) => ({ s: b.dataset.s, t: b.textContent.trim(), tip: b.title })));
+    const keys = await page.$$eval("#hud .fan-keys button", (bs) => bs.map((b) => ({ s: b.dataset.s, t: b.querySelector(".fk-n").textContent.trim(), w: b.querySelector(".fk-w").textContent, tip: b.title })));
     assert.deepEqual(keys.map((k) => k.t), ["1 Off", "2 Auto", "3 Max", "4 Ramp"]);
     assert.deepEqual(keys.map((k) => k.s), ["Passive", "Optimized", "Continuous", "Adaptive"], "internal keys unchanged");
     assert.match(keys[1].tip, /Victoria/, "the tooltip still credits Victoria's controller");
+    // each key says what it costs (the model's fan law: 4 fans x 0.42 W x speed^3 / 0.9)
+    assert.deepEqual(keys.map((k) => k.w), ["0 W", "≤ 0.23 W", "1.9 W", "≤ 1.9 W"]);
     const readout = () => page.$eval("#hud .strip .cell:nth-child(3) .v", (e) => e.textContent);
     assert.match(await readout(), /% Auto$/);
     await page.keyboard.press("Digit3");
@@ -204,7 +210,7 @@ describe("Navigation, rivals, x-ray labels and fan names", { skip: SKIP, timeout
     assert.match(await readout(), /% Max$/);
     assert.ok((await page.$$eval("#hud .toast .t", (ts) => ts.map((t) => t.textContent))).includes("Fans: Max"));
     // the status bar (simple view) uses the same names
-    assert.deepEqual(await page.$$eval("#hud .sb-fans [data-s]", (bs) => bs.map((b) => b.textContent.replace(/^\d/, ""))), ["Off", "Auto", "Max"]);
+    assert.deepEqual(await page.$$eval("#hud .sb-fans [data-s] .sf-n", (bs) => bs.map((b) => b.textContent)), ["Off", "Auto", "Max"]);
     // nothing in the flight HUD shows the model's internal names
     const text = await page.$eval("#hud", (e) => e.innerText);
     assert.doesNotMatch(text, /\b(Passive|Continuous|Adaptive)\b/);

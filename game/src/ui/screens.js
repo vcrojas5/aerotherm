@@ -17,7 +17,7 @@ import { LESSONS } from "../sim/lessons.js";
 import { mountWidget, widgetNote } from "./widgets.js";
 import { mountHangar3D } from "./hangar3d.js";
 import { mountSinkView } from "./sinkView3d.js";
-import { ROADMAP, MAP_SVG, unlockedIds } from "./roadmap.js";
+import { ROADMAP, MAP_SVG, unlockedIds, pinHead, legPath, LANDMARKS } from "./roadmap.js";
 import { icon, medallion, ICON_PATHS } from "./icons.js";
 import { flightCsv, csvFilename } from "../sim/export.js";
 import * as classboard from "../net/classboard.js";
@@ -199,17 +199,35 @@ export class Screens {
     // the next stop: the first open delivery not yet delivered
     const next = ROADMAP.find((r) => open.has(r.id) && stars(r.id) === 0) ?? ROADMAP[0];
     const sel = ROADMAP.find((r) => r.id === selectId) ?? next;
-    // the route is lit as far as you have travelled, dim beyond
+    // the route is lit as far as you have travelled, dim beyond; a little
+    // drone flies the leg into the next stop
     const reach = ROADMAP.reduce((n, r, i) => (open.has(r.id) ? i : n), 0);
-    const lit = ROADMAP.slice(0, reach + 1).map((r) => `${r.x},${r.y}`).join(" ");
-    const dim = ROADMAP.slice(reach).map((r) => `${r.x},${r.y}`).join(" ");
+    const ni = ROADMAP.indexOf(next);
+    const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const legs = ROADMAP.slice(1).map((r, k) => {
+      const d = legPath(ROADMAP[k], r), lit = k + 1 <= reach;
+      return `${lit ? `<path d="${d}" class="rm-route-glow"/>` : ""}<path id="rm-leg-${k + 1}" d="${d}" class="rm-route ${lit ? "" : "ahead"}"/>`;
+    }).join("");
+    const flyer = ni > 0 && !still ? `<g class="rm-flyer" aria-hidden="true"><path d="M-7 -7L7 7M7 -7L-7 7"/><circle cx="-7" cy="-7" r="3.4"/><circle cx="7" cy="-7" r="3.4"/><circle cx="-7" cy="7" r="3.4"/><circle cx="7" cy="7" r="3.4"/>
+      <animateMotion dur="3.2s" repeatCount="indefinite" keyPoints="0;1" keyTimes="0;1" calcMode="spline" keySplines="0.45 0 0.55 1"><mpath href="#rm-leg-${ni}"/></animateMotion></g>` : "";
     const pins = ROADMAP.map((r, i) => {
       const st = stars(r.id), done = st > 0, locked = !open.has(r.id);
-      return `<g class="rm-pin ${done ? "done" : ""} ${locked ? "locked" : ""} ${r === next ? "next" : ""} ${r === sel ? "sel" : ""}" data-id="${r.id}" tabindex="0" role="button" aria-label="${i + 1}. ${MISSIONS.find((m) => m.id === r.id).title}, ${locked ? "locked" : `${st} of 3 stars`}">
-        ${r === next ? `<circle class="rm-pulse" cx="${r.x}" cy="${r.y}" r="30"/>` : ""}
-        <circle cx="${r.x}" cy="${r.y}" r="22"/>
-        ${locked ? `<path class="rm-lock" transform="translate(${r.x - 12} ${r.y - 12})" d="${ICON_PATHS.lock}"/>` : `<text x="${r.x}" y="${r.y + 7}" class="rm-num">${i + 1}</text>`}
-        ${locked ? "" : `<text x="${r.x}" y="${r.y + 46}" class="rm-stars">${[0, 1, 2].map((k) => `<tspan class="${k < st ? "on" : ""}">★</tspan>`).join("")}</text>`}
+      const [hx, hy] = pinHead(r), up = r.label === "above";
+      const stem = r.head[0] || r.head[1];
+      const ny = up ? hy - 36 : hy + 42;            // city name
+      const sy = up ? hy - 55 : hy + 60;            // stars
+      const m0 = MISSIONS.find((m) => m.id === r.id);
+      return `<g class="rm-pin ${done ? "done" : ""} ${locked ? "locked" : ""} ${r === next ? "next" : ""} ${r === sel ? "sel" : ""}" data-id="${r.id}" tabindex="0" role="button" aria-label="${i + 1}. ${r.city}: ${m0?.title ?? r.id}, ${locked ? "locked" : `${st} of 3 stars`}">
+        ${stem ? `<line class="rm-stem" x1="${r.x}" y1="${r.y}" x2="${hx}" y2="${hy}"/>` : ""}
+        <circle class="rm-city" cx="${r.x}" cy="${r.y}" r="4.5"/>
+        ${r === next ? `<circle class="rm-pulse" cx="${hx}" cy="${hy}" r="32"/>` : ""}
+        <circle class="rm-head" cx="${hx}" cy="${hy}" r="25"/>
+        <path class="rm-ico" transform="translate(${hx - 14.4} ${hy - 14.4}) scale(1.2)" d="${LANDMARKS[r.icon]}"/>
+        <g class="rm-badge"><circle cx="${hx + 20}" cy="${hy - 19}" r="11"/>${locked
+          ? `<path class="rm-lock" transform="translate(${hx + 20 - 7.2} ${hy - 19 - 7.6}) scale(0.6)" d="${ICON_PATHS.lock}"/>`
+          : `<text x="${hx + 20}" y="${hy - 14.2}" class="rm-num">${i + 1}</text>`}</g>
+        <text x="${hx}" y="${ny}" class="rm-name">${r.city}</text>
+        ${locked ? "" : `<text x="${hx}" y="${sy}" class="rm-stars">${[0, 1, 2].map((k) => `<tspan class="${k < st ? "on" : ""}">★</tspan>`).join("")}</text>`}
       </g>`;
     }).join("");
     const m = MISSIONS.find((x) => x.id === sel.id);
@@ -226,12 +244,12 @@ export class Screens {
       <div class="rm-body">
         <svg class="rm-map" viewBox="0 0 1000 600" role="group" aria-label="Delivery map">
           ${MAP_SVG}
-          <polyline points="${dim}" class="rm-route ahead"/>
-          <polyline points="${lit}" class="rm-route"/>
+          ${legs}
           ${pins}
+          ${flyer}
         </svg>
         <div class="rm-card">
-          <div class="rm-kicker">Delivery ${ROADMAP.indexOf(sel) + 1} · ${placeOf(m)}</div>${ftTag(m)}
+          <div class="rm-kicker">Delivery ${ROADMAP.indexOf(sel) + 1} of ${ROADMAP.length} · ${m.title}</div>${ftTag(m)}
           <h2>${sel.place}</h2>
           <p class="rm-goal">${sel.goal}</p>
           <div class="rm-chips">
@@ -243,7 +261,7 @@ export class Screens {
           </div>
           <ul class="rm-goals">${m.stars.map((g, k) => `<li class="${k < stars(m.id) ? "got" : ""}"><span class="st">★</span>${g.label}</li>`).join("")}</ul>
           ${selLocked
-            ? `<div class="rm-locked">${icon("lock", "ico")}<span>Deliver to <b>${before.place}</b> first to unlock this one.</span></div>
+            ? `<div class="rm-locked">${icon("lock", "ico")}<span>Deliver in <b>${before.city}</b> first to unlock this one.</span></div>
           <button class="btn primary rm-fly" data-a="go-next" autofocus>Go to delivery ${ROADMAP.indexOf(next) + 1}</button>`
             : `<button class="btn primary rm-fly" data-a="begin" autofocus>Begin</button>`}
         </div>

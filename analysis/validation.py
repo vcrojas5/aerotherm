@@ -29,7 +29,7 @@ import matplotlib.pyplot as plt
 
 from scipy.linalg import expm
 
-from parameters import (
+from aerotherm_model.parameters import (
     SYSTEM,
     BATTERY,
     MOTOR,
@@ -41,7 +41,7 @@ from parameters import (
     REFERENCE_TEST_DURATION
 )
 
-from model import (
+from aerotherm_model.model import (
     CoolingControl,
     propulsion,
     motor_convection,
@@ -58,8 +58,9 @@ from model import (
 # ============================================================
 
 OUT = (
-    Path(__file__).resolve().parent
-    / "validation_results_v2"
+    Path(__file__).resolve().parents[1]
+    / "results"
+    / "validation"
 )
 
 OUT.mkdir(exist_ok=True)

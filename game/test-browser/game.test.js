@@ -12,10 +12,10 @@ import { join } from "node:path";
 import { launch, addPilot, startMission, hudBoxes, SKIP } from "./harness.js";
 const STORAGE_KEY = "aerotherm.v1";
 
-const MISSION_IDS = ["first-delivery", "cool-budget", "dinner-rush", "street-race", "canyon-run", "pyramid-run", "fan-failure"];
-// every map is a street grid: a player brakes for corners (Midtown's canyon: harder)
+const MISSION_IDS = ["first-delivery", "cool-budget", "dinner-rush", "street-race", "fan-failure"];
+// every map is a street grid: a player brakes for corners
 const FLY = { corners: 8 };
-const FLY_OPTS = { "canyon-run": { corners: 6 } };
+const FLY_OPTS = {};
 const overlap = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
 
 describe("AeroTherm in Chrome", { skip: SKIP, timeout: 15 * 60 * 1000 }, () => {
@@ -125,7 +125,7 @@ describe("AeroTherm in Chrome", { skip: SKIP, timeout: 15 * 60 * 1000 }, () => {
     test(`HUD panels don't overlap at ${w}x${hgt}`, async () => {
       const page = await h.page({ width: w, height: hgt });
       await addPilot(page);
-      await startMission(page, "pyramid-run");
+      await startMission(page, "street-race");
       await page.evaluate(() => window.__kb.fly(25, { seed: 5, corners: 8 }));
       for (const side of [null, "KeyT", "KeyH", "KeyI", "KeyG", "KeyT"]) {
         if (side) { await page.keyboard.press(side); await page.evaluate(() => window.__aerotherm.advance(0.5)); }
@@ -218,7 +218,7 @@ describe("AeroTherm in Chrome", { skip: SKIP, timeout: 15 * 60 * 1000 }, () => {
     await startMission(page, "cool-budget");
     assert.ok(await flyUntil(page, () => !document.querySelector("#hud .hud-act").hidden, 60), "the prompt shows");
     const act = await page.$eval("#hud .hud-act", (a) => a.textContent);
-    assert.match(act, /ESCs hot.*Turn the fans up.*Auto.*Max/);
+    assert.match(act, /ESCs hot.*Fans help.*2.*Auto.*Max drains the charge/);
     // the prompt doesn't cover the other panels (both views)
     for (const view of ["engineer", "simple"]) {
       const b = await hudBoxes(page);
@@ -295,7 +295,7 @@ describe("AeroTherm in Chrome", { skip: SKIP, timeout: 15 * 60 * 1000 }, () => {
   test("GPU memory stays flat when loading the maps again and again", async () => {
     const page = await h.page();
     const mem = () => page.evaluate(() => { const m = window.__aerotherm.scene.renderer.info.memory; return { g: m.geometries, t: m.textures }; });
-    const loadAll = async () => { for (const id of ["first-delivery", "pyramid-run", "dinner-rush"]) { await startMission(page, id); await page.evaluate(() => window.__aerotherm.advance(0.2)); } };
+    const loadAll = async () => { for (const id of ["first-delivery", "fan-failure", "dinner-rush"]) { await startMission(page, id); await page.evaluate(() => window.__aerotherm.advance(0.2)); } };
     await loadAll();
     const first = await mem();
     for (let i = 0; i < 3; i++) await loadAll();
@@ -374,7 +374,7 @@ describe("AeroTherm in Chrome", { skip: SKIP, timeout: 15 * 60 * 1000 }, () => {
     await page.waitForSelector('.hg-panel [data-a="go"]');
     await page.click('.hg-panel [data-a="go"]');
     await page.waitForSelector("#screen .rm-map");
-    assert.equal(await page.$$eval("#screen .rm-pin", (p) => p.length), 7);
+    assert.equal(await page.$$eval("#screen .rm-pin", (p) => p.length), 5);
     assert.equal(await page.$(".hangar3d"), null, "the hangar is closed and disposed");
     assert.deepEqual(page.errors, []);
     await page.close();
@@ -393,20 +393,20 @@ describe("AeroTherm in Chrome", { skip: SKIP, timeout: 15 * 60 * 1000 }, () => {
     assert.equal(next, "first-delivery");
     // you travel the map: only the first delivery is open
     assert.deepEqual(await page.$$eval("#screen .rm-pin:not(.locked)", (p) => p.map((g) => g.dataset.id)), ["first-delivery"]);
-    await page.click('#screen .rm-pin[data-id="canyon-run"]');
-    assert.match(await page.$eval("#screen .rm-card h2", (e) => e.textContent), /Midtown canyon/);
+    await page.click('#screen .rm-pin[data-id="street-race"]');
+    assert.match(await page.$eval("#screen .rm-card h2", (e) => e.textContent), /Paris/);
     assert.equal(await page.$('#screen [data-a="begin"]'), null, "a locked delivery can't be flown");
-    assert.match(await page.$eval("#screen .rm-locked", (e) => e.textContent), /Downtown street circuit/);
+    assert.match(await page.$eval("#screen .rm-locked", (e) => e.textContent), /Los Angeles/);
     await page.click('#screen [data-a="go-next"]');                  // jumps back to the open one
     assert.equal(await page.$eval("#screen .rm-pin.sel", (g) => g.dataset.id), "first-delivery");
     // the Settings switch opens every delivery
     await page.click('#screen [data-go="settings"]');
     await page.click('#screen [data-a="unlock"]');
     await page.click('#screen [data-a="close"]');
-    await page.click('#screen .rm-pin[data-id="canyon-run"]');
+    await page.click('#screen .rm-pin[data-id="street-race"]');
     await page.click('#screen [data-a="begin"]');
     await page.click('#screen [data-act="go"]');
-    await page.waitForFunction(() => window.__aerotherm.game.state === "play" && window.__aerotherm.game.session.mission.id === "canyon-run");
+    await page.waitForFunction(() => window.__aerotherm.game.state === "play" && window.__aerotherm.game.session.mission.id === "street-race");
     assert.deepEqual(page.errors, []);
     await page.close();
   });

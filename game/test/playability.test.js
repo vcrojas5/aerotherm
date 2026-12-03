@@ -15,13 +15,13 @@ const STYLES = {
 const SEEDS = [7919, 15838, 23757];
 const motorPeak = (r) => r.peakMargins.find((m) => m.label === "Motor").peak;
 // Every map is a street grid: like a player, the test pilot brakes to
-// this speed (m/s) before a sharp corner (Midtown's canyon: slower).
+// this speed (m/s) before a sharp corner.
 const CORNERS = 8;
 const fly = (m, opts) => kbRun(m, { corners: CORNERS, ...opts });
 
 // Missions with a decision built in (fans, boost, rivals, a dead fan)
 // have their own tests below.
-const SPECIAL = ["cool-budget", "fan-failure", "street-race", "canyon-run", "pyramid-run"];
+const SPECIAL = ["cool-budget", "fan-failure", "street-race"];
 for (const m of FLIGHTS.filter((x) => !SPECIAL.includes(x.id))) {
   test(`${m.id}: quick and sloppy keyboard pilots finish; the quick one never touches a building`, () => {
     for (const [name, style] of Object.entries(STYLES)) {
@@ -40,7 +40,7 @@ for (const m of FLIGHTS.filter((x) => !SPECIAL.includes(x.id))) {
 test("every level is a short, dense flight: 1 to 4 minutes for a quick pilot", () => {
   for (const m of FLIGHTS) {
     // Cool on a Budget starts with the fans off: this pilot turns them to Auto
-    const r = fly(m, { ...STYLES.quick, seed: SEEDS[0], boost: m.boost ? "straights" : undefined, corners: m.id === "canyon-run" ? 6 : CORNERS, strategy: m.id === "cool-budget" ? "Optimized" : undefined });
+    const r = fly(m, { ...STYLES.quick, seed: SEEDS[0], boost: m.boost ? "straights" : undefined, corners: CORNERS, strategy: m.id === "cool-budget" ? "Optimized" : undefined });
     assert.equal(r.status, "delivered", m.id);
     // First Delivery (the first hop) and Street Race (one lap) take about 80 s
     assert.ok(r.time > (["first-delivery", "street-race"].includes(m.id) ? 60 : 90) && r.time < 240, `${m.id}: ${r.time} s`);
@@ -63,8 +63,9 @@ test("Dinner Rush (FT-04): half a battery; the 20 % reserve, not the heat, is th
     assert.equal(r.status, "delivered");
     assert.ok(!r.stars[2].earned && soc(r) > 20, `loiterer lands with ${soc(r).toFixed(1)} %`);
   }
-  // ...and a pilot who hovers for nearly two minutes in all runs out: the power is cut
-  const out = fly(m, { ...STYLES.sloppy, seed: SEEDS[1], land: false, loiter: 75 });
+  // ...and a pilot who hovers for two minutes before landing runs out: the power is cut
+  // (the loiter only bites where the pilot arrives above the winch zone: over the depot)
+  const out = fly(m, { ...STYLES.sloppy, seed: SEEDS[1], land: false, loiter: 120 });
   assert.equal(out.status, "battery-reserve");
   assert.equal(out.failure.kind, "battery");
   // landing on the pads uses less battery than hovering over them
@@ -212,42 +213,6 @@ test("boost only works in race missions, and costs real power", () => {
   assert.ok(race.w > plain.w * 1.25, `boosting draws much more power (${race.w} vs ${plain.w} W)`);
 });
 
-test("Canyon Run: a pilot who brakes for corners finishes cleanly; a skilled line can beat Blaze; both rivals finish", () => {
-  const m = missionById("canyon-run");
-  for (const [name, style] of Object.entries(STYLES)) {
-    for (const seed of SEEDS) {
-      const r = kbRun(m, { ...style, seed, corners: 6 });
-      assert.equal(r.status, "delivered", `${name}/${seed}: ${JSON.stringify(r.failure)}`);
-      assert.equal(r.bumps, 0, `${name}/${seed} bumps`);
-      assert.ok(r.time < m.timeLimit * 0.75, `${name}/${seed} took ${r.time} s`);
-      assert.ok(r.racers.every((x) => x.status === "delivered"), "Blaze and Frost brake for the corners too and finish");
-    }
-  }
-  // the win star needs a clean, fast line: carry speed, climb on the way to the rooftop
-  const fast = kbRun(m, { ...STYLES.quick, seed: SEEDS[2], corners: 8, climbOnTheWay: true });
-  assert.equal(fast.place, 1, `skilled line wins (${fast.time} s)`);
-  assert.equal(fast.bumps, 0);
-  const plain = kbRun(m, { ...STYLES.quick, seed: SEEDS[0], corners: 6 });
-  assert.ok(plain.place >= 2, "a cautious pilot does not beat Blaze");
-});
-
-test("Pyramid Run: at 42 °C with 3.5 kg, a tight quick line wins with cool-enough motors; sloppy flying loses or overheats", () => {
-  const m = missionById("pyramid-run");
-  const motor = (r) => r.peakMargins.find((x) => x.label === "Motor").margin;
-  for (const seed of SEEDS) {
-    const quick = fly(m, { ...STYLES.quick, seed });
-    assert.equal(quick.status, "delivered"); assert.equal(quick.bumps, 0);
-    assert.equal(quick.place, 1, `quick wins (seed ${seed}, ${quick.time} s)`);
-    assert.ok(motor(quick) >= 3, `quick keeps the motors 3 °C clear (seed ${seed}: ${motor(quick)})`);
-    assert.equal(quick.quizCorrect, 3);
-  }
-  const sloppy = SEEDS.map((seed) => fly(m, { ...STYLES.sloppy, seed }));
-  assert.ok(sloppy.every((r) => r.place !== 1), "sloppy flying loses to Blaze");
-  assert.ok(sloppy.every((r) => r.stars.filter((x) => x.earned).length <= 1), "and earns one star at most");
-  assert.ok(sloppy.filter((r) => r.status !== "delivered").length >= 2, "sloppy flying usually overheats the motors");
-  assert.ok(sloppy.every((r) => r.status === "delivered" || r.failure?.component === "Motor"), "the only way to fail is hot motors");
-});
-
 test("Cool on a Budget: fans off cut out; Max empties the charge, then cuts out; Auto, or saving the charge until warned, lands", () => {
   const m = missionById("cool-budget");
   const esc = (r) => r.peakMargins.find((x) => x.label === "ESC");
@@ -295,7 +260,7 @@ test("Cool on a Budget: fans off cut out; Max empties the charge, then cuts out;
 // four, +78 g); light = 8 x 10 mm on 0.3 mm (86.4 g).
 // Design decision (stars unchanged): a big sink is a legitimate passive
 // answer to Cool on a Budget and Fan Failure (more fin area instead of fan
-// energy), and it costs weight, which the motor-limited Pyramid Run punishes.
+// energy); its weight barely shows in the race, where boost sets the motor heat.
 test("heat-sink trade-offs: big sinks rescue fanless flights but heat the motors; light sinks fail where cooling is short", () => {
   const BIG = { n_fins: 12, fin_height_mm: 25, pad_thickness_mm: 0.3 }, LIGHT = { n_fins: 8, fin_height_mm: 10, pad_thickness_mm: 0.3 };
   const peak = (r, label) => r.peakMargins.find((x) => x.label === label).peak;
@@ -313,11 +278,10 @@ test("heat-sink trade-offs: big sinks rescue fanless flights but heat the motors
     const ffBase = q("fan-failure"), ffBig = q("fan-failure", { design: BIG });
     assert.ok(peak(ffBig, "ESC") < peak(ffBase, "ESC") - 12, `${peak(ffBig, "ESC")} vs ${peak(ffBase, "ESC")}`);
     assert.equal(q("fan-failure", { design: LIGHT }).failure?.component, "ESC");
-    // Pyramid Run (motor-limited): the big sink's weight heats the motors and loses a star; it still delivers
-    const pyBase = q("pyramid-run"), pyBig = q("pyramid-run", { design: BIG });
-    assert.equal(pyBig.status, "delivered");
-    assert.ok(peak(pyBig, "Motor") > peak(pyBase, "Motor"), `motor ${peak(pyBig, "Motor")} vs ${peak(pyBase, "Motor")}`);
-    assert.ok(pyBig.stars.filter((x) => x.earned).length < 3, `big sink on the pyramids: ${pyBig.stars.map((x) => +x.earned)}`);
+    // the race (motor-limited): boost, not the sink's weight, sets the motor
+    // heat (measured: +0.0 to +0.6 °C with the big sink); it still finishes
+    const srBig = q("street-race", { boost: "straights", design: BIG });
+    assert.equal(srBig.status, "delivered", `big sink in the race/${seed}`);
     // First Delivery: the sink makes no real difference
     const fdBase = q("first-delivery"), fdBig = q("first-delivery", { design: BIG });
     assert.equal(fdBig.status, "delivered");

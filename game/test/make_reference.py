@@ -19,9 +19,9 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-import model  # noqa: E402
-import parameters as P  # noqa: E402
-from model import CoolingControl  # noqa: E402
+from aerotherm_model import model  # noqa: E402
+from aerotherm_model import parameters as P  # noqa: E402
+from aerotherm_model.model import CoolingControl  # noqa: E402
 
 CONTROLLERS = {
     "Passive": CoolingControl(mode="passive", speed=0.0),
@@ -174,7 +174,7 @@ def error_cases():
     expect("fan_speed_above_one", lambda: model.fan_speed(50.0, CoolingControl("constant", 1.2)))
     expect("laminar_limit_4fins_10mm", lambda: model.heatsink_cooling(
         60.0, 25.0, 1.0, P.SYSTEM, P.FAN, replace(P.HEATSINK, n_fins=4, fin_height=0.010)))
-    import live_engine
+    from aerotherm_model import live_engine
     expect("design_flight_8fins_5mm_continuous", lambda: live_engine.FlightTest(
         ambient=30.0, duration_min=4.0, strategy="Continuous", n_fins=8, fin_height_mm=5.0))
     return errors
@@ -183,7 +183,7 @@ def error_cases():
 def grade_cases():
     """Engineering grade from the website's live flight test
     (live_engine.FlightTest.evaluate), for the game's grade port."""
-    import live_engine
+    from aerotherm_model import live_engine
     cases = []
     configs = [
         dict(ambient=25.0, duration_min=4.0, strategy="Optimized"),
@@ -221,7 +221,7 @@ def design_cases():
     """Heat-sink designs: which ones the laminar model accepts at full
     fan speed (Re < 2300), their derived geometry, and website flight
     tests (FlightTest with design overrides) for the game's Design Lab."""
-    import live_engine
+    from aerotherm_model import live_engine
     grid = []
     for n in DESIGN_FINS:
         for h in DESIGN_HEIGHTS_MM:

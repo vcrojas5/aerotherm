@@ -8,7 +8,8 @@
 // only when replayed with { force: true }. Player-paced: nothing
 // advances on a timer (the card waits, like Dragon Quest XI with
 // autoplay off), and it can be skipped at any moment (Skip, Esc).
-// Enter / Space / → / a click go on; ← goes back. Figures are CSS
+// Next, Enter / Space / → go on; ← goes back. A click elsewhere on the
+// card does nothing (selecting its text with a trackpad is a click). Figures are CSS
 // animated and hold their final frame under prefers-reduced-motion.
 // ============================================================
 
@@ -408,8 +409,8 @@ export function playDidYouKnow(root, mission, { onDone = () => {}, force = false
     const b = e.target.closest("button");
     if (b?.dataset.dyk === "skip") return skip();
     if (b?.dataset.dyk === "next") return next();
-    if (b?.classList.contains("dyk-step")) { if (ready()) show(Number(b.dataset.i), Number(b.dataset.i) < i ? -1 : 1); return; }
-    next();   // a click anywhere else goes on
+    if (b?.classList.contains("dyk-step")) { if (ready()) show(Number(b.dataset.i), Number(b.dataset.i) < i ? -1 : 1); }
+    // a click anywhere else does nothing: only Next (or the keys) go on
   };
   // If the screen underneath is replaced while the cards are up, just stop.
   const watch = new win.MutationObserver(() => { if (!el.isConnected) teardown(); });

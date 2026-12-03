@@ -146,7 +146,7 @@ test("forward flight (Glauert): power bucket with minimum below hover and rising
 });
 
 test("rivals obey the same physics: identical setup -> identical result to a player drone", () => {
-  const m = missionById("pyramid-run");
+  const m = missionById("street-race");
   const a = flyWithAI(m, { aggression: 0.8, climbStyle: "paced", heatCaution: 10 }, { strategy: "Optimized" }).r;
   const frost = a.racers.find((x) => x.name === "Frost");
   assert.equal(a.status, frost.status);
@@ -191,7 +191,7 @@ test("setup validation rejects payloads outside the published thrust data and ba
 });
 
 test("failed mission scores no delivery points; overheating ends the mission", () => {
-  const m = missionById("pyramid-run");
+  const m = missionById("fan-failure");
   const s = new Session({ ...m, rivals: [] });
   for (let i = 0; i < 60 * 5; i++) s.step({ climb: 1 });
   let steps = 0;

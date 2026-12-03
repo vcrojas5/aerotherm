@@ -9,16 +9,22 @@ import { ALL_QUIZ_IDS } from "./quiz.js";
 import { LESSONS } from "./lessons.js";
 import { FT05 } from "./flightTest.js";
 
+// A level's name as the map shows it (levels can be renamed)
+const titleOf = (id) => MISSIONS.find((m) => m.id === id)?.title ?? id;
+// The quiz questions some level asks: Thermo Scholar asks for these.
+// (quiz.js keeps a question bank; a question no level flies can't be
+// answered in a flight, so it can't be required.)
+export const LEVEL_QUIZ_IDS = ALL_QUIZ_IDS.filter((id) => MISSIONS.some((m) => m.quiz.includes(id)));
+
 export const BADGES = [
   { id: "liftoff", name: "Lift-off", icon: "wing", how: "Fly for 5 seconds.", teaches: "Hover thrust equals weight: every flight starts by lifting the full mass." },
-  { id: "signed-for", name: "Signed For", icon: "box", how: "Complete First Delivery.", teaches: "A whole flight from take-off to landing, with every part under its limit." },
+  { id: "signed-for", name: "Signed For", icon: "box", how: `Complete ${titleOf("first-delivery")}.`, teaches: "A whole flight from take-off to landing, with every part under its limit." },
   { id: "clean-line", name: "Clean Line", icon: "line", how: "Finish a mission without touching a building.", teaches: "Bumps cost time, and time aloft is heat." },
   { id: "gate-ace", name: "Gate Ace", icon: "check", how: "Answer every quiz gate in a mission correctly.", teaches: "The quiz numbers come from the same model that heats your drone." },
-  { id: "thermo-scholar", name: "Thermo Scholar", icon: "book", how: "Answer all ten quiz questions correctly at least once.", teaches: "Heat sources, fan laws, the First Law, steady flow, Bernoulli and momentum theory." },
-  { id: "street-king", name: "Street King", icon: "flame", how: "Win the Street Race.", teaches: "Drag power grows with the cube of speed: boost where it pays, and the motors survive." },
-  { id: "sand-runner", name: "Sand Runner", icon: "weight", how: "Win Pyramid Run.", teaches: "A heavy crate in 42 °C air: the shortest, smoothest line is also the coolest." },
-  { id: "five-star", name: "Five-Star Courier", icon: "bag", how: "Deliver every Dinner Rush order on time.", teaches: "Each pickup is a step change in mass, and the hover throttle follows it." },
-  { id: "limp-home", name: "Limp Home", icon: "fanoff", how: "Complete Fan Failure.", teaches: "Without fans an ESC only sheds heat by natural convection, so flying efficiently buys time." },
+  { id: "thermo-scholar", name: "Thermo Scholar", icon: "book", how: `Answer all ${LEVEL_QUIZ_IDS.length} quiz questions correctly at least once.`, teaches: "Heat sources, fan laws, the First Law, steady flow, Bernoulli and hot air." },
+  { id: "street-king", name: "Street King", icon: "flame", how: `Win the ${titleOf("street-race")}.`, teaches: "Drag power grows with the cube of speed: boost where it pays, and the motors survive." },
+  { id: "five-star", name: "Five-Star Courier", icon: "bag", how: `Deliver every ${titleOf("dinner-rush")} order on time.`, teaches: "Each pickup is a step change in mass, and the hover throttle follows it." },
+  { id: "limp-home", name: "Limp Home", icon: "fanoff", how: `Complete ${titleOf("fan-failure")}.`, teaches: "Without fans an ESC only sheds heat by natural convection, so flying efficiently buys time." },
   { id: "cool-head", name: "Cool Head", icon: "snow", how: "Complete a mission with every part at least 20 °C below its limit.", teaches: "Thermal margin is the difference between a part's limit and its peak temperature." },
   { id: "full-marks", name: "Full Marks", icon: "gauge", how: "Earn an engineering score of 100.", teaches: "The website's score: 50 points thermal margin, 30 battery reserve, 20 cooling energy." },
   { id: "fan-free", name: "Fan-Free", icon: "fan", how: "Complete a mission without using any fan energy.", teaches: "Fans only cool the ESC heat sinks, and an ESC takes minutes to heat up." },
@@ -48,7 +54,6 @@ export function badgesForFlight({ mission, result, progress }) {
   if (done && !mission.free && r.bumps === 0) got.push("clean-line");
   if (done && r.quizTotal >= 3 && r.quizCorrect === r.quizTotal) got.push("gate-ace");
   if (done && mission.id === "street-race" && r.place === 1) got.push("street-king");
-  if (done && mission.id === "pyramid-run" && r.place === 1) got.push("sand-runner");
   if (done && mission.id === "dinner-rush" && r.orders.length > 0 && r.orders.every((o) => o.onTime)) got.push("five-star");
   if (done && mission.id === "fan-failure") got.push("limp-home");
   if (done && r.minMargin >= 20) got.push("cool-head");
@@ -67,7 +72,7 @@ export function badgesForFlight({ mission, result, progress }) {
 export function badgesFromProgress(progress) {
   const got = [];
   const quiz = new Set(progress.quizCorrectIds());
-  if (ALL_QUIZ_IDS.every((id) => quiz.has(id))) got.push("thermo-scholar");
+  if (LEVEL_QUIZ_IDS.every((id) => quiz.has(id))) got.push("thermo-scholar");
   if (progress.testRunCount() >= 3) got.push("lab-scientist");
   const h = progress.hangar();
   if (h.done) got.push("engineer");

@@ -16,7 +16,7 @@ import {
   makeParams, aircraftMass, batteryEnergyJ, motorCapacitance, sinkSurfaceArea, sinkMass, propellerDiskArea,
 } from "../physics/params.js";
 import { rates, makeControl, heatsinkCooling, rk4Step, capacitances, CONTROLLERS, initialState } from "../physics/thermal.js";
-import { hoverThrottle, throttleForFlight, climbPowerRatio, FLIGHT } from "../physics/flight.js";
+import { hoverThrottle, throttleForFlight, FLIGHT } from "../physics/flight.js";
 import { hoverPoint } from "./explain.js";
 import { prewarmState } from "./session.js";
 import { designParams, checkDesign, BASELINE_DESIGN } from "./design.js";
@@ -217,59 +217,6 @@ const LEVELS = {
           { label: `Boost ${v1} m/s`, value: h1, tone: "hot" },
         ], caption: "Heat made in each motor" },
         { hHover, h0, h1 }),
-    ];
-  },
-
-  // A 60 m helipad: climbing is lifting weight, W·v, and costs more
-  // than the lift alone (momentum theory).
-  "canyon-run"(m) {
-    const P = paramsFor(m);
-    const mass = aircraftMass(P), g = P.system.gravity;
-    const H = m.route?.finish?.roof ?? 60, vc = FLIGHT.maxClimbRate;
-    const mgh = mass * g * H, mgv = mass * g * vc;
-    const hov = hoverPoint(P);
-    const ratio = climbPowerRatio(hov.thrustPerRotor, vc, P);
-    const pHover = hov.propulsionPower, pClimb = pHover * ratio;
-    return [
-      card("climb-energy", "Climbing stores energy",
-        `Lifting the drone to the **${fmt.int(H)} m** helipad stores m·g·h of energy, and the faster you climb, the faster you must supply it: m·g·v.`,
-        { value: fmt.int(mgv), unit: "W", label: `just to lift ${fmt.one(mass)} kg at ${vc} m/s` },
-        { type: "climb", height: H, mgh, mgv, mass },
-        { mass, H, mgh, mgv, vc }),
-      card("climb-power", "Climbs cost more than hovers",
-        `A climbing rotor pushes air that is already rushing through it, so it needs more power than the lifting alone. Every extra watt heats the motors.`,
-        { value: `+${fmt.int((ratio - 1) * 100)}`, unit: "%", label: `power climbing at ${vc} m/s` },
-        { type: "bars", unit: "W", rows: [
-          { label: "Hover", value: pHover, tone: "warm" },
-          { label: `Climb ${vc} m/s`, value: pClimb, tone: "hot" },
-        ], caption: "Power to the four motors (momentum theory)" },
-        { ratio, pHover, pClimb }),
-    ];
-  },
-
-  // 42 °C and a 3.5 kg crate: heat out is h·A·ΔT, and the ΔT is small.
-  "pyramid-run"(m) {
-    const P = paramsFor(m);
-    const lim = P.motor.temp_limit, mild = 25;   // a mild day: First Delivery's air
-    const gapMild = lim - mild, gapHot = lim - m.ambient;
-    const h = hoverPoint(P);
-    const Pl = paramsFor(m, 2.0);
-    const hl = hoverPoint(Pl);
-    const ctl = CONTROLLERS[m.defaultStrategy];
-    const heavy = trace(P, initialState(P, m.ambient), h.throttle, ctl, { seconds: 360, part: 2, stopAt: lim });
-    const light = trace(Pl, initialState(Pl, m.ambient), hl.throttle, ctl, { seconds: 360, part: 2, stopAt: lim });
-    return [
-      card("delta-t", "Heat needs a temperature gap",
-        `Heat leaves a motor at Q = h·A·ΔT. The smaller the gap between the motor and the air, the less heat it can shed, and hot air shrinks the gap.`,
-        { value: `−${fmt.int((1 - gapHot / gapMild) * 100)}`, unit: "%", label: "room to shed heat at its limit" },
-        { type: "deltaT", limit: lim, airs: [mild, m.ambient] },
-        { gapMild, gapHot, lim }),
-      card("mass-heat", "A heavy crate is a heat source",
-        `The **${fmt.one(m.payload)} kg** crate takes **${fmt.pct(h.throttle)} %** throttle just to hover, and every motor makes **${fmt.int(h.motorHeat)} W** of heat. Keep moving: hovering here overheats them.`,
-        { value: heavy.hit ? fmt.clock(heavy.hit) : "6:00+", unit: "", label: `hovering until the motors hit ${lim} °C` },
-        { type: "curve", unit: "°C", xMax: 360, yMin: m.ambient - 4, yMax: lim + 6, limit: lim, limitLabel: `Motor limit ${lim} °C`, air: m.ambient,
-          series: [{ label: `${fmt.one(m.payload)} kg crate`, tone: "hot", pts: heavy.pts }, { label: "2.0 kg box", tone: "air", pts: light.pts }] },
-        { throttle: h.throttle, motorHeat: h.motorHeat, hit: heavy.hit, lightHit: light.hit, lightHeat: hl.motorHeat }),
     ];
   },
 

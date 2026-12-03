@@ -9,6 +9,7 @@ import { DroneSim, STATUS, PAYLOAD_RANGE, AMBIENT_RANGE } from "./droneSim.js";
 import { AIPilot, RIVALS } from "./ai.js";
 import { buildWorld, ringCrossed, onPad } from "./world.js";
 import { buildQuestions } from "./quiz.js";
+import { makeWind, windSpec } from "./wind.js";
 import { mapById } from "./maps.js";
 import { engineeringGrade } from "./grade.js";
 import { hoverPoint } from "./explain.js";
@@ -72,6 +73,8 @@ export class Session {
     const map = mapById(mission.map ?? "downtown");
     this.map = mission.theme ? { ...map, theme: { ...map.theme, ...mission.theme } } : map;
     this.world = buildWorld(mission.route, { map: this.map });
+    // Wind (flight.js F8, sim/wind.js): the mission's or its map's; null = calm
+    this.wind = makeWind(windSpec(mission, this.map), this.world);
     this.events = [];
     this.time = 0;
     this.done = false;
@@ -96,6 +99,7 @@ export class Session {
         ? (t) => (this.fanFailAt !== null && t >= this.fanFailAt ? 0 : 1)
         : () => 1,
       coolingCharge: name === "You" ? mission.coolingCharge ?? null : null,
+      wind: this.wind,
     });
 
     this.fanFailAt = null;

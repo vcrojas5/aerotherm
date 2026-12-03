@@ -64,7 +64,7 @@ test("submit sends setComponentValue (json) with every pending score; the site's
     assert.equal(cb.statusOf(a), "pending");
 
     // a second score goes with the first, which is still unanswered
-    const b = cb.submit("canyon-run", entry("Ben", 500));
+    const b = cb.submit("street-race", entry("Ben", 500));
     assert.deepEqual(sent[1].data.value.submissions.map((s) => s.nonce), [a, b]);
     assert.notEqual(sent[1].data.value.n, sent[0].data.value.n, "each send is a new value (a rerun)");
 
@@ -91,7 +91,7 @@ test("boardFor: the site's board, best first, with unconfirmed scores merged in;
     render({ boards: { "first-delivery": [...site, { bad: true }] }, results: {} });
     assert.equal(seen.length, 1);
     assert.deepEqual(cb.boardFor("first-delivery").map((e) => e.name), site.map((e) => e.name), "malformed rows dropped");
-    assert.deepEqual(cb.boardFor("canyon-run"), []);
+    assert.deepEqual(cb.boardFor("street-race"), []);
 
     const mine = entry("Me", 650);
     cb.submit("first-delivery", mine);

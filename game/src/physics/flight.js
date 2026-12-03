@@ -50,6 +50,17 @@
 //      over-predicts heat). Descent through the disk (Va < 0) takes
 //      no credit, because momentum theory is invalid in the
 //      vortex-ring state.
+//  F8  Wind. The air moves with a velocity w (a map's wind field, see
+//      src/sim/wind.js); the autopilot of F6 still tracks the commanded
+//      GROUND velocity (GPS position hold, as real flight controllers
+//      do), but the air acts on the AIR-RELATIVE velocity u = v - w:
+//      drag (F4) is D = -1/2 rho CdA |u| u, and the rotor inflow of F7
+//      (Va, Ve) is taken from u. So holding a ground speed into a
+//      headwind needs more thrust and power (and makes more heat), a
+//      tailwind needs less, and hovering in a breeze gets the
+//      translational lift of the airspeed. No wind (w = null, every map
+//      that does not define one) gives u = v: the same numbers as
+//      before, bit for bit.
 //
 // Coordinates: x east, y up, z south (three.js convention).
 // ============================================================
@@ -111,9 +122,10 @@ function limitThrust(T, Tmin, Tmax, maxTilt) {
 //  input.forward, input.right in [-1, 1]  (relative to heading)
 //  input.climb in [-1, 1], input.yaw in [-1, 1]
 //  groundHeight(x, z) -> surface height under the drone [m]
+//  wind {x, y, z} -> air velocity at the drone [m/s] (F8), or null
 // Returns the throttle fraction used during this step (0 = motors
 // stopped), which is what the thermal model consumes.
-export function stepFlight(state, input, dt, P, groundHeight = () => 0) {
+export function stepFlight(state, input, dt, P, groundHeight = () => 0, wind = null) {
   const m = aircraftMass(P);
   const g = P.system.gravity;
   const rho = P.system.air_density;
@@ -154,10 +166,11 @@ export function stepFlight(state, input, dt, P, groundHeight = () => 0) {
   const v = state.vel;
   const ad = { x: (cx - v.x) / FLIGHT.velocityTau, y: (cy - v.y) / FLIGHT.velocityTau, z: (cz - v.z) / FLIGHT.velocityTau };
 
-  // Drag (F4)
-  const speed = Math.hypot(v.x, v.y, v.z);
+  // Drag (F4) on the air-relative velocity (F8; u is v itself in calm air)
+  const u = wind ? { x: v.x - wind.x, y: v.y - wind.y, z: v.z - wind.z } : v;
+  const speed = Math.hypot(u.x, u.y, u.z);
   const kD = 0.5 * rho * FLIGHT.cdA * speed;
-  const D = { x: -kD * v.x, y: -kD * v.y, z: -kD * v.z };
+  const D = { x: -kD * u.x, y: -kD * u.y, z: -kD * u.z };
 
   // Required thrust: T = m (a + g) - D, then apply limits (F3, F5)
   const Treq = { x: m * ad.x - D.x, y: m * (ad.y + g) - D.y, z: m * ad.z - D.z };
@@ -166,7 +179,7 @@ export function stepFlight(state, input, dt, P, groundHeight = () => 0) {
   // Power limit (F7): if the inflow condition needs more than full
   // electrical power, scale the thrust down to what full power gives.
   let mag = clamp(Math.hypot(T.x, T.y, T.z), Tmin, Tmax);
-  const inflow = rotorInflow(v, T, mag);
+  const inflow = rotorInflow(u, T, mag);
   const nMot = P.system.n_motors;
   const magCap = Math.max(Tmin, nMot * maxThrustPerMotor(inflow.va, inflow.ve, P));
   if (mag > magCap) {
@@ -202,7 +215,8 @@ export function stepFlight(state, input, dt, P, groundHeight = () => 0) {
 }
 
 // Axial (along thrust, + = air entering the disk from above, i.e.
-// climbing) and edgewise components of the aircraft velocity.
+// climbing) and edgewise components of the aircraft's velocity through
+// the air (F8: relative to the wind).
 export function rotorInflow(v, T, mag = Math.hypot(T.x, T.y, T.z)) {
   if (!(mag > 0)) return { va: 0, ve: 0 };
   const va = (v.x * T.x + v.y * T.y + v.z * T.z) / mag;

@@ -66,8 +66,8 @@ test("the fan trade-off on Cool on a Budget: off and Max cut out, Auto lands; fa
   assert.ok(ff.coolingWh > 0.001);
 });
 
-test("heat sinks matter where the user measured it: fan failure, fans-off budget, motor-limited pyramids; not on the first delivery", () => {
-  const ff = missionById("fan-failure"), cb = missionById("cool-budget"), py = missionById("pyramid-run"), fd = missionById("first-delivery");
+test("heat sinks matter where the user measured it: fan failure, fans-off budget; the race still finishes with a big one; not on the first delivery", () => {
+  const ff = missionById("fan-failure"), cb = missionById("cool-budget"), sr = missionById("street-race"), fd = missionById("first-delivery");
   const ffBase = trialFlight(ff), ffBig = trialFlight(ff, { design: BIG }), ffPoor = trialFlight(ff, { design: POOR }), ffLight = trialFlight(ff, { design: LIGHT });
   assert.ok(ffBig.peaks.esc < ffBase.peaks.esc - 8, `fan failure: big ESC ${ffBig.peaks.esc} vs ${ffBase.peaks.esc}`);
   assert.equal(ffPoor.failure?.component, "ESC");
@@ -76,9 +76,12 @@ test("heat sinks matter where the user measured it: fan failure, fans-off budget
   const cbBig = trialFlight(cb, { strategy: "Passive", design: BIG });
   assert.equal(cbBig.passed, true, "a big sink flies Cool on a Budget with the fans off");
   assert.equal(trialFlight(cb, { strategy: "Passive", design: LIGHT }).failure?.component, "ESC");
-  const pyBase = trialFlight(py), pyBig = trialFlight(py, { design: BIG }), pyLight = trialFlight(py, { design: LIGHT });
-  assert.ok(pyBig.peaks.motor > pyBase.peaks.motor + 1 && pyLight.peaks.motor < pyBase.peaks.motor, `weight heats motors: ${pyLight.peaks.motor} < ${pyBase.peaks.motor} < ${pyBig.peaks.motor}`);
-  assert.ok(pyBig.peaks.motor < pyBig.limits.motor, "but still under the limit");
+  // The race: the big sink's 78 g barely shows in the motors, because
+  // boosting on the straights, not the mass, sets their heat (measured on
+  // the Paris course: 78.89 vs 78.93 °C). It must still finish.
+  const srBase = trialFlight(sr), srBig = trialFlight(sr, { design: BIG });
+  assert.ok(srBase.passed && srBig.passed, `race: base ${srBase.peaks.motor}, big ${srBig.peaks.motor}`);
+  assert.ok(srBig.peaks.motor < srBig.limits.motor, "but still under the limit");
   const fdBase = trialFlight(fd), fdBig = trialFlight(fd, { design: BIG });
   assert.ok(Math.abs(fdBig.peaks.esc - fdBase.peaks.esc) < 4 && fdBase.peaks.esc < 40, "first delivery: no real difference");
   assert.ok(Math.abs(ffBig.sinkMassG - 181.44) < 1e-6 && Math.abs(ffBase.sinkMassG - 103.68) < 1e-6);

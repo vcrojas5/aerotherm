@@ -202,8 +202,9 @@ npm run perf           # real frame rate in a visible Chrome window
 
 `test-browser/streamlit.test.js` also checks the game inside the website: start the site, then run with `STREAMLIT_URL=http://localhost:8501`.
 
-If you change `model.py`, `parameters.py` or `live_engine.py`, regenerate the
-reference from the `aerotherm/` folder, then run the tests:
+If you change `model.py`, `parameters.py` or `live_engine.py` (in
+`aerotherm_model/`), regenerate the reference from the `aerotherm/` folder,
+then run the tests:
 
 ```bash
 python game/test/make_reference.py

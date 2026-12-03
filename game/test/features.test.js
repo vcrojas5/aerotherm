@@ -16,7 +16,7 @@ import { AIPilot } from "../src/sim/ai.js";
 import { hoverPoint, explainChange } from "../src/sim/explain.js";
 import { LESSONS, energyFlow, rotorAxis, sinkAtFanSpeed, powerCurves, payloadHover, escWarmup } from "../src/sim/lessons.js";
 import { buildHangar, tryPlace, stageComplete, massBudget } from "../src/sim/hangar.js";
-import { BADGES, SKINS, badgesForFlight, badgesFromProgress, skinUnlocked, skinById } from "../src/sim/badges.js";
+import { BADGES, SKINS, badgesForFlight, badgesFromProgress, skinUnlocked, skinById, badgeById, LEVEL_QUIZ_IDS } from "../src/sim/badges.js";
 import { Progress, memoryStorage, STORAGE_KEY } from "../src/sim/progress.js";
 import { ALL_QUIZ_IDS, buildQuestions } from "../src/sim/quiz.js";
 import { flightCsv, CSV_COLUMNS, csvFilename } from "../src/sim/export.js";
@@ -65,9 +65,12 @@ test("every mission names a real map and a consistent route", () => {
     assert.equal(missionById(m.id), m);
   }
   assert.equal(new Set(MISSIONS.map((m) => m.id)).size, MISSIONS.length);
-  // Every quiz question is used by some mission
+  // Thermo Scholar asks for exactly the questions some level flies (the
+  // bank in quiz.js can hold questions no level asks since the 5-level
+  // map: those can't be answered in a flight, so they can't be required)
   const used = new Set(MISSIONS.flatMap((m) => m.quiz));
-  for (const id of ALL_QUIZ_IDS) assert.ok(used.has(id), `question ${id} used`);
+  assert.deepEqual([...LEVEL_QUIZ_IDS].sort(), [...used].sort());
+  assert.ok(LEVEL_QUIZ_IDS.length >= 5, `${LEVEL_QUIZ_IDS.length} questions flown`);
   assert.throws(() => mapById("moon"));
 });
 
@@ -79,7 +82,8 @@ for (const m of FLIGHTS) {
   test(`world (${m.id} on ${m.map}): rings and flight lines are clear of buildings`, () => {
     const w = buildWorld(m.route, { map: MAPS[m.map] });
     const blocks = w.buildings.filter((b) => b.kind === "block" || b.kind === "rock");
-    const inside = (p, b, margin) => Math.abs(p.x - b.x) < b.w / 2 + margin && Math.abs(p.z - b.z) < b.d / 2 + margin && p.y < b.h + margin;
+    // a raised solid (y0 > 0: a billboard over a street, a bridge deck) is solid only from y0 up
+    const inside = (p, b, margin) => Math.abs(p.x - b.x) < b.w / 2 + margin && Math.abs(p.z - b.z) < b.d / 2 + margin && p.y < b.h + margin && !(b.y0 > 0 && p.y <= b.y0 - margin);
     // every ring's rim is at least 1.5 m from every building (rings stand in streets and squares)
     for (const g of w.gates) for (const r of g.rings) for (let k = 0; k < 24; k++) {
       const a = (k / 24) * Math.PI * 2;
@@ -279,10 +283,10 @@ test("Dinner Rush: full autopilot run delivers all orders; mass steps follow the
 });
 
 test("bumps: each drone counts its own; rivals never cost the player", () => {
-  const s = new Session(missionById("pyramid-run"));
+  const s = new Session(missionById("street-race"));
   // push a rival into a wall
   const rival = s.racers[1].drone;
-  const b = s.world.buildings.find((x) => x.kind === "block" && x.h > 30);
+  const b = s.world.buildings.find((x) => x.kind === "block" && x.h > 30) ?? s.world.buildings.find((x) => x.shape !== "pyramid" && x.h > 20);
   rival.flight.pos = { x: b.x - b.w / 2 - 2, y: 10, z: b.z }; rival.flight.airborne = true; rival.status = STATUS.FLYING;
   for (let i = 0; i < 120; i++) rival.step({ right: 1, climb: 0 }, DT, s.world);
   rival.flight.yaw = Math.PI / 2;
@@ -305,7 +309,7 @@ test("missing a gate (passing its plane outside the rings) is reported once", ()
 });
 
 test("race splits and live standings", () => {
-  const m = missionById("pyramid-run");
+  const m = missionById("street-race");
   const s = new Session(m);
   const ai = new AIPilot({ aggression: 1, climbStyle: "rush", heatCaution: -Infinity, cornerSpeed: 0.8 });
   let splits = [];
@@ -313,10 +317,11 @@ test("race splits and live standings", () => {
     const g = s.guidance(); s.step(ai.input(s.player, g.target, g.landing));
     splits.push(...s.events.filter((e) => e.type === "split")); s.events.length = 0;
     const st = s.standings();
-    assert.equal(st.length, 3);
-    assert.equal(new Set(st).size, 3);
+    assert.equal(st.length, s.racers.length);
+    assert.equal(new Set(st).size, s.racers.length);
   }
-  assert.ok(splits.length >= 3);
+  assert.ok(s.racers.length >= 3, "a race has rivals");
+  assert.ok(splits.length >= Math.min(3, s.world.gates.length), `${splits.length} splits`);
   for (const e of splits) if (e.leader) assert.ok(Number.isFinite(e.gap) && e.gap >= 0);
   // whoever has passed more gates ranks higher (while nobody has finished)
   const st = s.standings();
@@ -534,10 +539,11 @@ test("badges: unique, complete, and awarded by the right flights", () => {
   const base = { delivered: true, place: 1, bumps: 0, quizTotal: 3, quizCorrect: 3, minMargin: 25, grade: { score: 100 }, coolingWh: 0, orders: [], failure: null, labChanges: 0, stats: { airTime: 60, fastTime: 40 } };
   const got = badgesForFlight({ mission: missionById("first-delivery"), result: base, progress: prog });
   for (const id of ["liftoff", "signed-for", "clean-line", "gate-ace", "cool-head", "full-marks", "fan-free", "translational"]) assert.ok(got.includes(id), id);
-  assert.ok(!got.includes("street-king") && !got.includes("sand-runner"));
+  assert.ok(!got.includes("street-king"));
+  assert.equal(badgeById("sand-runner"), undefined, "Pyramid Run's badge left with the level");
   assert.ok(badgesForFlight({ mission: missionById("street-race"), result: { ...base, quizTotal: 0 }, progress: prog }).includes("street-king"));
-  assert.ok(!badgesForFlight({ mission: missionById("pyramid-run"), result: { ...base, place: 2 }, progress: prog }).includes("sand-runner"));
-  const failed = badgesForFlight({ mission: missionById("pyramid-run"), result: { ...base, delivered: false, failure: { kind: "thermal" }, grade: { score: 0 }, stats: { airTime: 2, fastTime: 0 } }, progress: prog });
+  assert.ok(!badgesForFlight({ mission: missionById("street-race"), result: { ...base, quizTotal: 0, place: 2 }, progress: prog }).includes("street-king"));
+  const failed = badgesForFlight({ mission: missionById("street-race"), result: { ...base, delivered: false, failure: { kind: "thermal" }, grade: { score: 0 }, stats: { airTime: 2, fastTime: 0 } }, progress: prog });
   assert.deepEqual(failed, ["hard-way"]);
   const rush = badgesForFlight({ mission: missionById("dinner-rush"), result: { ...base, quizTotal: 0, orders: [{ onTime: true }, { onTime: true }, { onTime: false }] }, progress: prog });
   assert.ok(!rush.includes("five-star"));
@@ -690,7 +696,8 @@ test("FT-05 is no longer a level: every level on the map is a flight, and Street
   assert.deepEqual(ROADMAP.map((r) => r.id).sort(), MISSIONS.map((m) => m.id).sort(), "one pin per level");
   assert.ok(MISSIONS.every((m) => !m.bench && m.route), "no workshop level left");
   const open = unlockedIds((id) => (id === "first-delivery" || id === "cool-budget" || id === "dinner-rush" ? 1 : 0));
-  assert.ok(open.has("street-race") && !open.has("canyon-run"));
+  assert.ok(open.has("street-race") && !open.has("fan-failure"));
+  assert.ok(!MISSIONS.some((m) => m.id === "canyon-run" || m.id === "pyramid-run"), "the two retired levels are gone");
 });
 
 test("Every Gram Counts badge: deliver any level with four sinks at or under FT-05's 95.04 g", async () => {
@@ -705,8 +712,8 @@ test("Every Gram Counts badge: deliver any level with four sinks at or under FT-
   assert.ok(Math.abs(g({ n_fins: 10, fin_height_mm: 10, pad_thickness_mm: 0.6 }) - 95.04) < 1e-9);
   assert.equal(award("first-delivery", { sinkMassG: g(BASELINE_DESIGN) }), false, "the baseline is too heavy");
   assert.equal(award("fan-failure", { sinkMassG: g({ n_fins: 10, fin_height_mm: 10, pad_thickness_mm: 0.6 }) }), true, "exactly on target counts");
-  assert.equal(award("pyramid-run", { sinkMassG: g({ n_fins: 8, fin_height_mm: 10, pad_thickness_mm: 0.3 }) }), true);
-  assert.equal(award("pyramid-run", { sinkMassG: 86.4, delivered: false, failure: { kind: "thermal" } }), false, "it has to deliver");
+  assert.equal(award("street-race", { sinkMassG: g({ n_fins: 8, fin_height_mm: 10, pad_thickness_mm: 0.3 }) }), true);
+  assert.equal(award("street-race", { sinkMassG: 86.4, delivered: false, failure: { kind: "thermal" } }), false, "it has to deliver");
   assert.equal(award(TEST_RANGE, { sinkMassG: 86.4 }), false, "a level, not the Test Lab");
   // and a real session reports the mass it flew
   const s = new Session(missionById("first-delivery"), { design: { n_fins: 10, fin_height_mm: 10, pad_thickness_mm: 0.6 } });

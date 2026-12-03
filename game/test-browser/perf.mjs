@@ -14,7 +14,7 @@ import { launch, startMission, SKIP } from "./harness.js";
 const SECONDS = Number(process.env.PERF_SECONDS ?? 10);
 // a Retina-class screen by default (device pixel ratio 2): High then renders at 1.5x
 const SIZE = { width: Number(process.env.PERF_W ?? 1440), height: Number(process.env.PERF_H ?? 900), dpr: Number(process.env.PERF_DPR ?? 2) };
-const RUNS = [["first-delivery", "Downtown"], ["cool-budget", "Mesa Heights"], ["dinner-rush", "Harbor at Night"], ["street-race", "Downtown, night"], ["canyon-run", "Midtown"], ["pyramid-run", "Pyramid Valley"], ["fan-failure", "Mesa, late sun"]];
+const RUNS = [["first-delivery", "New York"], ["cool-budget", "San Francisco"], ["dinner-rush", "Los Angeles"], ["street-race", "Paris, night"], ["fan-failure", "Giza"]];
 
 if (SKIP) { console.log(`perf skipped: ${SKIP}`); process.exit(0); }
 const h = await launch({ headless: false });

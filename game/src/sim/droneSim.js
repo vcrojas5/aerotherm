@@ -44,6 +44,7 @@ export class DroneSim {
     start = { x: 0, y: 0, z: 0, yaw: 0 },
     fanHealthAt = () => 1,
     coolingCharge = null,
+    wind = null,
   } = {}) {
     this.name = name;
     this.P = params;
@@ -59,6 +60,10 @@ export class DroneSim {
     this.status = STATUS.PARKED;
     this.failure = null;     // { kind, component, t, value, limit }
     this.fanHealthAt = fanHealthAt;
+    // Wind (flight.js F8): (x, y, z, t) -> air velocity {x, y, z} m/s, or
+    // null for calm air. Every drone in a session flies in the same field.
+    this.wind = wind;
+    this.windNow = null;     // the air velocity at the drone on the last step (HUD)
     // Cooling charge (a mission's fan energy budget, Wh; null = no limit).
     // The fans draw it down by exactly the cooling energy the model
     // integrates (y[6]); once it is spent they stop for the rest of the
@@ -150,7 +155,9 @@ export class DroneSim {
     // Roofs count as ground only when the drone is above them.
     const yPrev = this.flight.pos.y;
     const ground = world ? (x, z) => world.groundHeight(x, z, this.flight.pos.y, yPrev) : () => 0;
-    const throttle = stepFlight(this.flight, input, dt, this.P, ground);
+    const p0 = this.flight.pos;
+    const w = this.wind ? (this.windNow = this.wind(p0.x, p0.y, p0.z, this.t)) : null;
+    const throttle = stepFlight(this.flight, input, dt, this.P, ground, w);
     if (world?.collide) {
       // One bump per contact, not one per step spent against a wall: the
       // push-back frees the drone for a step or two, so touches less than
@@ -233,8 +240,12 @@ export class DroneSim {
   stepFall(dt, world = null) {
     if (!this.falling) return;
     const f = this.flight, v = f.vel, P = this.P;
-    const kD = (0.5 * P.system.air_density * FLIGHT.cdA * Math.hypot(v.x, v.y, v.z)) / aircraftMass(P);
-    v.x -= kD * v.x * dt; v.y += (-P.system.gravity - kD * v.y) * dt; v.z -= kD * v.z * dt;
+    // drag on the air-relative velocity (F8); calm air: u = v
+    const w = this.wind ? this.wind(f.pos.x, f.pos.y, f.pos.z, this.t + this.fallTime) : null;
+    const u = w ? { x: v.x - w.x, y: v.y - w.y, z: v.z - w.z } : v;
+    const kD = (0.5 * P.system.air_density * FLIGHT.cdA * Math.hypot(u.x, u.y, u.z)) / aircraftMass(P);
+    if (w) { v.x -= kD * u.x * dt; v.y += (-P.system.gravity - kD * u.y) * dt; v.z -= kD * u.z * dt; }
+    else { v.x -= kD * v.x * dt; v.y += (-P.system.gravity - kD * v.y) * dt; v.z -= kD * v.z * dt; }
     const prev = { ...f.pos };
     f.pos.x += v.x * dt; f.pos.y += v.y * dt; f.pos.z += v.z * dt;
     this.fallTime += dt;

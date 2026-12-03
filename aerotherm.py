@@ -27,7 +27,7 @@ import streamlit as st
 
 import plotly.graph_objects as go
 
-from live_engine import FlightTest
+from aerotherm_model.live_engine import FlightTest
 
 
 # ============================================================
@@ -3219,7 +3219,9 @@ if page == "02 / DESIGN TRIALS":
 
         ROOT
 
-        / "optimization_results"
+        / "results"
+
+        / "optimization"
 
         / "I5_geometry_all_designs.csv"
     )
@@ -3360,52 +3362,52 @@ if page == "03 / RESEARCH ARCHIVE":
     library = {
 
         "I1 / Cooling strategies": (
-            "investigation_results",
+            "investigations",
             "I1_cooling_strategy_temperatures.png"
         ),
 
         "I2 / Ambient temperature": (
-            "investigation_results",
+            "investigations",
             "I2_thermal_safety_margins.png"
         ),
 
         "I3 / Propulsion loading": (
-            "investigation_results",
+            "investigations",
             "I3_load_duration_temperature.png"
         ),
 
         "I4 / Operating envelope": (
-            "investigation_results",
+            "investigations",
             "I4_operating_envelope.png"
         ),
 
         "I5 / Geometry optimization": (
-            "optimization_results",
+            "optimization",
             "I5_geometry_pareto_front.png"
         ),
 
         "I6 / Controller optimization": (
-            "optimization_results",
+            "optimization",
             "I6_optimized_controller_comparison.png"
         ),
 
         "I7 / Cooling degradation": (
-            "investigation_results",
+            "investigations",
             "I7_cooling_degradation.png"
         ),
 
         "I8 / Second Law": (
-            "optimization_results",
+            "optimization",
             "I8_entropy_generation_breakdown.png"
         ),
 
         "V9 / Analytical verification": (
-            "validation_results_v2",
+            "validation",
             "V9_esc_sink_analytical.png"
         ),
 
         "V12 / System uncertainty": (
-            "validation_results_v2",
+            "validation",
             "V12_system_sensitivity_heatmap.png"
         )
     }
@@ -3419,7 +3421,7 @@ if page == "03 / RESEARCH ARCHIVE":
 
     folder, filename = library[selected]
 
-    image_path = ROOT / folder / filename
+    image_path = ROOT / "results" / folder / filename
 
     if image_path.exists():
 
@@ -3593,8 +3595,6 @@ GAME_MISSIONS = {
     "cool-budget": "Cool on a Budget",
     "dinner-rush": "Dinner Rush",
     "street-race": "Street Race",
-    "canyon-run": "Canyon Run",
-    "pyramid-run": "Pyramid Run",
     "fan-failure": "Fan Failure",
 }
 

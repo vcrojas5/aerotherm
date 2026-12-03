@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from parameters import (
+from aerotherm_model.parameters import (
     SYSTEM,
     BATTERY,
     MOTOR,
@@ -20,16 +20,16 @@ from parameters import (
     HEATSINK
 )
 
-from model import (
+from aerotherm_model.model import (
     CoolingControl,
     simulate,
     summarize
 )
 
-from live_engine import FlightTest
+from aerotherm_model.live_engine import FlightTest
 
 
-OUT = Path(__file__).resolve().parent / "final_analysis_results"
+OUT = Path(__file__).resolve().parents[1] / "results" / "final_analysis"
 
 OUT.mkdir(exist_ok=True)
 

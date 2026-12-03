@@ -23,7 +23,7 @@ const STEPS = [
     done: (c) => c.s.player.flight.airborne && c.s.player.flight.pos.y > 4 && Math.hypot(c.s.player.flight.vel.x, c.s.player.flight.vel.z) > 5 },
   { id: "gate", title: "Quiz gates", body: "Every gate asks a question. Fly through the ring with the right answer: A, B or C. The cyan arrows point the way.", focus: ".quiz",
     done: (c) => c.s.playerRacer.nextGate >= 1 },
-  { id: "gauge", title: "Watch the heat", body: "This bar shows your hottest part, live from the thermal model. If it fills up to the limit, the flight ends.", focus: ".statusbar .sb-heat",
+  { id: "gauge", title: "Watch the heat", body: "This drone shows every part's heat, live from the thermal model. If any part reaches its limit, it cuts out and you fall.", focus: ".drone-dia",
     done: (c) => c.elapsed > 7 },
   { id: "telemetry", title: "Live telemetry", body: "Press <kbd>T</kbd> for every reading the model computes: thrust, pressure, heat in and out. <kbd>T</kbd> again closes it.", focus: null,
     done: (c) => c.hud.side === "telemetry" },

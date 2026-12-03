@@ -22,14 +22,14 @@ describe("How to play card", { skip: SKIP, timeout: 3 * 60 * 1000 }, () => {
 
   test("first flight of a level: the card holds the start, Space starts the lights; not shown again", async () => {
     const page = await h.page({ width: 1440, height: 900, storage: RETURNING, howto: true });
-    await begin(page, "pyramid-run");
+    await begin(page, "street-race");
     await page.waitForSelector(".howto .ht-card");
     const a = await state(page);
     assert.equal(a.st, "howto");
     const text = await page.$eval(".howto", (e) => e.innerText);
     assert.match(text, /How to play/i);
     assert.match(text, /Motors over 80/);
-    assert.match(text, /fans don't cool the motors/);
+    assert.match(text, /fans can't cool the motors/);
     await sleep(800);
     const b = await state(page);
     assert.equal(b.t, a.t, "no physics while the card is up");
@@ -42,9 +42,9 @@ describe("How to play card", { skip: SKIP, timeout: 3 * 60 * 1000 }, () => {
     assert.equal(c.card, false);
     assert.equal(c.st, "play");
     assert.ok(c.cd !== null && c.cd > 0, "the start lights begin");
-    assert.equal(await page.evaluate(() => window.__aerotherm.progress.howtoSeen("pyramid-run")), true);
+    assert.equal(await page.evaluate(() => window.__aerotherm.progress.howtoSeen("street-race")), true);
     // the second time you fly it: straight to the lights
-    await begin(page, "pyramid-run");
+    await begin(page, "street-race");
     await sleep(300);
     const d = await state(page);
     assert.equal(d.card, false);

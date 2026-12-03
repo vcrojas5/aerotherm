@@ -16,7 +16,7 @@ import pandas as pd
 
 from scipy.integrate import solve_ivp
 
-from parameters import (
+from aerotherm_model.parameters import (
     SYSTEM,
     BATTERY,
     MOTOR,
@@ -26,7 +26,7 @@ from parameters import (
     FLIGHT_PROFILE
 )
 
-from model import (
+from aerotherm_model.model import (
     CoolingControl,
     rates,
     simulate

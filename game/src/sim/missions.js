@@ -5,6 +5,8 @@
 // altered for gameplay.
 // ============================================================
 
+import { LA_STOPS } from "../locations/los-angeles.js";
+
 // ---------------------------------------------------------------- routes
 // Every route runs along the streets of its district (see the map's grid
 // in maps.js): gates sit on street centre lines, every turn is at an
@@ -49,6 +51,31 @@ export const ROUTE_FIRST = {
   finish: { x: 250, z: -455, roof: 30, size: 44 },
 };
 
+// New York (src/locations/new-york.js; avenues every 100 m on x, streets
+// every 70 m on z): First Delivery through a compact Midtown, about 1 km.
+// Up 5th Avenue from the Flatiron past the Statue of Liberty (Madison
+// Square) to the Empire State; west along 34th St through the giant
+// burger float in front of Macy's; north up 7th Avenue through Times
+// Square; east along 50th St between Radio City and 30 Rock; north up
+// 5th past St Patrick's to Grand Army Plaza; land on the hospital roof
+// facing Central Park. Every gate is a quiz gate at an intersection, and
+// each turn is one city block or two after the last.
+export const ROUTE_NEW_YORK = {
+  start: { x: 0, z: 0 },
+  quizPlaza: { before: 25, after: 4, half: 25 },
+  yard: 20,
+  // Times Square: the open bowtie on 7th Avenue between 42nd and 47th
+  plazas: [{ x: -200, z: -281, w: 72, d: 122 }],
+  gates: [
+    { x: 0, y: 18, z: -140, quiz: 0 },        // 5th Ave & 34th: the Empire State on your left
+    { x: -200, y: 18, z: -140, quiz: 1 },     // 7th Ave & 34th, past the burger (18 m: through its middle)
+    { x: -200, y: 20, z: -350, quiz: 2 },     // Times Square, north end (TKTS steps)
+    { x: 0, y: 20, z: -350, quiz: 3 },        // 5th Ave & 50th: St Patrick's ahead
+    { x: 0, y: 22, z: -490, quiz: 4 },        // Grand Army Plaza, 59th St
+  ],
+  finish: { x: 45, z: -530, roof: 30, size: 40 },
+};
+
 // Downtown: Street Race, one lap of three gates (about 1.1 km): up the
 // avenue, a long boost straight across, down the next avenue, then the
 // home straight back past the start to the hospital roof.
@@ -58,6 +85,23 @@ export const ROUTE_STREET_CIRCUIT = {
     { x: 0, y: 20, z: -210 }, { x: 300, y: 22, z: -210 }, { x: 300, y: 20, z: 0 },
   ],
   finish: { x: -50, z: -35, roof: 26, size: 40 },
+};
+
+// Paris (src/locations/paris.js): Street Race, one lap of four gates
+// (about 1.4 km) from the Esplanade des Invalides: north over the Pont
+// Alexandre III to the Champs-Élysées (G1), west along the Champs under
+// the giant baguette and through the Arc de Triomphe's great vault (G2,
+// just past its west face), south past the Trocadéro and over the Pont
+// d'Iéna into the Eiffel Tower (G3, under its first floor, between the
+// four pillars), a turn inside the tower, the home straight east to the
+// finish arch (G4) and down onto the start pad. The home straight is a
+// 30 m boulevard: you leave the tower's turn a few metres off its line.
+export const ROUTE_PARIS_LAP = {
+  start: { x: 0, z: 40 },
+  gates: [
+    { x: 0, y: 18, z: -300 }, { x: -300, y: 15, z: -300 }, { x: -300, y: 18, z: 0 }, { x: -40, y: 14, z: 0 },
+  ],
+  finish: { x: 0, z: 40, roof: 0, kind: "hub" },
 };
 
 // Mesa Heights (avenues every 90 m, streets every 60 m): a tour of the
@@ -74,56 +118,70 @@ export const ROUTE_MESA_TOUR = {
   finish: { x: -45, z: 90, roof: 26, size: 40 },
 };
 
-// Mesa Heights: the relay leg for Fan Failure (about 1.9 km) through the
-// new town to the desert hospital. Level on purpose (20-26 m): the
-// challenge is the time the ESCs spend without fans, not climbing.
-export const ROUTE_RELAY = {
-  start: { x: 0, z: 0 },
+// San Francisco (src/locations/san-francisco.js; N-S streets every 110 m,
+// E-W every 75 m): the relay for Cool on a Budget, about 2.5 km, in the
+// afternoon sea breeze from the west-north-west. Past the Painted Ladies,
+// up Steiner under an AI billboard and through another's hoop, west along
+// the Marina INTO the wind (under a third billboard), under the Golden
+// Gate's deck over Fort Point and between the south tower's legs in the
+// gap wind, across the bay with the wind behind you, over the giant bread
+// bowl on Hyde Street Pier (quiz), up Hyde with the cable cars to the top
+// of Lombard, down the crooked block, along Columbus through Washington
+// Square (quiz) straight at the Transamerica Pyramid, down Montgomery
+// under two more billboards and through a third's slot to the hospital
+// roof. Gates in the city stay at 12-16 m (the street walls are 20 m and
+// up); the hill gates sit 10-13 m above the street, and every gate after
+// a hilltop is above the hilltop street, so a pilot who drops toward the
+// next gate never lands on the hill by mistake.
+export const ROUTE_SAN_FRANCISCO = {
+  start: { x: -55, z: 0 },                    // Alamo Square, facing the Painted Ladies
   gates: [
-    { x: 0, y: 22, z: -180 },
-    { x: 180, y: 22, z: -180 },
-    { x: 180, y: 24, z: -420 },
-    { x: 450, y: 22, z: -420 },
-    { x: 450, y: 24, z: -660 },
-    { x: 270, y: 22, z: -660 },
-    { x: 270, y: 24, z: -840 },
+    { x: 0, y: 12, z: -75 },                  // Steiner & Hayes, past the Ladies
+    { x: 0, y: 13, z: -190 },                 // under the first AI billboard
+    { x: 0, y: 14, z: -340 },                 // through the hoop billboard
+    { x: 0, y: 14, z: -450, quiz: 0 },        // Marina Green
+    { x: -200, y: 14, z: -450 },              // into the wind, under the Marina billboard
+    { x: -330, y: 22, z: -450 },              // under the bridge approach
+    { x: -330, y: 26, z: -580 },              // over Fort Point, between the south tower's legs
+    { x: -330, y: 24, z: -660 },
+    { x: -80, y: 22, z: -660 },               // across the bay, wind behind you, Alcatraz ahead
+    { x: 220, y: 22, z: -660 },
+    { x: 220, y: 29, z: -545, quiz: 1 },      // over the chowder, under the lid
+    { x: 220, y: 35, z: -430 },               // up Hyde with the cable cars
+    { x: 220, y: 39, z: -375 },               // Hyde & Lombard, the top of Russian Hill
+    { x: 275, y: 30, z: -375 },               // low over the switchbacks
+    { x: 330, y: 16, z: -375 },               // Leavenworth, the bottom of the crooked block
+    { x: 440, y: 14, z: -300, quiz: 2 },      // Columbus Ave, Washington Square
+    { x: 550, y: 14, z: -225 },               // Columbus ends at the Pyramid
+    { x: 550, y: 16, z: -60 },                // the billboard slot on Montgomery
+    { x: 550, y: 16, z: 0 },                  // past the hospital, under the tallest tower
   ],
-  finish: { x: 315, z: -870, roof: 28, size: 42 },
+  finish: { x: 600, z: -40, roof: 20, size: 40 },
 };
 
-// Midtown: down the avenues and streets of a skyscraper canyon, one
-// diagonal cut, and up to a hospital helipad 60 m above the street.
-// Every 90 degree turn is at an intersection where an overshoot runs on
-// into open street, never into a corner (the diagonal joins the avenue
-// it is already heading up).
-// Every gate sits on a street centre line (avenues every 150 m on x,
-// streets every 80 m on z); the lane is cleared only 6 m either side,
-// so the towers stand right at the kerb.
-export const ROUTE_CANYON = {
+// Giza (src/locations/giza.js): the relay leg for Fan Failure, seven
+// gates, each at a monument: past the face of the (twice life-size)
+// Sphinx, through the loop of a giant gold ankh standing between Khufu
+// and Khafre, round Khafre and across into the gap between it and
+// Menkaure, where two Horus falcons guard the way, through
+// the gateway of Pylon I (the same straight line runs down the
+// hypostyle hall's nave, out through Pylon III, between obelisks,
+// between the colossi of Bastet and Anubis and past Tutankhamun's mask),
+// through the sun disk of Ra that the scarab Khepri rolls, and down the
+// village lane to the hospital on the Nile.
+export const ROUTE_GIZA = {
   start: { x: 0, z: 0 },
-  corridor: 6,
+  yard: 20,
   gates: [
-    { x: 0, y: 24, z: -200 }, { x: 0, y: 30, z: -400 }, { x: 150, y: 26, z: -400 },
-    { x: 300, y: 32, z: -400 }, { x: 300, y: 28, z: -640 }, { x: 225, y: 40, z: -760 },
-    { x: 150, y: 34, z: -880 }, { x: 150, y: 30, z: -1120 }, { x: 0, y: 26, z: -1120 },
+    { x: -10, y: 32, z: -200 },    // past the Sphinx's face, at eye level, just off its shoulder
+    { x: 85, y: 32, z: -480 },     // through the gold ankh between Khufu and Khafre
+    { x: 85, y: 24, z: -700 },     // round Khafre, past the camel caravan
+    { x: -175, y: 24, z: -630 },   // into the gap between Khafre and Menkaure, by the Horus falcons
+    { x: -175, y: 20, z: -485 },   // Pylon I's gateway, then straight down the temple and the avenue of the gods
+    { x: -175, y: 20, z: -75 },    // through Ra's sun disk
+    { x: -175, y: 16, z: 150 },    // down the village lane
   ],
-  finish: { x: -75, z: -1240, roof: 60 },
-};
-
-// Pyramid Valley: through the river town's lanes (avenues every 62 m,
-// streets every 48 m), out between two obelisks, through the gap between
-// the two great pyramids, straight on over the small pyramid's tip (the
-// next gate is dead ahead, so nobody turns while over its faces) and
-// down to the desert clinic.
-export const ROUTE_PYRAMIDS = {
-  start: { x: 0, z: 0 },
-  corridor: 6,    // the lanes are 14 m wide: keep the buildings at the kerb
-  gates: [
-    { x: 0, y: 18, z: -144 }, { x: 124, y: 20, z: -144 }, { x: 124, y: 22, z: -336 },
-    { x: 124, y: 26, z: -470, quiz: 0 }, { x: -30, y: 34, z: -760, quiz: 1 },
-    { x: -150, y: 82, z: -1150 }, { x: -226, y: 28, z: -1398, quiz: 2 },
-  ],
-  finish: { x: -170, z: -1580, roof: 16 },
+  finish: { x: -120, z: 210, roof: 40, size: 26 },   // the hospital tower on the Nile, beside the lane; its helipad is 40 m up
 };
 
 // Harbor at Night: food delivery between the rooftops of the waterfront
@@ -143,6 +201,21 @@ export const ROUTE_HARBOR_DELIVERY = {
   finish: { x: 0, z: 0, roof: 0, kind: "hub" },
 };
 
+// Los Angeles at night (src/locations/los-angeles.js): Dinner Rush's
+// food relay, about 1.7 km. From the depot to the taco shack on Santa
+// Monica Pier, through the Ferris wheel to the lifeguard HQ on the sand,
+// up Windward Ave under the VENICE sign to the donut drive-in, out through
+// the giant donut and over the freeway stack to the lofts, up to the hot
+// dog stand on Hollywood Boulevard, past the HOLLYWOOD letters to the
+// villa on the hill, and back down to the depot. The stops come from the
+// map file, so the pads and the scenery round them cannot drift apart.
+export const ROUTE_LA_DELIVERY = {
+  start: { x: LA_STOPS.hub.x, z: LA_STOPS.hub.z },
+  gates: [],
+  stops: ["r1", "h1", "r2", "h2", "r3", "h3"].map((id) => ({ ...LA_STOPS[id] })),
+  finish: { x: LA_STOPS.hub.x, z: LA_STOPS.hub.z, roof: 0, kind: "hub" },
+};
+
 // ---------------------------------------------------------------- delivery
 
 // The drone always carries its insulated delivery pod with winch,
@@ -159,34 +232,34 @@ export const DINNER_RUSH = {
   hold: 3.0,                                  // s inside the zone to winch an order up or down
   zone: { radius: 5, maxHeight: 14, maxSpeed: 1.5 }, // m, m above the roof, m/s
   orders: [
-    { id: "o1", from: "r1", to: "h1", item: "Three bowls of ramen", mass: 1.6, promise: 45 },
-    { id: "o2", from: "r2", to: "h2", item: "Two large pizzas", mass: 1.1, promise: 45 },
-    { id: "o3", from: "r3", to: "h3", item: "A box of pastries", mass: 0.6, promise: 45 },
+    { id: "o1", from: "r1", to: "h1", item: "Fish tacos for the night shift", mass: 1.6, promise: 45 },
+    { id: "o2", from: "r2", to: "h2", item: "A dozen donuts and two coffees", mass: 1.1, promise: 45 },
+    { id: "o3", from: "r3", to: "h3", item: "Two chili dogs", mass: 0.6, promise: 45 },
   ],
 };
 
 // ---------------------------------------------------------------- missions
 
-const PAR_FIRST = 80;   // s: a quick keyboard pilot takes 78-82 s (test/playability.test.js)
+const PAR_FIRST = 90;   // s: a quick keyboard pilot takes 88-91 s over New York's 1 km (test/location-new-york.test.js)
 
 export const MISSIONS = [
   {
     id: "first-delivery",
     // the project website's Flight Test page this level is built on
     victoria: { code: "FT-01", name: "Nominal conditions" },
-    map: "downtown",
+    map: "new-york",
     title: "First Delivery",
-    tagline: "Learn the controls and the heat paths on a mild day.",
+    tagline: "Learn the controls and the heat paths on a mild day in Midtown Manhattan.",
     ambient: 25,
     payload: 2.0,
-    route: ROUTE_FIRST,
+    route: ROUTE_NEW_YORK,
     rivals: [],
     quiz: ["heat-source", "fan-law", "first-law", "bernoulli", "payload"],
     defaultStrategy: "Optimized",
     timeLimit: 300,
     par: PAR_FIRST,
     brief: [
-      "Five quiz gates, one block apart, then land on the hospital roof.",
+      "Five quiz gates through Midtown, from the Empire State to Central Park, then land on the hospital roof.",
       "Every gate asks a question: fly through the ring with the right answer, A, B or C.",
       "Watch the heat bar. Going over any limit ends the mission.",
     ],
@@ -199,30 +272,46 @@ export const MISSIONS = [
   {
     id: "cool-budget",
     victoria: { code: "FT-02", name: "Into the heat" },
-    map: "mesa",
+    map: "san-francisco",
     title: "Cool on a Budget",
-    tagline: "The project's research question as a mission: keep the ESCs safe on a small cooling charge.",
+    tagline: "A San Francisco heatwave, a stiff sea breeze and a 25 mWh cooling charge: keep the ESCs safe all the way across town.",
+    // 35 °C downtown: a hot September afternoon (Victoria's FT-02 air
+    // temperature; San Francisco's record is 41 °C / 106 °F, 1 Sept 2017).
     ambient: 35,
-    payload: 2.5,
-    route: ROUTE_MESA_TOUR,
+    payload: 2.1,
+    route: ROUTE_SAN_FRANCISCO,
     rivals: [],
     quiz: ["fans-cool", "sssf", "ambient"],
-    // Relay: the drone has just flown 11 minutes of cruise at 35 °C with
-    // its fans off (simulated in the model), so its ESCs start hot. The
-    // fans now run on a 25 mWh cooling charge. Measured with the keyboard
-    // pilot (test/playability.test.js): fans off cut out at about 2:15;
-    // Max empties the charge in 48 s and cuts out at about 3:05; Auto (at
-    // most 50 % fan speed, so at most 1/8 of the power) lands at about
-    // 3:50 with 15 mWh left. The motors stay 8 °C under their limit.
-    prewarm: { seconds: 660, strategy: "Passive", speed: 0.8 },
+    // Relay: the drone has just flown 11 min 40 s of cruise at 35 °C with
+    // its fans off (simulated in the model, in calm air), so its ESCs start
+    // at 75.4 °C. The fans now run on a 25 mWh cooling charge. The map's
+    // sea breeze (from 285 deg, 5 m/s at 10 m, gusts +-30 %, 1.35x through
+    // the Golden Gate; flight.js F8) acts on every drone: on the upwind
+    // Marina leg the keyboard pilot draws 18 % more electrical power than
+    // in calm air (844 W vs 717 W); the downwind bay leg is within 3 % of
+    // calm (at full speed a tailwind lowers the airspeed toward the
+    // drone's minimum-power speed, which saves almost nothing). Payload
+    // 2.1 kg (the desert tour carried 2.5 kg: in this wind and on these
+    // hills the same parcel leaves no fan strategy that earns the stars).
+    // Measured with the keyboard pilot (test/playability.test.js, seeds
+    // 7919/15838/23757, corners 8): fans off cut out at 2:15-2:24 and the
+    // drone falls 12-27 m; Max empties the charge in 48 s and cuts out at
+    // 2:54-3:03; Auto (at most 50 % fan speed, so at most 1/8 of the power)
+    // lands at 3:30-3:41 with 15-16 mWh left and the ESCs 6.9-7.5 °C under
+    // their limit; saving the charge until the heat beep (77 °C, 13 s in)
+    // then Auto keeps 6.5-6.8 °C; a sloppy pilot on Auto lands 24-45 s
+    // later and 4.8-5.8 °C under (no ESC star). The motors stay 8 °C under
+    // their limit.
+    prewarm: { seconds: 700, strategy: "Passive", speed: 0.8 },
     coolingCharge: 0.025,
     defaultStrategy: "Passive",
     timeLimit: 480,
-    par: 220,
+    par: 215,
     brief: [
-      "Take over a hot drone and fly one lap of the desert town. Its fans run on a 25 mWh cooling charge.",
-      "The last pilot flew 11 minutes with the fans off, so the ESCs start hot. When they near 85 °C, turn the fans on.",
+      "Take over a hot drone in a San Francisco heatwave and fly it across town to the hospital. Its fans run on a 25 mWh cooling charge.",
+      "The last pilot flew almost 12 minutes with the fans off, so the ESCs start hot. When they near 85 °C, turn the fans on.",
       "Max drains the charge at least 8 times faster than Auto, for little extra cooling. An empty charge stops the fans.",
+      "The sea breeze blows in through the Golden Gate: holding your speed into it takes more power, so more heat.",
     ],
     stars: [
       { label: "Deliver without a cut-out", test: (r) => r.delivered },
@@ -233,32 +322,35 @@ export const MISSIONS = [
   {
     id: "dinner-rush",
     victoria: { code: "FT-04", name: "Endurance limit" },
-    map: "harbor",
+    map: "los-angeles",
     title: "Dinner Rush",
-    tagline: "A warm night, three restaurant orders, three hungry customers, and half a battery.",
+    tagline: "A warm LA night: tacos on Santa Monica Pier, donuts in Venice, hot dogs in Hollywood, and half a battery.",
     ambient: 30,
     payload: DELIVERY_POD_KG,
-    route: ROUTE_HARBOR_DELIVERY,
+    route: ROUTE_LA_DELIVERY,
     delivery: DINNER_RUSH,
     rivals: [],
     quiz: [],
     defaultStrategy: "Optimized",
     // Relay (Victoria's FT-04, "Endurance limit": 30 °C, where the battery
     // reserve, not the heat, ends a long flight). This drone has been on
-    // the evening shift for 12 minutes (simulated in the model), so it
-    // starts with 53 % charge, and the power is cut at the 20 % reserve.
-    // Measured with the keyboard pilot (test/playability.test.js): a quick
-    // pilot uses about 18 % and lands with 35 %; a sloppy one who hovers
-    // over every pad uses about 28 %; one who also loiters runs out.
-    prewarm: { seconds: 720, strategy: "Optimized", speed: 0.8 },
+    // the evening shift for nearly 13 minutes (765 s, simulated in the
+    // model), so it starts with about half its charge, and the power is cut
+    // at the 20 % reserve. Measured with the keyboard pilot on the LA route
+    // (1.7 km, six pads; test/playability.test.js): a quick pilot takes
+    // 3:29 and lands with 33 % (uses about 18 %), flying through the Ferris
+    // wheel on the way; a sloppy one lands with 31-32 %; a sloppy pilot who
+    // hovers over the pads and then 45 s over the depot lands with 21-24 %
+    // (no battery star); hovering 2 minutes there, the power is cut.
+    prewarm: { seconds: 765, strategy: "Optimized", speed: 0.8 },
     endurance: true,
     timeLimit: 600,
     par: 330,
     brief: [
       "Pick up each order at its restaurant and drop it on the customer's roof, then fly back to the hub.",
-      "You take over mid-shift: 12 minutes flown, about half the battery left. At the 20 % reserve the battery cuts the power.",
+      "You take over mid-shift: nearly 13 minutes flown, about half the battery left. At the 20 % reserve the battery cuts the power.",
       "To pick up or drop off, land on the pad (or hover low over it) for three seconds while the winch works. Landed, the motors stop and use nothing.",
-      "Hovering and climbing drain the battery fastest, and every order adds real mass. Cruise above 25 m: rooftops along the way reach 24 m.",
+      "Hovering and climbing drain the battery fastest, and every order adds real mass. A straight line from pad to pad at 26-32 m is clear all the way, and it threads the giant Ferris wheel. Lower down, dive under the VENICE sign and the clapperboard, leave the donut stand through the donut's hole, and look up at the villa: the HOLLYWOOD letters are big enough to fly through.",
     ],
     stars: [
       { label: "Deliver all three orders and return", test: (r) => r.delivered },
@@ -269,31 +361,30 @@ export const MISSIONS = [
   },
   {
     id: "street-race",
-    map: "downtown",
+    map: "paris",
     title: "Street Race",
-    tagline: "One lap of downtown on a 38 °C heatwave night, against four drones. Boost wins races and cooks motors.",
+    tagline: "One lap of Paris on a 38 °C heatwave night: through the Eiffel Tower, under a giant baguette, against four drones. Boost wins races and cooks motors.",
     ambient: 38,
     payload: 3.0,
-    route: ROUTE_STREET_CIRCUIT,
+    route: ROUTE_PARIS_LAP,
     // Every drone has flown a 4-minute warm-up lap (simulated in the
-    // model, each with its own fans), so the motors start warm and one lap
-    // is enough for boost to matter. Measured (test/playability.test.js):
-    // boosting the whole way cuts the motors out at about 66 s; boosting on
-    // the straights wins at about 78 °C of 80; no boost loses to Blaze.
+    // model, each with its own fans), so the motors start warm (67 °C) and
+    // one lap is enough for boost to matter. Measured with the keyboard
+    // pilot (test/playability.test.js; corners 8 m/s, seeds 7919/15838/23757):
+    // boosting the whole way cuts the motors out at 65-76 s; boosting on
+    // the straights wins in 88-91 s with the motors at 78.9-79.3 °C of 80;
+    // no boost finishes in 101-104 s and beats Blaze (102 s) once in three;
+    // Drift is last (172 s). A sloppy pilot finishes too (podium, no bumps).
     prewarm: { seconds: 240, strategy: "Optimized", speed: 0.8 },
-    // a night race: lit windows, street lamps, headlights (look only)
-    theme: {
-      skyTop: 0x0b1430, skyLow: 0x313656, sun: 0xb8c8ff, sunIntensity: 0.85, hemiSky: 0x5a6a9a, hemiGround: 0x1c1a22, hemiIntensity: 0.9,
-      exposure: 1.25, ground: "#3b3f48", asphalt: "#1f2126", windowColor: "#2c3442", litWindows: true, litIntensity: 1.1, night: true, fogFar: 1300,
-    },
+    // a night race (look only): the Paris map is lit for it (src/locations/paris.js)
     boost: true,
     rivals: ["blaze", "frost", "volt", "drift"],
     quiz: [],
     defaultStrategy: "Optimized",
     timeLimit: 600,
-    par: 85,
+    par: 92,
     brief: [
-      "Hold B to boost from 16 to 24 m/s. Without it, Blaze is just faster.",
+      "Through the Mona Lisa's frame, under the baguette, through the Arc and the Eiffel Tower, and home under the croissant. Hold B to boost from 16 to 24 m/s: without it, Blaze is just faster.",
       "Every drone flew a warm-up lap, so the motors start warm. Air drag takes power that grows with the cube of speed: at 24 m/s the motors make about 70 % more heat.",
       "Boost on the long straights, ease off for the corners. Boost the whole way and the motors cut out before the finish.",
     ],
@@ -304,64 +395,17 @@ export const MISSIONS = [
     ],
   },
   {
-    id: "canyon-run",
-    map: "midtown",
-    title: "Canyon Run",
-    tagline: "Race Blaze and Frost down Midtown's street canyons to a helipad 60 m up.",
-    ambient: 30,
-    payload: 2.0,
-    route: ROUTE_CANYON,
-    rivals: ["blaze", "frost"],
-    quiz: [],
-    defaultStrategy: "Optimized",
-    timeLimit: 480,
-    par: 160,
-    brief: [
-      "Stay in the street canyon: the towers are taller than the gates, and some rise above the 120 m flight limit.",
-      "Every bump into a wall stops you dead. Slow down before each corner.",
-      "The finish is a rooftop 60 m up. Climbing costs power: lift times climb speed.",
-    ],
-    stars: [
-      { label: "Finish the race", test: (r) => r.delivered },
-      { label: "No bumps", test: (r) => r.delivered && r.bumps === 0 },
-      { label: "Win", test: (r) => r.delivered && r.place === 1 },
-    ],
-  },
-  {
-    id: "pyramid-run",
-    map: "pyramids",
-    title: "Pyramid Run",
-    tagline: "42 °C, a 3.5 kg crate, and a gate over the tip of the smallest pyramid.",
-    ambient: 42,
-    payload: 3.5,
-    route: ROUTE_PYRAMIDS,
-    rivals: ["blaze", "frost"],
-    quiz: ["payload", "climb-power", "translational-lift"],
-    defaultStrategy: "Optimized",
-    timeLimit: 480,
-    par: 170,
-    brief: [
-      "Weave out of the river town, then fly between the two big pyramids: they are taller than the 120 m flight limit.",
-      "A gate floats above the small pyramid's tip, 82 m up. With 3.5 kg aboard, that climb leaves the motors little to spare.",
-      "In 42 °C air the motors can only shed heat to air that is already hot. Fly a tight line: every extra second aloft heats them more.",
-    ],
-    stars: [
-      { label: "Deliver without overheating", test: (r) => r.delivered },
-      { label: "Beat both rivals", test: (r) => r.delivered && r.place === 1 },
-      { label: "Keep the motors 3 °C below their limit", test: (r) => r.delivered && r.peakMargins.find((m) => m.label === "Motor").margin >= 3 },
-    ],
-  },
-  {
     id: "fan-failure",
     victoria: { code: "FT-03", name: "Loss of cooling" },
-    map: "mesa",
+    map: "giza",
     title: "Fan Failure",
-    tagline: "A hot drone, a run through town to the hospital, and fans that won't last.",
+    tagline: "A hot drone, seven gates through the monuments of Giza, a hospital on the Nile, and fans that won't last.",
     ambient: 43,
-    payload: 1.8,
-    route: ROUTE_RELAY,
-    // late afternoon, the hottest hour: a low sun and long shadows (look only)
-    theme: { skyTop: 0x5b78a8, skyLow: 0xf2b27a, sun: 0xffb06a, sunIntensity: 2.3, sunDir: [0.78, 0.22, -0.48], hemiSky: 0xf1c8a0, hemiGround: 0x6a4a34, exposure: 1.05 },
+    // a 2.0 kg medical parcel: with Giza's smooth, straight legs this is
+    // what makes the ESCs (not the motors) the limit, as on the old route
+    payload: 2.0,
+    route: ROUTE_GIZA,
+    // (the late-afternoon light, the hottest hour, is the Giza map's own theme)
     rivals: [],
     quiz: [],
     defaultStrategy: "Optimized",
@@ -369,14 +413,24 @@ export const MISSIONS = [
     // game simulates that leg for its starting state. Then, 10 s after
     // you lift off, both cooling fans fail for good (Victoria's FT-03,
     // "Loss of cooling", made permanent).
+    // Measured with the keyboard pilot (test/playability.test.js, corners 8;
+    // 20 seeds, the test's three among them): a quick pilot lands in
+    // 2:19-2:26 with every star, the ESCs peaking at 80.9-81.8 °C (81.2-81.7
+    // on the test's seeds) and the motors at most 75.5 °C; a sloppy pilot
+    // takes 2:28-2:52, peaks at 82.5-85 °C and loses a star in 18 of 20
+    // runs (overheats in 2; the old Mesa route: 1 in 10 kept every star);
+    // hovering after the fans die cooks the ESCs in about 3:27; a minute's
+    // wait on the pad (fans still working) cools them by 2-4 °C but
+    // costs the time star. (A longer prewarm does not heat the ESCs much
+    // more; it runs the battery down to the 20 % reserve.)
     prewarm: { seconds: 900, strategy: "Optimized", speed: 0.8 },
     fanFailAfter: 10,
     timeLimit: 600,
     par: 180,
     brief: [
-      "You take over at a relay pad. This drone has just flown 15 minutes across the desert at 43 °C, so its electronics start hot.",
-      "Something is wrong with the cooling fans. When they fail, the ESCs can only shed heat by natural convection.",
-      "Fast, level flight needs the least power. Hovering and climbing heat the ESCs fastest.",
+      "You take over at a relay pad by the Sphinx. This drone has just flown 15 minutes across the desert at 43 °C, so its electronics start hot.",
+      "Fly past the Sphinx's face, through the gold ankh between the pyramids, through the temple, through Ra's sun disk and down the village lane to the hospital on the Nile.",
+      "Something is wrong with the cooling fans. When they fail, the ESCs can only shed heat by natural convection. Fast, level flight needs the least power; hovering and climbing heat the ESCs fastest.",
     ],
     stars: [
       { label: "Deliver without overheating", test: (r) => r.delivered },

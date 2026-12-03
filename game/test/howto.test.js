@@ -30,10 +30,9 @@ test("the cards state each level's real numbers and the part that ends it", () =
   assert.match(card("dinner-rush").lose, /20 %/);
   assert.match(card("street-race").situation, /5 drones/);
   assert.ok(card("street-race").keys.some(([k]) => k === "B"));
-  // Pyramid Run is motor-limited, and the fans don't cool the motors
-  assert.match(card("pyramid-run").situation, /42 °C/);
-  assert.match(card("pyramid-run").lose, /Motors over 80/);
-  assert.match(card("pyramid-run").tip, /fans don't cool the motors/);
+  // the race is motor-limited, and the fans don't cool the motors
+  assert.match(card("street-race").lose, /Motors over 80/);
+  assert.match(card("street-race").tip, /fans can't cool the motors/);
   assert.match(card("fan-failure").situation, /10 s after take-off/);
   assert.match(card("fan-failure").lose, /ESCs over 85/);
 });
@@ -42,12 +41,12 @@ test("seen flags persist per level, and a corrupt entry reads as unseen", () => 
   const mem = {};
   const store = { getItem: (k) => mem[k] ?? null, setItem: (k, v) => { mem[k] = String(v); }, removeItem: (k) => { delete mem[k]; } };
   const p = new Progress(store);
-  assert.equal(p.howtoSeen("pyramid-run"), false);
-  p.markHowtoSeen("pyramid-run");
-  assert.equal(new Progress(store).howtoSeen("pyramid-run"), true);
+  assert.equal(p.howtoSeen("fan-failure"), false);
+  p.markHowtoSeen("fan-failure");
+  assert.equal(new Progress(store).howtoSeen("fan-failure"), true);
   assert.equal(new Progress(store).howtoSeen("street-race"), false);
   const bad = JSON.parse(mem[Object.keys(mem)[0]]); bad.howtoSeen = [1, 2];
   mem[Object.keys(mem)[0]] = JSON.stringify(bad);
-  assert.equal(new Progress(store).howtoSeen("pyramid-run"), false);
+  assert.equal(new Progress(store).howtoSeen("fan-failure"), false);
   assert.ok(new Progress(store).markHowtoSeen("street-race"));
 });
