@@ -247,9 +247,12 @@ export const ROUTE_HARBOR_DELIVERY = {
 // the A/B/C rings at 30 m, over the 26 m rooftops by the legs.
 // Prof. Penkova's order comes first (the burger stand, then her class at USC),
 // then the pier, the donut drive-in and Hollywood as before.
-const LA_LEGS = [LA_STOPS.hub, LA_BURGER.pad, LA_USC.pad, LA_STOPS.r1, LA_STOPS.h1, LA_STOPS.r2, LA_STOPS.h2, LA_STOPS.r3, LA_STOPS.h3, LA_STOPS.hub];
+// The depot: on the open avenue beside the Big Donut Drive-In (a clear
+// 28 m square, nothing solid up to 40 m), close to the burger stand and USC.
+const LA_DEPOT = { x: -70, z: 128 };
+const LA_LEGS = [LA_DEPOT, LA_BURGER.pad, LA_USC.pad, LA_STOPS.r1, LA_STOPS.h1, LA_STOPS.r2, LA_STOPS.h2, LA_STOPS.r3, LA_STOPS.h3, LA_DEPOT];
 export const ROUTE_LA_DELIVERY = {
-  start: { x: LA_STOPS.hub.x, z: LA_STOPS.hub.z },
+  start: { x: LA_DEPOT.x, z: LA_DEPOT.z },
   courier: true,
   quizPlaza: { before: 30, after: 6, half: 25 },
   gates: LA_LEGS.slice(1).map((b, i) => { const a = LA_LEGS[i], t = i ? 0.5 : 0.67; return { x: a.x + t * (b.x - a.x), y: 30, z: a.z + t * (b.z - a.z), quiz: i, leg: i }; }),
@@ -260,7 +263,7 @@ export const ROUTE_LA_DELIVERY = {
     { id: "usc", kind: "home", name: "USC · Prof. Penkova", landmark: "usc-pad" },
     ...["r1", "h1", "r2", "h2", "r3", "h3"].map((id) => ({ ...LA_STOPS[id] })),
   ],
-  finish: { x: LA_STOPS.hub.x, z: LA_STOPS.hub.z, roof: 0, kind: "hub" },
+  finish: { x: LA_DEPOT.x, z: LA_DEPOT.z, roof: 0, kind: "hub" },
 };
 
 // ---------------------------------------------------------------- delivery
