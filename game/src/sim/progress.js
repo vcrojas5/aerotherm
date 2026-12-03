@@ -99,6 +99,14 @@ export class Progress {
   // A corrupt entry (not a plain object) reads as "nothing seen".
   dykSeenMap() { const s = this.load().dykSeen; return s && typeof s === "object" && !Array.isArray(s) ? s : {}; }
   dykSeen(id) { return this.dykSeenMap()[id] === true; }
+  // "How to play" cards seen (src/sim/howto.js), same shape as dykSeen
+  howtoSeen(id) { const s = this.load().howtoSeen; return !!s && typeof s === "object" && !Array.isArray(s) && s[id] === true; }
+  markHowtoSeen(id) {
+    return this.update((d) => {
+      if (!d.howtoSeen || typeof d.howtoSeen !== "object" || Array.isArray(d.howtoSeen)) d.howtoSeen = {};
+      d.howtoSeen[id] = true;
+    }) !== null;
+  }
   markDykSeen(id) {
     return this.update((d) => {
       if (!d.dykSeen || typeof d.dykSeen !== "object" || Array.isArray(d.dykSeen)) d.dykSeen = {};

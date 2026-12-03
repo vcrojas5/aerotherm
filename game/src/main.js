@@ -17,6 +17,8 @@ import { AIPilot } from "./sim/ai.js";
 import { GameAudio } from "./ui/audio.js";
 import { Tutorial } from "./ui/tutorial.js";
 import { Intro } from "./render/intro.js";
+import { showHowto } from "./ui/howtoCard.js";
+import { hasHowto } from "./sim/howto.js";
 
 const canvas = document.getElementById("view");
 const hudRoot = document.getElementById("hud");
@@ -74,6 +76,9 @@ function start() {
     setOverlay: (on) => { game.overlay = !!on; },
     toggleSound: () => { const m = audio.toggleMute(); music?.setEnabled(!m); return m; },
     isMuted: () => audio.muted,
+    // the pause menu's How to play: the card over the pause screen
+    howto: () => { if (game.state !== "paused" || game.howto) return; const s = game.session; game.howto = showHowto(s.mission, { action: "Back", onDone: () => { game.howto = null; if (game.state === "paused" && game.session === s) screens.pause(s); } }); },
+    hasHowto: (m) => hasHowto(m),
   });
 
   // Full screen (also works inside the Streamlit page: its iframes allow it)
@@ -128,7 +133,25 @@ function start() {
   // Start lights: three lights a beat apart, then GO. Races take a full
   // second a light; other flights a quicker 0.6 s. Every drone is held
   // (the physics clock does not run) until GO.
+  // "How to play" (sim/howto.js): the first time you fly a level, one card
+  // on the start line before the lights (also in the pause menu). Nothing
+  // is simulated while it is up. First Delivery's tutorial does this job
+  // when it is on.
+  let howtosOn = true;
   function startLights() {
+    const m = game.session.mission;
+    if (howtosOn && hasHowto(m) && !progress.howtoSeen(m.id) && !game.tutorial) {
+      game.intro = null;
+      game.state = "howto";
+      hudRoot.hidden = false;
+      progress.markHowtoSeen(m.id);
+      const s = game.session;
+      game.howto = showHowto(m, { onDone: () => { game.howto = null; if (game.session === s && game.state === "howto") goLights(); } });
+      return;
+    }
+    goLights();
+  }
+  function goLights() {
     game.intro = null;
     game.state = "play";
     hudRoot.hidden = false;
@@ -142,6 +165,7 @@ function start() {
 
   function beginFlight(mission, opts, { replay = false } = {}) {
     endIntro();
+    game.howto?.remove(); game.howto = null;
     game.setup = { mission, opts };
     game.session = new Session(mission, opts);
     scene.load(game.session);
@@ -316,7 +340,7 @@ function start() {
     }
 
     if (game.state !== "play") audio.silence();
-    music?.play(game.state === "play" || game.state === "paused" || game.state === "intro" ? "flight" : "menu");
+    music?.play(game.state === "play" || game.state === "paused" || game.state === "intro" || game.state === "howto" ? "flight" : "menu");
     if (s) {
       scene.update(dtReal);
       if (game.state === "menu") {
@@ -335,7 +359,7 @@ function start() {
         scene.camera.lookAt(d.x - cz * k, d.y + 0.02, d.z + cx * k);
       }
       let inset = null;
-      if (game.state === "play" || game.state === "paused") {
+      if (game.state === "play" || game.state === "paused" || game.state === "howto") {
         hud.update(project, now);
         const r = hud.insetRect();
         if (r) inset = { x: canvas.clientWidth - r.right - r.w, y: r.bottom, w: r.w, h: r.h };
@@ -356,6 +380,6 @@ function start() {
     const n = Math.round(seconds * 60);
     for (let i = 0; i < n; i++) { virtualNow += 1000 / 60; tick(1 / 60, virtualNow); }
   }
-  window.__aerotherm = { setIntros: (on) => { introsOn = !!on; }, setCutscenes: (on) => { screens.cutscenesOn = !!on; }, skipIntro, music: () => music, audio, game, scene, hud, input, screens, progress, beginFlight, toMenu, endTest, advance, realtime: () => { manual = false; },
+  window.__aerotherm = { setIntros: (on) => { introsOn = !!on; }, setHowtos: (on) => { howtosOn = !!on; }, setCutscenes: (on) => { screens.cutscenesOn = !!on; }, skipIntro, music: () => music, audio, game, scene, hud, input, screens, progress, beginFlight, toMenu, endTest, advance, realtime: () => { manual = false; },
     autopilot: (on, opts = { aggression: 0.85, climbStyle: "paced", heatCaution: 8 }) => { autopilot = on ? new AIPilot(opts) : null; } };
 }

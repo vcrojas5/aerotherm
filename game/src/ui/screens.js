@@ -257,11 +257,11 @@ export class Screens {
     el.querySelector('[data-a="back"]').addEventListener("click", () => this.menu());
     this.wireToolbar(el, () => this.roadmap(sel.id));
     // Begin opens the level's setup; you start from there
-    // Begin: the level's "Did you know?" cards the first time (then only
-    // on replay from the setup), then its setup
+    // Begin: the level's "Did you know?" cards every time (skippable),
+    // then its setup
     el.querySelector('[data-a="begin"]')?.addEventListener("click", () => {
       if (this.cutscenesOn === false) return this.briefing(m);
-      playDidYouKnow(this.root, m, { progress, onDone: () => this.briefing(m) });
+      playDidYouKnow(this.root, m, { progress, force: true, onDone: () => this.briefing(m) });
     });
     el.querySelector('[data-a="go-next"]')?.addEventListener("click", () => this.roadmap(next.id));
     this.wireTabs(el);
@@ -398,8 +398,10 @@ export class Screens {
       <div class="controls-grid">${CONTROLS.filter(([, d]) => free || !d.startsWith("Test Lab")).map(([k, d]) => `<span class="keys">${k}</span><span>${d}</span>`).join("")}</div>
       <div class="actions"><button class="btn primary" data-a="resume" autofocus>Resume</button>
         ${free ? `<button class="btn" data-a="end">End test and see results</button>` : ""}
+        ${this.actions.hasHowto?.(session?.mission) ? `<button class="btn" data-a="howto">How to play</button>` : ""}
         <button class="btn" data-a="restart">Restart</button><button class="btn" data-a="menu">Quit to menu</button></div>`);
     el.querySelector('[data-a="resume"]').addEventListener("click", () => this.actions.resume());
+    el.querySelector('[data-a="howto"]')?.addEventListener("click", () => { this.clear(); this.actions.howto(); });
     el.querySelector('[data-a="end"]')?.addEventListener("click", () => this.actions.endTest());
     el.querySelector('[data-a="restart"]').addEventListener("click", () => this.actions.restart());
     el.querySelector('[data-a="menu"]').addEventListener("click", () => this.actions.menu());
