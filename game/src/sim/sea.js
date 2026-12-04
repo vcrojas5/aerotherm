@@ -155,14 +155,39 @@ export function rockVolume(desc) {
     if (any) occ[oid(i, j, k)] = 1;
   }
   const solidCell = (i, j, k) => i >= 0 && j >= 0 && k >= 0 && i < nx && j < ny && k < nz && occ[oid(i, j, k)] === 1;
-  // any solid cell overlapping the box [xa, xb] x [ya, yb] x [za, zb]
+  // The rock is where the trilinear field (the corners' values blended
+  // across each cell) is negative: the surface the drawing's surface nets
+  // follow (below). A cell is "occupied" if any of its corners is in rock;
+  // the field can be negative only in an occupied cell (it is a blend of
+  // its corners), so the occupied cells are a quick, safe pre-check, and
+  // the exact answer comes from the field. (Solid whole cells instead made
+  // the hitbox up to a cell bigger than the rock as drawn: walls stopped
+  // the drone short of the rock you could see, the squeeze 2.6 m clear
+  // where 5.6 m was drawn.)
+  const fAt = (i, j, k, u, v, w) => {
+    const c000 = f[cid(i, j, k)], c100 = f[cid(i + 1, j, k)], c010 = f[cid(i, j + 1, k)], c110 = f[cid(i + 1, j + 1, k)];
+    const c001 = f[cid(i, j, k + 1)], c101 = f[cid(i + 1, j, k + 1)], c011 = f[cid(i, j + 1, k + 1)], c111 = f[cid(i + 1, j + 1, k + 1)];
+    const a0 = c000 + (c100 - c000) * u, a1 = c010 + (c110 - c010) * u, b0 = c001 + (c101 - c001) * u, b1 = c011 + (c111 - c011) * u;
+    const lo = a0 + (a1 - a0) * v, hi = b0 + (b1 - b0) * v;
+    return lo + (hi - lo) * w;
+  };
+  // any rock in the box [xa, xb] x [ya, yb] x [za, zb]: in each occupied
+  // cell the box overlaps, the field over that piece of the box is
+  // multilinear, so its least value is at one of the piece's 8 corners
   const boxHits = (xa, xb, ya, yb, za, zb) => {
-    const i0 = Math.max(0, Math.floor((xa - x0) / cell)), i1 = Math.min(nx - 1, Math.floor((xb - x0) / cell));
-    const j0 = Math.max(0, Math.floor((ya - y0) / cell)), j1 = Math.min(ny - 1, Math.floor((yb - y0) / cell));
-    const k0 = Math.max(0, Math.floor((za - z0) / cell)), k1 = Math.min(nz - 1, Math.floor((zb - z0) / cell));
-    for (let k = k0; k <= k1; k++) for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (occ[oid(i, j, k)]) return true;
+    const gx0 = (xa - x0) / cell, gx1 = (xb - x0) / cell, gy0 = (ya - y0) / cell, gy1 = (yb - y0) / cell, gz0 = (za - z0) / cell, gz1 = (zb - z0) / cell;
+    const i0 = Math.max(0, Math.floor(gx0)), i1 = Math.min(nx - 1, Math.floor(gx1));
+    const j0 = Math.max(0, Math.floor(gy0)), j1 = Math.min(ny - 1, Math.floor(gy1));
+    const k0 = Math.max(0, Math.floor(gz0)), k1 = Math.min(nz - 1, Math.floor(gz1));
+    for (let k = k0; k <= k1; k++) for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      if (!occ[oid(i, j, k)]) continue;
+      const ua = Math.max(0, gx0 - i), ub = Math.min(1, gx1 - i), va = Math.max(0, gy0 - j), vb = Math.min(1, gy1 - j), wa = Math.max(0, gz0 - k), wb = Math.min(1, gz1 - k);
+      for (let c = 0; c < 8; c++) if (fAt(i, j, k, c & 1 ? ub : ua, c & 2 ? vb : va, c & 4 ? wb : wa) < 0) return true;
+    }
     return false;
   };
+  // the field down the column through (x, z) at grid level j (bilinear across the column's cell)
+  const colF = (i, k, u, w, j) => { const a = f[cid(i, j, k)] + (f[cid(i + 1, j, k)] - f[cid(i, j, k)]) * u, b = f[cid(i, j, k + 1)] + (f[cid(i + 1, j, k + 1)] - f[cid(i, j, k + 1)]) * u; return a + (b - a) * w; };
   const vol = {
     x0, y0, z0, nx, ny, nz, cell, f, occ,
     x1: x0 + nx * cell, y1: y0 + ny * cell, z1: z0 + nz * cell,
@@ -172,13 +197,23 @@ export function rockVolume(desc) {
     solidAt(x, y, z, pad = 0) { return boxHits(x - pad, x + pad, y - pad, y + pad, z - pad, z + pad); },
     // does the box round the drone (half widths r, from yLo to yHi) touch rock?
     boxHits,
-    // the highest rock surface (solid cell with water above it) at or
-    // below yMax in the column through (x, z); -Infinity if none
+    // the highest rock surface (the field's crossing from rock to water,
+    // going up) at or below yMax in the column through (x, z); -Infinity if none
     topBelow(x, z, yMax = Infinity) {
-      const i = Math.floor((x - x0) / cell), k = Math.floor((z - z0) / cell);
+      const gx = (x - x0) / cell, gz = (z - z0) / cell, i = Math.floor(gx), k = Math.floor(gz);
       if (i < 0 || k < 0 || i >= nx || k >= nz) return -Infinity;
-      let m = Math.min(ny, Math.floor((yMax - y0) / cell + 1e-9));
-      for (; m >= 1; m--) if (occ[oid(i, m - 1, k)] && (m === ny || !occ[oid(i, m, k)])) return y0 + m * cell;
+      const u = gx - i, w = gz - k;
+      // the highest crossing, going up, from rock (field < 0) to water, at or below yMax
+      // (the field along a vertical line is linear between grid levels)
+      let j = Math.min(ny - 1, Math.floor((yMax - y0) / cell + 1e-9));
+      if (j < 0) return -Infinity;
+      // (rock up to the volume's top: its surface is the top, as the whole cells had it)
+      let fUp = j + 1 >= ny ? Math.max(0, colF(i, k, u, w, ny)) : colF(i, k, u, w, j + 1);
+      for (; j >= 0; j--) {
+        const fLo = colF(i, k, u, w, j);
+        if (fLo < 0 && fUp >= 0) { const y = y0 + (j + fLo / (fLo - fUp)) * cell; if (y <= yMax) return y; }
+        fUp = fLo;
+      }
       return -Infinity;
     },
   };

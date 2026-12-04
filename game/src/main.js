@@ -22,7 +22,7 @@ import { Reveal } from "./render/reveal.js";
 import { showHowto } from "./ui/howtoCard.js";
 import { hasHowto } from "./sim/howto.js";
 import { refitFor } from "./sim/refit.js";
-import { FastForward, playFrame, fastForwardState, FF_RATE } from "./sim/warp.js";
+import { FastForward, playFrame, fastForwardState, fastStick, ffLabel, FF_RATE } from "./sim/warp.js";
 import { playDidYouKnow } from "./ui/cutscene.js";
 import { slowWaterCard } from "./sim/didyouknow.js";
 
@@ -67,11 +67,10 @@ function start() {
     setup: null,         // { mission, opts } for restart
     accumulator: 0,
     finishedAt: null,
-    ff: new FastForward(),   // fast-forward on autopilot (sim/warp.js): armed by the slow-water card, Z toggles
-    ffPilot: null,           // its autopilot (DivePilot, assist mode)
+    ff: new FastForward(),   // fast-forward, flown by the player (sim/warp.js): armed by the slow-water card, Z toggles
     ffOn: false,             // playing fast this frame
   };
-  // the fast-forward tag (top centre, under the objective): shown where the autopilot may swim
+  // the fast-forward tag (top centre, under the objective): x6 faster than real, or real speed and why
   const ffEl = document.createElement("div");
   ffEl.className = "ff-tag";
   ffEl.hidden = true;
@@ -243,7 +242,6 @@ function start() {
     game.accumulator = 0;
     game.finishedAt = null;
     game.ff = new FastForward();
-    game.ffPilot = mission.fastForward ? new DivePilot({ react: 0.15, yawTol: 5, seed: 1, assist: true }) : null;
     game.ffOn = false;
     game.slowCard = false;
     ffEl.hidden = true;
@@ -331,7 +329,7 @@ function start() {
   // results screen's focused Fly again button and starts a new flight
   input.on("Enter", (e) => { if (game.state === "play" && game.session?.mission.free) { e.preventDefault?.(); endTest(); } });
   input.on("KeyC", () => { if (game.state === "play") scene.cameraMode = (scene.cameraMode + 1) % 3; });
-  // the water level's autopilot fast-forward (once armed): Z turns it off and on
+  // the water level's fast-forward (once armed): Z turns it off and on
   input.on("KeyZ", () => { if (game.state === "play" && game.session?.mission.fastForward && game.ff.armed) game.ff.toggle(); });
   input.on("KeyP", () => (game.state === "play" ? pause() : game.state === "paused" ? resume() : null));
   input.on("Escape", () => (game.state === "play" ? pause() : game.state === "paused" ? resume() : null));
@@ -422,19 +420,17 @@ function start() {
         if (game.countdown < -0.8) { game.countdown = null; hud.setCountdown(null); }
       }
       // fast-forward (sim/warp.js): the same fixed steps of sim time,
-      // FF_RATE times as many per frame, the autopilot steering; any
-      // steering hands back at real time (the stick never acts at FF_RATE)
-      const ffr = game.ff.update(s, stick, simDt), ff = ffr.on;
-      const dive = autopilot instanceof DivePilot, ffp = game.ffPilot;
-      game.accumulator = playFrame(s, game.accumulator, simDt, ff ? FF_RATE : 1, (ss) => {
-        const a = ffp?.input(ss);            // (it sees every step: its keys stay ramped)
-        return ff ? a : dive ? autopilot.input(ss) : stick;
-      }, (ss) => fastForwardState(ss).on);
+      // FF_RATE times as many per frame, the player flying (the yaw stick
+      // scaled so a turn looks as at real time)
+      const ff = game.ff.update(s).on, rate = ff ? FF_RATE : 1;
+      const dive = autopilot instanceof DivePilot;
+      if (dive) autopilot.rate = rate;
+      game.accumulator = playFrame(s, game.accumulator, simDt, rate, (ss) => (dive ? autopilot.input(ss) : fastStick(stick, rate)), (ss) => fastForwardState(ss).on);
       // the tag, as things stand after the frame (it may have reached a quiz ring's zone in it)
       const after = fastForwardState(s), playing = ff && after.on;
-      const label = playing ? `<b>Autopilot ×${FF_RATE}</b> · Z or steer to take over` : `Z · autopilot ×${FF_RATE}`;
+      const label = ffLabel(playing, after.reason, game.ff.user, s.player.swim?.maxSpeed);
       if (ffEl.dataset.label !== label) { ffEl.dataset.label = label; ffEl.innerHTML = label; ffEl.classList.toggle("off", !playing); }
-      ffEl.hidden = !(game.ff.armed && after.on);
+      ffEl.hidden = !(game.ff.armed && after.segment !== null);
       if (!ffEl.isConnected) hudRoot.append(ffEl);
       game.ffOn = ff;
       // the first quiz gate passed: the slow-water card, then the autopilot (once a flight)

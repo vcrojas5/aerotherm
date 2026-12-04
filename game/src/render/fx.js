@@ -274,9 +274,10 @@ export class GameFx {
     // camera's view, so the chevrons sweep round in front of the drone
     // toward it instead (guide.js turnArc). Same thresholds and hysteresis
     // as the HUD's turn cue, so the two always agree.
+    if (this.hideGuide) path = null;     // (the cave: see scene.js)
     const aimAt = obj?.gate ? obj.gate.center : obj;
     const b = aimAt ? bearing(yawNow, p, aimAt) : 0;
-    this.turnMode = (path || (obj && !obj.pad)) && !d.finished ? turnCue(b, this.turnMode ?? null) : null;
+    this.turnMode = (path || (obj && !obj.pad)) && !d.finished && !this.hideGuide ? turnCue(b, this.turnMode ?? null) : null;
     this.guidePath = path;   // read by the browser tests
     const cam = camera.position;
     const nArc = 4;

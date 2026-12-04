@@ -1,7 +1,7 @@
 // The water level, "Atlantis Rescue" (deep-dive on the Atlantis map): its
 // route against the map's solids, the session's jobs (dive, gates, the pod
 // to the diver in the air pocket, landing), the keyboard pilots, the
-// fast-forward on autopilot, its quiz, cards and coaching, and that every
+// fast-forward (flown by the player), its quiz, cards and coaching, and that every
 // other level is untouched by it.
 
 import { test } from "node:test";
@@ -19,7 +19,7 @@ import { howTo } from "../src/sim/howto.js";
 import { diveCoach } from "../src/ui/coach.js";
 import { RING_RADIUS, DRONE_RADIUS } from "../src/sim/world.js";
 import { CAVE, PAD, BOAT, BREACH, DIVE, LANDING, inAirPocket } from "../src/locations/atlantis.js";
-import { fastForwardState, playFrame, FF_RATE, FastForward, quizZone, toGatePlane, FF_RELEASE } from "../src/sim/warp.js";
+import { fastForwardState, playFrame, FF_RATE, FastForward, quizZone, toGatePlane, fastStick, ffLabel, FF_SQUEEZE } from "../src/sim/warp.js";
 import { quizLead, QUIZ_CUE } from "../src/ui/quizCue.js";
 import { slowWaterCard, slowWaterFacts } from "../src/sim/didyouknow.js";
 import { makeSwim, SWIM } from "../src/physics/swim.js";
@@ -173,7 +173,8 @@ test("the pod is handed over only beside the diver, slow, for 3 s (landed on the
   for (let i = 0; i < 4 / DT; i++) { f.pos = { x: dv.pos.x, y: dv.pos.y + 1, z: dv.pos.z + 6 }; f.vel = { x: 0, y: 0, z: 0 }; s.step({}); }
   assert.equal(s.playerRacer.taskIndex, 1);
   // landed on the ledge beside the diver: after 3 s
-  f.pos = { x: dv.pos.x - 1.8, y: CAVE.pocket.ledge + 0.02, z: dv.pos.z + 1.6 }; f.vel = { x: 0, y: 0, z: 0 };
+  // (on the ledge's own surface: about 0.98 m, the rock as drawn)
+  f.pos = { x: dv.pos.x - 1.8, y: s.world.groundHeight(dv.pos.x - 1.8, dv.pos.z + 1.6, 3), z: dv.pos.z + 1.6 }; f.vel = { x: 0, y: 0, z: 0 };
   let k = 0;
   for (; k < 5 / DT && s.playerRacer.taskIndex === 1; k++) s.step({});
   assert.equal(s.playerRacer.taskIndex, 2);
@@ -214,14 +215,15 @@ test("keyboard pilots: quick and sloppy rescue the diver on every seed; the quic
     assert.equal(r.status, "delivered", `${name}/${seed}: ${JSON.stringify(r.failure)}`);
     assert.equal(r.quizCorrect, 3);
     // (a knock: the rock of the squeeze or the pocket, or a hard entry into its pool)
+    // (the sloppy pilot's knocks are all at real time, fumbling the ledge in the air pocket)
     if (name === "quick") assert.ok(r.bumps <= 1, `${name}/${seed} bumps ${r.bumps}`);
-    else assert.ok(r.bumps <= 6, `${name}/${seed} bumps ${r.bumps}`);
-    // measured (2026-12-03, Atlantis, the air pocket, the autopilot fast-forward at x6):
-    // quick 188-189 s, sloppy 200-204 s of sim time
-    assert.ok(r.time > 175 && r.time < 230, `${name}/${seed}: ${r.time} s`);
-    // and on the wall clock (the slow-water card aside): quick 126-128 s, sloppy 139-141 s
-    assert.ok(r.wall > 110 && r.wall < 165 && r.wall < r.time - 50, `${name}/${seed}: wall ${r.wall} s`);
-    // the time star (par 3:15) is the quick pilot's; a sloppy one may miss it
+    else assert.ok(r.bumps <= 8, `${name}/${seed} bumps ${r.bumps}`);
+    // measured (2026-12-04, Atlantis, the air pocket, the fast-forward at x6 flown by the pilot):
+    // quick 193-202 s, sloppy 220-268 s of sim time
+    assert.ok(r.time > 180 && r.time < (name === "quick" ? 210 : 290), `${name}/${seed}: ${r.time} s`);
+    // and on the wall clock (the slow-water card aside): quick 133-143 s, sloppy 154-204 s
+    assert.ok(r.wall > 120 && r.wall < 215 && r.wall < r.time - 50, `${name}/${seed}: wall ${r.wall} s`);
+    // the time star (par 3:30) is the quick pilot's; a sloppy one may miss it
     if (name === "quick") assert.ok(r.stars[2].earned, `${name}/${seed}: ${r.time} s over the par`);
     // the motors run hottest swimming flat out: 56 °C
     assert.ok(peak(r, "Motor") > 52 && peak(r, "Motor") < 62, `${name}/${seed}: motor ${peak(r, "Motor")}`);
@@ -275,24 +277,26 @@ test("a hard water entry is a knock; a slow one is not", () => {
   assert.ok(s.events.some((e) => e.type === "splash" && e.hard));
 });
 
-// ---------------------------------------------------------------- fast-forward on autopilot (sim/warp.js)
+// ---------------------------------------------------------------- fast-forward, flown by the player (sim/warp.js)
 
 // The keyboard pilot's run with the fast-forward left on: every step,
-// whether it played fast (the autopilot flying) and where things were.
+// whether it played fast (the pilot flying it at wall-clock pace) and
+// where things were.
 function ffRun(seed = SEEDS[0]) {
-  const s = new Session(M), pilot = new DivePilot({ ...STYLES.quick, seed }), auto = new DivePilot({ react: 0.15, yawTol: 5, seed: 1, assist: true });
+  const s = new Session(M), pilot = new DivePilot({ ...STYLES.quick, seed });
   const log = [];
   while (!s.done && s.time < 400) {
     const st = fastForwardState(s), o = s.objective(), p = s.player;
     const g = o.kind === "gate" ? o.gate : null;
-    const a = auto.input(s), b = pilot.input(s);
-    log.push({ t: s.time, on: st.on, reason: st.reason, segment: st.segment, job: o.kind === "stop" ? o.task.kind : o.kind, mode: p.mode, depth: -p.flight.pos.y, gate: s.playerRacer.nextGate, plane: g ? toGatePlane(g, p.flight.pos) : null, pos: { ...p.flight.pos } });
-    s.step(st.on ? a : b);
+    pilot.rate = st.on ? FF_RATE : 1;
+    const stick = pilot.input(s);
+    log.push({ t: s.time, on: st.on, reason: st.reason, segment: st.segment, job: o.kind === "stop" ? o.task.kind : o.kind, mode: p.mode, depth: -p.flight.pos.y, gate: s.playerRacer.nextGate, plane: g ? toGatePlane(g, p.flight.pos) : null, pos: { ...p.flight.pos }, yaw: stick.yaw });
+    s.step(stick);
   }
   return { s, log };
 }
 
-test("fast-forward: real time until the first gate is passed and in the air; on autopilot for the long swims; real time before every quiz ring, for the hand-over and the breach", () => {
+test("fast-forward: real time until the first gate is passed and in the air; x6 for the long swims; real time before every quiz ring, from the squeeze's funnel, for the hand-over and the breach", () => {
   const { s, log } = ffRun();
   assert.equal(s.result.status, "delivered");
   const quiz = s.events.filter((e) => e.type === "quiz").map((e) => e.t), pod = s.events.find((e) => e.type === "pod-delivered").t;
@@ -310,7 +314,7 @@ test("fast-forward: real time until the first gate is passed and in the air; on 
   }
   // real time through the squeeze, up into the pocket, the hand-over and everything after it
   const sq = M.dive.squeeze;
-  const inSq = log.filter((x) => x.job === "pod" && x.mode === "water" && (() => { const q = polylineDist3(x.pos.x, x.pos.y, x.pos.z, M.dive.line); return q.d < 3 && q.s > sq.s0 && q.s < sq.s1; })());
+  const inSq = log.filter((x) => x.job === "pod" && x.mode === "water" && (() => { const q = polylineDist3(x.pos.x, x.pos.y, x.pos.z, M.dive.line); return q.d < 3 && q.s > sq.s0 - 10 && q.s < sq.s1; })());
   assert.ok(inSq.length > 60 && inSq.every((x) => !x.on && x.reason === "squeeze"), `${inSq.length} steps in the squeeze`);
   assert.ok(log.filter((x) => x.job === "pod" && x.mode === "water" && x.depth < 8).every((x) => !x.on));
   assert.ok(log.filter((x) => x.t > pod - 5).every((x) => !x.on), "the pocket, the pool, the sea door, the breach and the landing: real time");
@@ -330,11 +334,11 @@ test("fast-forward: real time until the first gate is passed and in the air; on 
   for (const m of MISSIONS.filter((x) => !x.aquatic)) assert.equal(fastForwardState(new Session(m)).on, false);
 });
 
-test("the autopilot never picks an answer: no step it flies crosses a quiz gate, and it hands back with the question's full reading time", () => {
+test("no quiz gate is ever crossed at x6: each ring's approach plays at real time, with the question's full reading time", () => {
   for (const seed of SEEDS) {
     const { s, log } = ffRun(seed);
     assert.equal(s.result.status, "delivered");
-    for (let i = 1; i < log.length; i++) if (log[i - 1].on) assert.equal(log[i].gate, log[i - 1].gate, `seed ${seed}: a gate passed on autopilot at ${log[i].t}`);
+    for (let i = 1; i < log.length; i++) if (log[i - 1].on) assert.equal(log[i].gate, log[i - 1].gate, `seed ${seed}: a gate passed at x6 at ${log[i].t}`);
     // and it stays short of every ring: at hand-over the drone is the gate's reading distance from its plane, or more
     for (const k of [1, 2]) {
       const last = log.filter((x) => x.on && x.gate === k).pop();
@@ -350,32 +354,34 @@ test("the autopilot never picks an answer: no step it flies crosses a quiz gate,
   }
 });
 
-test("steering hands back: any stick at fast-forward plays real time, for the rest of that stretch; the next re-arms once the sticks are let go; Z toggles", () => {
-  const { s, log } = ffRun();
-  // a session paused in the middle of the autopilot's swim to the second gate
+test("the player flies the fast-forward: steering never stops it; the yaw stick is scaled so a turn looks as at real time; Z toggles; the tag says x6 or why it is real time", () => {
+  const { log } = ffRun();
+  // a session paused in the middle of the swim to the second gate, at x6
   const t = log.find((x) => x.on && x.segment === "gate-1").t + 2;
-  const h = new Session(M), pilot = new DivePilot({ ...STYLES.quick, seed: SEEDS[0] }), auto = new DivePilot({ react: 0.15, yawTol: 5, seed: 1, assist: true });
-  while (h.time < t - 1e-9) { const st = fastForwardState(h), a = auto.input(h), b = pilot.input(h); h.step(st.on ? a : b); }
+  const h = new Session(M), pilot = new DivePilot({ ...STYLES.quick, seed: SEEDS[0] });
+  while (h.time < t - 1e-9) { pilot.rate = fastForwardState(h).on ? FF_RATE : 1; h.step(pilot.input(h)); }
   const ff = new FastForward();
-  assert.equal(ff.update(h, {}, 1 / 60).on, false, "not armed: the slow-water card comes first");
+  assert.equal(ff.update(h).on, false, "not armed: the slow-water card comes first");
   ff.armed = true;
-  assert.equal(ff.update(h, {}, 1 / 60).on, true);
-  // a touch of the stick: real time at once, and it stays the player's for this stretch
-  assert.equal(ff.update(h, { yaw: 0.3 }, 1 / 60).on, false);
-  for (let i = 0; i < 180; i++) assert.equal(ff.update(h, {}, 1 / 60).on, false, "held off for the stretch");
-  // the next stretch (past the second gate): the autopilot again, after the sticks rest FF_RELEASE s
-  h.playerRacer.nextGate = 2;
-  const g2 = h.world.gates[2];
-  Object.assign(h.player.flight.pos, { x: g2.center.x - g2.normal.x * 40, y: g2.center.y, z: g2.center.z - g2.normal.z * 40 });
-  assert.equal(fastForwardState(h).segment, "gate-2");
-  ff.still = 0;
-  assert.equal(ff.update(h, {}, FF_RELEASE / 2).on, false, "sticks only just let go");
-  assert.equal(ff.update(h, {}, FF_RELEASE).on, true);
-  // Z: off, and off it stays; Z again: on
-  ff.toggle();
-  assert.equal(ff.update(h, {}, 1).on, false);
-  ff.toggle();
-  assert.equal(ff.update(h, {}, 1).on, true);
+  assert.equal(ff.update(h).on, true);
+  // Z: real time, and it stays so; Z again: x6
+  ff.toggle(); assert.equal(ff.update(h).on, false); ff.toggle(); assert.equal(ff.update(h).on, true);
+  // the stick at x6: the yaw rate over FF_RATE, the lean and thrust targets unchanged
+  const st = { forward: 1, right: -0.5, yaw: 0.9, climb: 0.3, boost: false };
+  assert.deepEqual(fastStick(st, FF_RATE), { ...st, yaw: 0.9 / FF_RATE });
+  assert.equal(fastStick(st, 1), st);
+  // so the heading turns at the same rate per second of wall clock: FF_RATE steps at x6 = 1 step at 1x
+  const turn = (rate) => { const a = new Session(M); const y0 = a.player.flight.yaw; for (let i = 0; i < rate; i++) a.step(fastStick({ yaw: 1 }, rate)); return a.player.flight.yaw - y0; };
+  assert.ok(Math.abs(turn(FF_RATE) - turn(1)) < 1e-9, `${turn(FF_RATE)} vs ${turn(1)}`);
+  // in the pilot's own run, every x6 step had its yaw scaled
+  assert.ok(log.filter((x) => x.on).every((x) => Math.abs(x.yaw) <= 1 / FF_RATE + 1e-12));
+  // the tag
+  assert.equal(ffLabel(true, null, true, 1.8), `<b>×${FF_RATE} faster than real</b> · true top speed 1.8 m/s`);
+  assert.equal(ffLabel(false, "quiz"), "<b>Real speed</b> · read the question");
+  assert.equal(ffLabel(false, "squeeze"), "<b>Real speed</b> · the squeeze");
+  assert.equal(ffLabel(false, "hot"), "<b>Real speed</b> · motors hot");
+  assert.equal(ffLabel(false, "pod", false), `Real speed · Z for ×${FF_RATE}`);
+  assert.equal(FF_SQUEEZE, 12, "real time from the squeeze's funnel (it narrows over the 10 m before it)");
 });
 
 test("fast-forward changes only the playback: the same steps give the same flight, and the clock is sim time", () => {
@@ -393,7 +399,7 @@ test("fast-forward changes only the playback: the same steps give the same fligh
   assert.deepEqual(b.s.events.map((e) => [e.type, e.t]), a.s.events.map((e) => [e.type, e.t]));
   assert.equal(b.s.player.energyResidual, a.s.player.energyResidual);
   assert.ok(Math.abs(a.frames / b.frames - FF_RATE) < 0.01, `${a.frames} / ${b.frames} frames`);
-  // with the autopilot flying the fast stretches: the same physics (the First Law holds, thrust along
+  // with the pilot flying the fast stretches: the same physics (the First Law holds, thrust along
   // the rotor axis), the result's time is the sim time, and the wall clock is shorter
   const { session, result: r } = diveFly(M, { ...STYLES.quick, seed: SEEDS[0] });
   const { result: r0 } = diveFly(M, { ...STYLES.quick, seed: SEEDS[0], ff: false });
@@ -401,7 +407,7 @@ test("fast-forward changes only the playback: the same steps give the same fligh
   assert.ok(Math.abs(session.player.energyResidual) < 1e-3);
   assert.equal(r.time, session.time);
   assert.ok(Math.abs(r0.wall - r0.time) < 0.05 && r.wall < r.time - 50, `${r.wall} of ${r.time} s`);
-  assert.ok(r.ffTime > 50, `${r.ffTime} s of sim time on autopilot`);
+  assert.ok(r.ffTime > 50, `${r.ffTime} s of sim time at x6`);
 });
 
 test("the slow-water card: its numbers are the swim model's (top speed, drag = all four motors' 30 A thrust, density ratio)", () => {
@@ -415,6 +421,7 @@ test("the slow-water card: its numbers are the swim model's (top speed, drag = a
   assert.equal(f.amps, 30);
   const c = slowWaterCard({ rate: FF_RATE });
   assert.equal(c.stat.value, "166"); assert.equal(c.stat.unit, "N");
+  assert.match(c.body, /you still fly it/); assert.doesNotMatch(c.body, /utopilot/);
   assert.match(c.body, /865× denser/); assert.match(c.body, /1\.8 m\/s/); assert.match(c.body, /30 A/); assert.match(c.body, new RegExp(`×${FF_RATE}`));
   assert.deepEqual(c.fig.rows.map((r) => Math.round(r.value)), [0, 166, 663]);
 });

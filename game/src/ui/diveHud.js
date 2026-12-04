@@ -118,25 +118,29 @@ export class DiveHud {
         big = "Land by the diver";
         small = hold > 0 ? "Handing over the rescue pod…" : `${d} m · on the ledge`;
         extra = `<div class="hold"><i style="width:${hold * 100}%"></i></div>`;
-      } else if (q.d < 12 && q.s > Z.squeeze.s0 - 8 && q.s < Z.squeeze.s1 + 1) {
-        big = "The squeeze";
-        small = "Slow and centred";
+      } else if (q.d < 12 && q.s > Z.squeeze.s0 - 12 && q.s < Z.squeeze.s1 + 1) {
+        // the funnel and the squeeze (real time: sim/warp.js)
+        big = "Through the hole";
+        small = "Slow, keep to the middle";
+      } else if (q.d < 14 && q.s >= Z.squeeze.s1 + 1) {
+        big = "Go up";
+        small = `Hold Space: up the shaft into the air pocket · ${Math.round(p.depth)} m`;
       } else {
-        big = "Find the lost diver";
-        small = q.d < 14 && q.s > Z.squeeze.s1 ? `Hold Space up into the air pocket · ${Math.round(p.depth)} m` : `${d} m · in the cave, past the squeeze`;
+        big = "Into the cave";
+        small = `Follow the yellow line to the hole · ${Math.max(0, Math.round(Z.squeeze.s0 - (q.d < 14 ? q.s : 0)))} m`;
       }
       target = { x: dv.pos.x, y: dv.pos.y + 1, z: dv.pos.z };
     } else if (job === "out") {
       const door = s.mission.dive.door, e = door[door.length - 1];
       if (p.mode === "air") {
         big = "Back into the pool";
-        small = "Down slowly: the way out is under water";
+        small = "Hold Shift: down into the water. The way out is under it";
         const pool = s.mission.dive.line[s.mission.dive.line.length - 1];
         target = { x: pool.x, y: 0, z: pool.z };
       } else {
         const q = polylineDist3(pos.x, pos.y, pos.z, door);
         big = q.s > lineLength(door) - 3 || q.d > 8 ? "Breach" : "Out by the sea door";
-        small = big === "Breach" ? `Hold Space up through the surface · ${Math.round(p.depth)} m down` : "Under the stack's wall, 4 m down";
+        small = big === "Breach" ? `Hold Space up through the surface · ${Math.round(p.depth)} m down` : "Through the arch, 4 m down";
         target = big === "Breach" ? { x: pos.x, y: 0, z: pos.z } : { x: e.x, y: e.y, z: e.z };
       }
     } else {

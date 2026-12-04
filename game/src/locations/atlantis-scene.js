@@ -18,7 +18,7 @@ import { drawAtlantisLife } from "./atlantis-life.js";
 import {
   SEA_LEVEL, ISLAND, RINGS, PAD, ACRO, ACRO_COLUMNS, ACRO_BEAMS, RING_WALLS, BOAT,
   TEMPLE, TEMPLE_COLUMNS, POSEIDON, AVENUE, AVENUE_COLUMNS, FALLEN_COLUMNS, STATUES, GATEWAY, ROTUNDA, THOLOS, DOME, COLOSSUS, FALLEN, PORTAL,
-  HOUSES, TRENCH_FLOOR, CAVE_LINE, STOA, STOA_COLUMNS, trenchSD, tz,
+  HOUSES, TRENCH_FLOOR, CAVE_LINE, caveRadius, STOA, STOA_COLUMNS, trenchSD, tz,
 } from "./atlantis.js";
 
 let T = null;            // three.js, handed in by decorate()
@@ -670,8 +670,10 @@ function drawMount(root, world, time) {
     // bioluminescence: patches of glowing growth on the walls inside the
     // cave and round its mouth (teal, some violet), where the rock is shut in
     if (y < -14) {
-      const { d } = polylineDist3(x, y, z, CAVE_LINE);
-      if (d < 16) {
+      const { d, s: along } = polylineDist3(x, y, z, CAVE_LINE);
+      // (none where the passage narrows: the funnel, the squeeze, the shaft's foot,
+      // where the camera rides close to the wall and the dots would fill the view)
+      if (d < 16 && caveRadius(along) > 6.4) {
         // (a smooth mask: where colonies grow; the dots themselves are drawn per pixel)
         const g = smoothstep(-0.15, 0.45, noise3(x / 5, y / 5, z / 5)) * (1 - smoothstep(10, 16, d)) * (0.3 + 0.7 * (1 - ao));
         glow[2 * i] = g; glow[2 * i + 1] = smoothstep(0.1, 0.4, noise3(x / 11 + 7, y / 11, z / 11));
@@ -703,7 +705,7 @@ function drawMount(root, world, time) {
         float on = step(k == 0 ? 0.55 : 0.35, h.x), r = length(f - 0.25 - 0.5 * h);
         acc += on * smoothstep(0.3, 0.08, r) * (0.55 + 0.45 * sin(uTime * (0.8 + h.y * 2.0) + h.z * 30.0)) * (k == 0 ? 1.0 : 0.7);
       }
-      totalEmissiveRadiance += mix(vec3(0.15, 1.0, 0.8), vec3(0.65, 0.4, 1.0), vGlow.y) * vGlow.x * acc * 1.6;
+      totalEmissiveRadiance += mix(vec3(0.15, 1.0, 0.8), vec3(0.65, 0.4, 1.0), vGlow.y) * vGlow.x * acc * 0.9;
     }`,
   });
   const bins = new Map(), I = net.indices, Pp = net.positions;
@@ -743,19 +745,19 @@ function drawMount(root, world, time) {
     }
   }
   // glowing plankton in the chamber (a faint blue-green shimmer)
-  const NG = 700, pts = new Float32Array(NG * 3), rr = seeded(5150);
+  const NG = 400, pts = new Float32Array(NG * 3), rr = seeded(5150);
   for (let i = 0; i < NG; i++) {
     // anywhere along the cave (the portal to the shaft's foot), mostly near the walls
     let x, y, z, k = 0;
     do {
       const seg = 1 + Math.floor(rr() * 4), a = CAVE_LINE[seg], b = CAVE_LINE[seg + 1], f = rr();
       x = a.x + (b.x - a.x) * f + (rr() - 0.5) * 18; y = a.y + (b.y - a.y) * f + (rr() - 0.5) * 14; z = a.z + (b.z - a.z) * f + (rr() - 0.5) * 18; k++;
-    } while (k < 30 && (R.solidAt(x, y, z) || !R.solidAt(x, y, z, 2.2)));
+    } while (k < 30 && (R.solidAt(x, y, z) || !R.solidAt(x, y, z, 2.2) || caveRadius(polylineDist3(x, y, z, CAVE_LINE).s) < 6.4));
     pts[3 * i] = x; pts[3 * i + 1] = y; pts[3 * i + 2] = z;
   }
   const pg = new T.BufferGeometry(); pg.setAttribute("position", new T.BufferAttribute(pts, 3));
   const glowT = canvasTex(32, 32, (c, w) => { const gr = c.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2); gr.addColorStop(0, "rgba(160,255,230,1)"); gr.addColorStop(1, "rgba(160,255,230,0)"); c.fillStyle = gr; c.fillRect(0, 0, w, w); }, { repeat: false });
-  const lights = new T.Points(pg, new T.PointsMaterial({ map: glowT, size: 0.32, transparent: true, depthWrite: false, blending: T.AdditiveBlending, color: 0x6fe8d0, opacity: 0.8, fog: false }));
+  const lights = new T.Points(pg, new T.PointsMaterial({ map: glowT, size: 0.16, transparent: true, depthWrite: false, blending: T.AdditiveBlending, color: 0x6fe8d0, opacity: 0.6, fog: false }));
   lights.name = "plankton";
   root.add(lights);
 }

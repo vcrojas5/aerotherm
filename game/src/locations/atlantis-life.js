@@ -432,7 +432,8 @@ export function drawAtlantisLife({ deep, world, updaters, time, renderer }) {
   // ---- moray eels, their heads out of holes in the cave's walls
   {
     const R = world.sea.rock, spots = [];
-    const tries = [[1, 0.25, 0], [2, 0.55, 1], [2, 0.3, -1], [3, 0.5, 1], [1, 0.75, -1]];
+    // (in the wide passage only: none in the funnel or the squeeze, where the camera passes close)
+    const tries = [[1, 0.35, 1], [1, 0.75, -1], [1, 0.15, -1]];
     for (const [seg, f, side] of tries) {
       const a = CAVE_LINE[seg], b = CAVE_LINE[seg + 1], cx = a.x + (b.x - a.x) * f, cz = a.z + (b.z - a.z) * f, cy = a.y + (b.y - a.y) * f - 0.5;
       const L = Math.hypot(b.x - a.x, b.z - a.z), dx = (-(b.z - a.z) / L) * side, dz = ((b.x - a.x) / L) * side;

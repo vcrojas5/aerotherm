@@ -140,7 +140,7 @@ void main() {
 }`;
 const WATER_FRAG = /* glsl */ `
 uniform float uTime;
-uniform vec3 uSun, uSunColor, uSkyTop, uSkyLow, uShallow, uMid, uDeep, uUnder;
+uniform vec3 uSun, uSunColor, uSkyTop, uSkyLow, uShallow, uMid, uDeep, uUnder; uniform float uCave;
 uniform sampler2D uDepth;
 uniform vec4 uRect;                // x0, z0, 1 / width, 1 / depth of the depth map
 uniform vec4 uSplash[2];           // x, z, age (s), strength
@@ -193,6 +193,9 @@ void main() {
     // light scattered up out of the water (brighter in the shallows)
     body *= 0.75 + 0.35 * max(dot(uSun, vec3(0.0, 1.0, 0.0)), 0.0);
     vec3 c = mix(body, sky, fres) + spec;
+    // a cave's pool: dark green-blue, a dim sheen of the dome in it
+    // (linear colours: 0.02 shows as about 0.15 on screen)
+    c = mix(c, mix(vec3(0.008, 0.028, 0.032), vec3(0.03, 0.04, 0.045), fres) * (0.75 + 2.5 * length(N.xz)), uCave);
     float a = mix(0.4, 1.0, smoothstep(0.0, 14.0, depth));      // deep water hides the bottom
     a = max(a, fres * 0.9);
     // surf on the shore
@@ -220,13 +223,16 @@ void main() {
     vec3 T = refract(I, -N, 1.333);
     if (dot(T, T) < 1e-4) {
       vec3 Rd = reflect(I, -N);
-      col = vec4(uUnder * (0.8 + 0.25 * Rd.y), 1.0);
+      // (in a cave: the underside mirrors the dark rock; the ripples catch a little light)
+      col = vec4(mix(uUnder * (0.8 + 0.25 * Rd.y), vec3(0.006, 0.012, 0.014) * (0.6 + 4.0 * length(N.xz)), uCave), 1.0);
     } else {
       float edge = smoothstep(0.0, 0.35, T.y);             // the window's rim
       vec3 sky = mix(uSkyLow, uSkyTop, clamp(T.y * 1.6, 0.0, 1.0));
       float sd = max(dot(T, uSun), 0.0);
       vec3 c = sky * 1.15 + uSunColor * (pow(sd, 300.0) * 6.0 + pow(sd, 20.0) * 0.5);
-      c = mix(uUnder * 1.6 + vec3(0.25, 0.35, 0.35), c, edge);
+      // in the cave the window shows the air pocket's dim dome, not the sky
+      c = mix(c, vec3(0.015, 0.02, 0.022) * (0.7 + 3.0 * length(N.xz)), uCave);
+      c = mix(mix(uUnder * 1.6 + vec3(0.25, 0.35, 0.35), vec3(0.01, 0.018, 0.02), uCave), c, edge);
       col = vec4(c, mix(1.0, 0.82, edge));
     }
   }
@@ -256,7 +262,7 @@ void main() {
 
 // ---------------------------------------------------------------- drifting particles (GLSL)
 const SNOW_VERT = /* glsl */ `
-uniform vec3 uCam; uniform float uTime, uSize, uBox;
+uniform vec3 uCam; uniform float uTime, uSize, uBox, uMax;
 varying float vFade;
 void main() {
   vec3 p = position + vec3(sin(uTime * 0.13 + position.y) * 0.6, -uTime * 0.05, cos(uTime * 0.11 + position.x) * 0.6);
@@ -264,8 +270,10 @@ void main() {
   vec4 mv = viewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
   float d = -mv.z;
-  vFade = smoothstep(uBox * 0.5, uBox * 0.25, length(p - uCam)) * smoothstep(0.3, 1.5, d);
-  gl_PointSize = uSize / max(d, 0.5);
+  // (faded out within 2 m of the camera and capped in size: a speck right
+  // at the lens drew as a blurred disc a tenth of the screen across)
+  vFade = smoothstep(uBox * 0.5, uBox * 0.25, length(p - uCam)) * smoothstep(0.8, 2.2, d);
+  gl_PointSize = min(uSize / max(d, 0.5), uMax);
 }`;
 const SNOW_FRAG = /* glsl */ `
 uniform vec3 uColor; uniform float uOpacity;
@@ -350,7 +358,7 @@ export function createUnderwater({ scene, renderer, camera, world, map, sky, sun
   const waterU = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
     uTime: { value: 0 }, uSun: { value: sunDir.clone() }, uSunColor: { value: new THREE.Color(sun.color).multiplyScalar(1.4) },
     uSkyTop: { value: new THREE.Color(skyU?.top?.value ?? 0x6d9bc7) }, uSkyLow: { value: new THREE.Color(skyU?.low?.value ?? 0xecdcbf) },
-    uShallow: { value: SHALLOW.clone() }, uMid: { value: MID.clone() }, uDeep: { value: DEEP.clone() }, uUnder: { value: FOG_TOP.clone() },
+    uShallow: { value: SHALLOW.clone() }, uMid: { value: MID.clone() }, uDeep: { value: DEEP.clone() }, uUnder: { value: FOG_TOP.clone() }, uCave: { value: 0 },
     uDepth: { value: depthTex }, uRect: { value: new THREE.Vector4(RECT.x0, RECT.z0, 1 / (RECT.x1 - RECT.x0), 1 / (RECT.z1 - RECT.z0)) },
     uSplash: { value: [new THREE.Vector4(0, 0, 0, 0), new THREE.Vector4(0, 0, 0, 0)] },
     uDrone: { value: new THREE.Vector4(0, 0, 99, 0) },
@@ -400,7 +408,7 @@ export function createUnderwater({ scene, renderer, camera, world, map, sky, sun
   const snowGeo = new THREE.BufferGeometry();
   snowGeo.setAttribute("position", new THREE.BufferAttribute(snowPos, 3));
   const snowMat = new THREE.ShaderMaterial({
-    uniforms: { uCam: { value: new THREE.Vector3() }, uTime: { value: 0 }, uSize: { value: 2.2 * renderer.getPixelRatio() * 6 }, uBox: { value: BOX }, uColor: { value: new THREE.Color(0.85, 0.95, 0.92) }, uOpacity: { value: 0.55 } },
+    uniforms: { uCam: { value: new THREE.Vector3() }, uTime: { value: 0 }, uSize: { value: 2.2 * renderer.getPixelRatio() * 6 }, uMax: { value: 7 * renderer.getPixelRatio() }, uBox: { value: BOX }, uColor: { value: new THREE.Color(0.85, 0.95, 0.92) }, uOpacity: { value: 0.55 } },
     vertexShader: SNOW_VERT, fragmentShader: SNOW_FRAG, transparent: true, depthWrite: false, fog: false,
   });
   const snow = new THREE.Points(snowGeo, snowMat);
@@ -561,6 +569,13 @@ export function createUnderwater({ scene, renderer, camera, world, map, sky, sun
       const depth = state.under ? level - cp.y : 0;
       state.depth = depth;
       state.inCave = state.under && rockAbove(cp.x, cp.y, cp.z);
+      // the water's surface in a cave (seen from under it, or from the air
+      // pocket above its pool) shows the dark chamber, not the sky
+      {
+        const caveT = state.under ? (state.inCave ? 1 : 0) : sea.desc?.airPocket?.(cp) ? 1 : 0;
+        waterU.uCave.value += (caveT - waterU.uCave.value) * Math.min(1, dt * 2);
+        state.caveK = waterU.uCave.value;
+      }
       if (state.under) {
         // darker and bluer with depth (light falls off about 3 % a metre
         // here: kinder than real sea water, so the ruins stay readable)
@@ -568,7 +583,7 @@ export function createUnderwater({ scene, renderer, camera, world, map, sky, sun
         tmpC.copy(FOG_TOP).lerp(FOG_DEEP, Math.min(1, depth / 42)).lerp(FOG_CAVE, cave * 0.85);
         fogUnder.color.copy(tmpC); bgUnder.copy(tmpC);
         fogUnder.density = 0.016 + depth * 0.00012 + cave * 0.006;
-        waterU.uUnder.value.copy(FOG_TOP).multiplyScalar(0.75 + 0.25 * k);
+        waterU.uUnder.value.copy(FOG_TOP).multiplyScalar((0.75 + 0.25 * k) * (1 - 0.6 * cave));
         sun.intensity = above.sun * (0.25 + 0.75 * k) * (1 - 0.6 * cave);
         // (in the cave the walls' own glow and the lamps light it; the sky light dims less than it did)
         sun.color.copy(above.sunColor).lerp(tmpC.setRGB(0.55, 0.9, 1.0), 0.55);

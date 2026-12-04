@@ -85,7 +85,7 @@ test("the clam, its lid open its widest, stays inside its solid; the trireme lie
 
 test("the sea life: every kind is drawn; the fish are 900+ in a dozen schools; jellyfish keep 9 m off every quiz ring", () => {
   const { byName } = drawing();
-  for (const n of ["trident", "trident-cracks", "vents", "orichalcum", "plato-rings", "wreck", "wreck-ram", "wreck-eye", "chest", "clam", "pearl", "turtles", "mantas", "eagle-rays", "sharks", "jellyfish", "octopus", "morays", "seahorses", "crabs", "line-arrows", "plankton"]) assert.ok(byName.has(n), n);
+  for (const n of ["trident", "trident-cracks", "vents", "orichalcum", "plato-rings", "wreck", "wreck-ram", "wreck-eye", "chest", "clam", "pearl", "turtles", "mantas", "eagle-rays", "sharks", "jellyfish", "octopus", "morays", "seahorses", "crabs", "plankton"]) assert.ok(byName.has(n), n);
   const fish = [...byName.keys()].filter((k) => k.startsWith("fish-")).map((k) => byName.get(k)[0]);
   assert.ok(fish.length >= 10);
   assert.ok(fish.reduce((a, f) => a + f.geometry.instanceCount, 0) >= 900);

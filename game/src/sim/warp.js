@@ -1,26 +1,29 @@
 // ============================================================
-// Fast-forward on autopilot (the water level). The drone swims at the
-// 1.8 m/s its motors' 30 A allow (physics/swim.js SW2): honest, and slow
-// to watch. So once the player has passed the first quiz gate (and read
-// why water is slow: the "Slow water" card, ui/cutscene.js), the long,
-// steady stretches play back FF_RATE times faster WITH THE AUTOPILOT
-// STEERING (sim/divePilot.js, its `assist` mode: the same keys a player
-// has, the same physics, the same thrust limits). Played back faster, a
-// player's own stick would turn the drone FF_RATE times too fast on
-// screen, so at FF_RATE the stick never acts: any steering hands control
-// back at real time (main.js).
+// Fast-forward (the water level), flown by the player. The drone swims at
+// the 1.8 m/s its motors' 30 A allow (physics/swim.js SW2): honest, and
+// slow to watch. So once the player has passed the first quiz gate and
+// read why water is slow (the slow-water card, OK), the rest of the dive
+// plays back FF_RATE times faster: time compression, the standard answer
+// for slow underwater travel in submarine sims. The player keeps the
+// sticks; a tag on screen says it is running FF_RATE times faster than
+// real (main.js).
 //
 // Only the playback changes: the physics still steps at the fixed DT of
 // sim time, the clock counts sim time, and the results, stars and par all
-// use it. Real time and the player's hands, always, for:
+// use it. The one change to the player's input: the yaw stick is a turn
+// RATE (swim.js: yaw += stick x yawRate x dt), so played back FF_RATE
+// times faster it would spin the drone FF_RATE times too fast on screen;
+// at FF_RATE it is divided by FF_RATE (fastStick), so a turn looks and
+// feels as it does at real time. The other sticks set a lean and a thrust
+// (targets, not rates) and pass unchanged.
+//
+// Real time, always, for:
 //  - the air, the plunge and the swim to the first ring (no fast-forward
 //    before the first gate is passed);
 //  - each quiz ring's approach: from the swim's top speed x the question's
 //    reading time (ui/quizCue.js quizLead) + FF_QUIZ_MARGIN in front of the gate's plane,
-//    so the player has at least that long at real time to read and choose
-//    (at the drone's top speed): the autopilot never picks an answer and
-//    never reaches a ring;
-//  - the cave's squeeze (from FF_SQUEEZE before it to past its end);
+//    so the player has at least that long at real time to read and choose;
+//  - the cave's squeeze: from where its funnel starts to narrow (FF_SQUEEZE before it) to past its end (2.6 m clear);
 //  - surfacing in the air pocket, the hand-over on its ledge, the drop
 //    back into its pool (shallower than FF_BREACH_DEPTH, or in the air),
 //    the way out by the sea door (4 m down), the breach and the landing;
@@ -38,10 +41,9 @@ import { polylineDist3 } from "./sea.js";
 // physics a frame (measured in Node, both pilots included).
 export const FF_RATE = 6;
 export const FF_HOT_MARGIN = 4;          // deg C: motors this close to their limit: real time
-export const FF_SQUEEZE = 3;             // m along the cave before the squeeze: real time through it
+export const FF_SQUEEZE = 12;            // m along the cave before the squeeze: real time from where its funnel narrows (10 m before it, atlantis.js) through it
 export const FF_BREACH_DEPTH = 8;        // m: shallower than this (rising to a breach): real time
 export const FF_QUIZ_MARGIN = 3;         // m added to a quiz gate's reading distance
-export const FF_RELEASE = 1.0;           // s of sticks let go before the autopilot takes a new stretch
 
 // How far in front of a quiz gate's plane real time starts (m): the drone's
 // top swim speed times the question's reading time, plus a margin.
@@ -53,9 +55,8 @@ export function quizZone(s, g) {
 // Signed distance (m) of a point in front of a gate's plane (positive: still to come).
 export const toGatePlane = (g, pos) => -((pos.x - g.center.x) * g.normal.x + (pos.z - g.center.z) * g.normal.z);
 
-// Whether this moment of the session may play fast on autopilot, and
-// which stretch it belongs to (segment: a new one re-arms the autopilot
-// after the player took over the last). { on, reason, segment }
+// Whether this moment of the session may play fast, and which stretch it
+// belongs to. { on, reason, segment }
 export function fastForwardState(s) {
   if (!s?.mission?.fastForward || s.done) return { on: false, reason: "level", segment: null };
   const p = s.player, racer = s.playerRacer;
@@ -81,32 +82,31 @@ export function fastForwardState(s) {
   return { on: true, reason: null, segment };
 }
 
-// Any stick deflected (the player steering): hands control back.
-export const steering = (stick, dead = 0.05) => ["forward", "right", "yaw", "climb"].some((k) => Math.abs(stick?.[k] ?? 0) > dead);
+// The player's stick for a step played at `rate`: the yaw rate divided by
+// it (so the drone turns on screen as at real time), the rest unchanged.
+export const fastStick = (stick, rate) => (rate > 1 && stick?.yaw ? { ...stick, yaw: stick.yaw / rate } : stick);
+
+// The tag on screen while the dive plays (main.js): FF_RATE times faster
+// than real, or real speed and why. `vTop`: the drone's true top swim speed.
+const REAL_WHY = { quiz: "read the question", squeeze: "the squeeze", surface: "surfacing", breach: "surfacing", hot: "motors hot" };
+export function ffLabel(playing, reason, user = true, vTop = 1.8) {
+  if (playing) return `<b>×${FF_RATE} faster than real</b> · true top speed ${vTop.toFixed(1)} m/s`;
+  if (!user) return `Real speed · Z for ×${FF_RATE}`;
+  return `<b>Real speed</b> · ${REAL_WHY[reason] ?? "for now"}`;
+}
 
 // The fast-forward's state across frames (main.js keeps one per flight):
 //   armed     the player has read the slow-water card (OK)
 //   user      the player wants it (Z toggles)
-//   heldOff   the segment the player took over (steering): stays theirs
-//   still     seconds the sticks have been let go
-// update() says, for this frame, whether to play fast on autopilot.
+// update() says, for this frame, whether to play fast.
 export class FastForward {
-  constructor() { this.armed = false; this.user = true; this.heldOff = null; this.still = 0; }
-  update(s, stick, dtReal) {
+  constructor() { this.armed = false; this.user = true; }
+  update(s) {
     const st = fastForwardState(s);
-    this.still = steering(stick) ? 0 : this.still + dtReal;
-    let on = this.armed && this.user && st.on;
-    if (on && this.heldOff !== null) {
-      // a stretch the player took over stays theirs; the next one re-arms once the sticks are let go
-      if (st.segment === this.heldOff || this.still < FF_RELEASE) on = false;
-      else this.heldOff = null;
-    }
-    // steering while it plays fast: real time, the player's hands, for the rest of this stretch
-    if (on && steering(stick)) { on = false; this.heldOff = st.segment; }
-    return { on, state: st };
+    return { on: this.armed && this.user && st.on, state: st };
   }
-  // Z: off (and stays off) or on again
-  toggle() { this.user = !this.user; this.heldOff = null; }
+  // Z: real time (and it stays so) or fast again
+  toggle() { this.user = !this.user; }
 }
 
 // One rendered frame of play: `dtReal` seconds of wall clock, played at
@@ -115,8 +115,8 @@ export class FastForward {
 // input for each step. `fast(s)`, when given at a rate over 1, is asked
 // before every step: once it says no (a quiz ring's zone reached in the
 // middle of a frame), the frame ends there and the rest of its fast time
-// is dropped, so the autopilot never flies a step it should not. Returns
-// the leftover accumulator.
+// is dropped, so no step past that point plays fast. Returns the
+// leftover accumulator.
 export function playFrame(s, acc, dtReal, rate, stick, fast = null) {
   acc += dtReal * rate;
   const cap = 8 * rate;

@@ -324,7 +324,7 @@ LEVELS["deep-dive"] = (m) => {
 
 // ---------------------------------------------------------------- the slow-water card
 // Shown in flight on the water level, once the first quiz gate is passed,
-// before the fast-forward's autopilot takes the long swims (sim/warp.js).
+// before the rest of the dive plays faster (sim/warp.js).
 // Why a drone swims at walking pace: at its top speed (all four motors at
 // their 30 A limit, the rotor axis along the motion, physics/swim.js SW2)
 // the sea's drag equals all its thrust. Every number is the swim model's,
@@ -342,7 +342,7 @@ export function slowWaterFacts() {
 export function slowWaterCard({ rate }) {
   const f = slowWaterFacts();
   return card("slow-water", "Why it swims so slowly",
-    `Water is **${fmt.int(f.ratio)}× denser** than air. At ${fmt.one(f.v)} m/s its drag already takes all ${f.n} motors at their ${fmt.int(f.amps)} A limit; twice as fast needs 4× the thrust and 8× the power. **Autopilot on:** it swims at true speed, shown ×${rate}. Steer or press Z to take over.`,
+    `Water is **${fmt.int(f.ratio)}× denser** than air. At ${fmt.one(f.v)} m/s its drag already takes all ${f.n} motors at their ${fmt.int(f.amps)} A limit; twice as fast needs 4× the thrust and 8× the power. **For the rest of the dive it plays ×${rate} faster than real** so the level moves; you still fly it. It drops to real speed for each question and the squeeze.`,
     { value: fmt.int(f.dragWater), unit: "N", label: `of drag at ${fmt.one(f.v)} m/s, the drone's top speed under water` },
     { type: "bars", unit: "N", rows: [
       { label: "In air", value: f.dragAir, tone: "air", sub: `${fmt.one(f.v)} m/s` },

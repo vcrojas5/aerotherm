@@ -14,15 +14,15 @@
 //  - a sunken trireme (its ram, its eye, its oars, its stern's fan),
 //    its treasure spilled; amphorae; a giant clam with a glowing pearl
 //  - kelp with real fronds, swaying; vents breathing bubbles
-//  - the cave: glowing patches on its walls, crystals, line arrows
+//  - the cave: glowing patches on its walls, crystals
 // Everything animated moves on the GPU (one time uniform).
 // ============================================================
 
 import * as THREE from "three";
-import { noise2, noise3 } from "../sim/sea.js";
+import { noise2, noise3, polylineDist3 } from "../sim/sea.js";
 import { canvasTex, seeded, tint, merge, boxG, std, mesh, instancedChunks } from "./atlantis-scene.js";
 import {
-  TRIDENT, tridentArc, CLAM, WRECK, wreckSection, wreckToWorld, TEMPLE, TEMPLE_COLUMNS, GATEWAY, CAVE_LINE, trenchSD, TRENCH_FLOOR, tz,
+  TRIDENT, tridentArc, CLAM, WRECK, wreckSection, wreckToWorld, TEMPLE, TEMPLE_COLUMNS, GATEWAY, CAVE_LINE, caveRadius, trenchSD, TRENCH_FLOOR, tz,
 } from "./atlantis.js";
 
 const T = THREE;
@@ -674,7 +674,9 @@ function drawKelp(root, world, time) {
   instancedChunks(root, kelpGeo, mat, kelp, (im, i, [x, y, z, h, a, s]) => { Q.setFromAxisAngle(Y, a); M.compose(P.set(x, y - 0.1, z), Q, S.set(12 * s, h, 12 * s)); im.setMatrixAt(i, M); }, { cell: 80 });
 }
 
-// ---------------------------------------------------------------- the cave: crystals, line arrows
+// ---------------------------------------------------------------- the cave: crystals
+// (on the wide passage's walls only: none in the funnel, the squeeze or
+// the shaft, where they would crowd the way and the camera's view)
 function drawCaveDecor(root, world, time) {
   const R = world.sea.rock, r = seeded(2718);
   // spots on the walls: from points along the line, out sideways and up
@@ -688,7 +690,7 @@ function drawCaveDecor(root, world, time) {
         const th = r() * Math.PI * 2, el = (r() - 0.35) * 1.4, d = new T.Vector3(Math.cos(th) * Math.cos(el), Math.sin(el), Math.sin(th) * Math.cos(el));
         for (let s = 3.5; s < 14; s += 0.25) {
           const x = cx + d.x * s, y = cy + d.y * s, z = cz + d.z * s;
-          if (R.solidAt(x, y, z)) { if (s > 4.2) spots.push({ x: x - d.x * 0.35, y: y - d.y * 0.35, z: z - d.z * 0.35, d }); break; }
+          if (R.solidAt(x, y, z)) { if (s > 4.2 && caveRadius(polylineDist3(cx, cy, cz, CAVE_LINE).s) > 7.0) spots.push({ x: x - d.x * 0.35, y: y - d.y * 0.35, z: z - d.z * 0.35, d }); break; }
         }
       }
     }
@@ -717,17 +719,4 @@ function drawCaveDecor(root, world, time) {
     Q.setFromUnitVectors(Y, d); M.compose(P.set(x, y, z), Q, S.set(s, s, s)); im.setMatrixAt(i, M);
     im.setColorAt(i, kind ? c.setRGB(0.75, 0.35, 1.0) : c.setRGB(0.2, 0.95, 0.85));
   }, { cell: 400 });
-  // line arrows on the guideline, every 5 m, pointing out (to the portal)
-  const arrows = [], line = CAVE_LINE.slice(1, CAVE_LINE.length - 3);
-  for (let i = 0; i < line.length - 1; i++) {
-    const a = line[i], b = line[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z), ux = -(b.z - a.z) / L, uz = (b.x - a.x) / L, fx = (a.x - b.x) / L, fz = (a.z - b.z) / L;
-    for (let t = 2; t < L; t += 5) {
-      const x = a.x + ((b.x - a.x) * t) / L + ux * 2.6, z = a.z + ((b.z - a.z) * t) / L + uz * 2.6, yc = a.y + ((b.y - a.y) * t) / L;
-      const y = Math.min(world.groundHeight(x, z, yc) + 0.35, yc - 2.5);
-      const sh = new T.Shape(); sh.moveTo(0.22, 0); sh.lineTo(-0.12, 0.11); sh.lineTo(-0.12, -0.11); sh.closePath();
-      const g = new T.ShapeGeometry(sh).rotateX(-Math.PI / 2).rotateY(-Math.atan2(fz, fx)).translate(x, y + 0.06, z);
-      arrows.push(g);
-    }
-  }
-  mesh(root, merge(arrows), std({ color: 0xff7a2f, emissive: 0xff5a10, emissiveIntensity: 0.9, side: T.DoubleSide }), { cast: false, name: "line-arrows" });
 }

@@ -976,7 +976,9 @@ export class Hud {
     // Turn cue (objective panel): which way to turn for the objective,
     // relative to the nose; it appears the moment a gate is passed and
     // the next one lies to the side or behind.
-    const cue = target && !p.finished && !s.mission.free ? turnCue(bearing(p.flight.yaw, pos, target), this.turn) : null;
+    // (none when the objective is above or below: straight up a shaft the heading does not matter)
+    const steep = target && Math.abs((target.y ?? pos.y) - pos.y) > 2 * Math.hypot(target.x - pos.x, target.z - pos.z);
+    const cue = target && !steep && !p.finished && !s.mission.free ? turnCue(bearing(p.flight.yaw, pos, target), this.turn) : null;
     if (cue !== this.turn) {
       this.turn = cue;
       this.turnEl.className = cue ? `turn-cue on ${cue}` : "turn-cue";

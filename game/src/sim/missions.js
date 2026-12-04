@@ -629,7 +629,7 @@ export const MISSIONS = [
     aquatic: true,
     refit: true,
     // after the first quiz gate (and the slow-water card) the long swims
-    // play back 6x on autopilot (sim/warp.js): the clock, the stars and
+    // play back 6x, the player flying (sim/warp.js): the clock, the stars and
     // the par stay in sim time
     fastForward: true,
     route: ROUTE_ATLANTIS,
@@ -649,22 +649,19 @@ export const MISSIONS = [
     // the sealed refit has no fans (the "fans" kit keeps them: then they follow keys 1-4)
     defaultStrategy: "Optimized",
     // Measured with the keyboard pilot (src/sim/divePilot.js; test/dive.test.js;
-    // seeds 7919/15838/23757; the standard refit; 2026-12-03, Atlantis with
+    // seeds 7919/15838/23757; the standard refit; 2026-12-04, Atlantis with
     // the air pocket, the drone swimming as a quadrotor can: thrust only
     // along its rotor axis, physics/swim.js SW2-SW7), the fast-forward left
-    // on (x6 on autopilot after the first gate, sim/warp.js): a quick pilot
-    // (react 0.15 s, yaw tolerance 5 deg) lands at 3:08-3:09 of sim time,
-    // 2:06-2:08 of wall clock; a sloppy one (0.35 s, 10 deg) at 3:20-3:24,
-    // 2:19-2:21 of wall clock (the slow-water card's reading aside). Where
-    // the wall clock goes (quick, 7919): 14 s in the air to the splash
-    // (36 m) and 17 s to the first ring (18 m: its question's reading time);
-    // 29 s through the other two gates (24 s of it the rings' real-time
-    // reading zones, 27 s of swimming at x6 in 5 s); 8 s on autopilot to
-    // the squeeze (47 s of sim time), 10 s through it, 5 s up into the
-    // pocket; 11 s to land by the diver and hand over the pod; 15 s back
-    // into the pool and down; 19 s out by the sea door to the breach; the
-    // hop of 16 m to the boat. Without the fast-forward the wall clock is
-    // the sim time, 3:08-3:09.
+    // on (x6 after the first gate, the pilot flying it as a player would:
+    // reacting and turning at wall-clock pace, sim/warp.js): a quick pilot
+    // (react 0.15 s, yaw tolerance 5 deg) lands at 3:13-3:22 of sim time,
+    // 2:13-2:23 of wall clock; a sloppy one (0.35 s, 10 deg) at 3:40-4:28,
+    // 2:34-3:24 of wall clock (the slow-water card's reading aside), its
+    // knocks all at real time in the air pocket. About 72 s of sim time
+    // plays at x6 (12 s of wall clock): the swims between the quiz rings'
+    // reading zones and from the last gate to the squeeze's funnel. Without
+    // the fast-forward the wall clock is the sim time. Par 3:30: the quick
+    // pilot's slowest plus 8 s.
     // Heat: the sealed motors reach 52-53 °C on the short air leg (14 s in
     // 41.9 °C air) and settle at 56 °C swimming flat out (29 A mean, the
     // most loaded motor at 30 A, RC-4); the ESCs peak at 51 °C, the battery
@@ -677,16 +674,16 @@ export const MISSIONS = [
     // "Motors hot" line says, it finishes in 4:55. The fans and aluminium
     // kits finish like the standard one.
     timeLimit: 360,
-    par: 195,
+    par: 210,
     brief: [
       "A cave diver is lost in the Cave of Poseidon, under drowned Atlantis. Hop off the island to the marker, drop into the sea, swim three quiz gates over the temple to the cave.",
       "Through the squeeze, up into the air pocket: land by the diver on the ledge to hand over the rescue pod. Drop back into the pool, out by the sea door, breach and land on the research boat.",
-      "The sealed drone overheats in the hot air: don't hover before the dive. The sea cools it. B floods or blows the ballast tank. After the first gate the autopilot can swim the long stretches (Z).",
+      "The sealed drone overheats in the hot air: don't hover before the dive. The sea cools it. B floods or blows the ballast tank. After the first gate the rest of the dive plays 6× faster than real (Z: real speed).",
     ],
     stars: [
       { label: "Get the pod to the diver and land on the boat", test: (r) => r.delivered },
       { label: "Keep the motors 10 °C under their limit", test: (r) => r.delivered && r.peakMargins.find((m) => m.label === "Motor").margin >= 10 },
-      { label: "Finish within 3:15", test: (r) => r.delivered && r.time <= 195 },
+      { label: "Finish within 3:30", test: (r) => r.delivered && r.time <= 210 },
     ],
   },
 ];

@@ -12,6 +12,8 @@ import { createUnderwater } from "./underwater.js";
 import { tempToCss } from "./thermalColor.js";
 import { RING_RADIUS, PAD_RADIUS } from "../sim/world.js";
 import { diveMarker, createDiver, updateDiver, shaftBeam, ringBubbles } from "./divePieces.js";
+import { polylineDist3 } from "../sim/sea.js";
+import { pointOnLine, lineLength } from "../sim/session.js";
 
 const OPTION_COLORS = [0x5fd3f3, 0xf2c14e, 0xb59cff]; // A, B, C
 const _toCam = new THREE.Vector3(), _q = new THREE.Quaternion();
@@ -897,7 +899,7 @@ export class GameScene {
     const next = s.playerRacer.nextGate;
     // on the way to the pickup no gate counts yet: every gate stays dim
     const lit = s.tasks && s.objective(s.playerRacer).kind === "stop" ? -1 : next;
-    if (this.diverModel && s.diver) updateDiver(this.diverModel, s.diver, dt, s.diver.state === "lost");
+    if (this.diverModel && s.diver) updateDiver(this.diverModel, s.diver, dt, s.diver.state === "lost", { session: s, drone: this.player });
     for (const [, m] of this.stopMeshes ?? []) m.update?.(this.clockTime, s);
     this.gateMeshes.forEach((meshes, i) => {
       meshes.bubbles?.update(this.clockTime, i >= next);
@@ -982,6 +984,20 @@ export class GameScene {
       else if (fp.y < L - 0.6 && s.world.floorAt(fp.x, fp.z) < L) this.camUnder = true;
       desired.y = this.waterSide(desired, desired.y, true);
     }
+    // In a cave (the water level's way in and out) the spring arm has no
+    // good answer: every direction is a wall a metre or two off, so it
+    // hunts between them frame to frame and ends up in the drone's face.
+    // There the camera rides the passage's centreline instead (a rail
+    // camera, as games do it for tunnels): a few metres back along it from
+    // the drone, looking along it, the view a little wider. It eases in at
+    // the cave's mouth and out at the pool, so there is no cut.
+    const rail = xr ? null : this.caveRail(s, fp, dt);
+    if (rail) desired.lerp(rail.pos, rail.w);
+    this.railW = rail?.w ?? 0;
+    {
+      const fov = 62 + 14 * this.railW;
+      if (!this.cameraOverride && Math.abs(this.camera.fov - fov) > 0.05) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
+    }
     // x-ray follows tightly (less lag at speed) so the drone stays big in frame
     const k = 1 - Math.exp(-dt * (xr ? 16 : 6));
     this.camPos.lerp(desired, k);
@@ -1020,6 +1036,7 @@ export class GameScene {
     const near = Math.min(1, Math.max(0, this.armLen / full));
     const look = target.clone().addScaledVector(back, (xr ? -0.6 : -2.5) * (1 - 0.85 * tilt) * near);
     look.y -= (target.y - fp.y) * (1 - near);
+    if (rail) look.lerp(rail.look, rail.w);
     this.camLook.lerp(look, k);
     this.camera.position.copy(this.camPos);
     if (this.shake > 0) {
@@ -1101,6 +1118,9 @@ export class GameScene {
     }
     this.env?.update(dt, this.clockTime, this.camera);
     this.underwater?.update(dt, this.clockTime, this.camera, fp);
+    // no guide chevrons in the cave or its air pocket: their curve to the
+    // objective runs through rock there; the HUD's line says where to go
+    if (this.fx) this.fx.hideGuide = !!this.inCave || this.railW > 0.05 || !!s.world.sea?.desc?.airPocket?.(s.player.flight.pos);
     this.fx?.update(dt, this.camera, () => this.player.anchors(), fp);
     for (const b of this.boats ?? []) { b.position.y = Math.sin(this.clockTime * 0.9 + b.userData.phase) * 0.25; b.rotation.z = Math.sin(this.clockTime * 0.7 + b.userData.phase) * 0.03; }
 
@@ -1117,6 +1137,55 @@ export class GameScene {
     const dp = this.player.group.position;
     this.insetCamera.position.set(dp.x + Math.sin(yaw + io) * 1.25, dp.y + 0.55, dp.z + Math.cos(yaw + io) * 1.25);
     this.insetCamera.lookAt(dp.x, dp.y - 0.02, dp.z);
+  }
+
+  // The cave's rail camera (see the chase camera): where the drone is in
+  // the water level's passage (its way in: the portal, the squeeze, the
+  // shaft; its way out: the sea door), the camera's spot on the passage's
+  // centreline RAIL_BACK m behind the drone (behind: against the way the
+  // drone faces along it, held until it clearly turns round), the point it
+  // looks at (the drone, drawn a little ahead along the passage), and the
+  // weight w (0 outside, 1 inside; eased over the mouth and the ends).
+  caveRail(s, fp, dt) {
+    const Z = s.mission.dive;
+    if (!Z?.line || !Z.door) return null;
+    if (!this.rails) {
+      const sOf = (L, tag) => lineLength(L.slice(0, L.findIndex((p) => p.tag === tag) + 1));
+      const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+      const inS = sOf(Z.line, "portal"), surf = sOf(Z.line, "surface"), Ld = lineLength(Z.door);
+      this.rails = [
+        // the way in: from 6 m outside the mouth up the shaft, eased out over the
+        // pool's last 5 m below the surface (the camera stays under it: waterSide)
+        { L: Z.line, weight: (q) => smooth(inS - 8, inS - 2, q) * (1 - smooth(surf - 7, surf - 2, q)) },
+        // the way out: from the pool's foot to the open sea outside the door
+        { L: Z.door, weight: (q) => smooth(1, 3, q) * (1 - smooth(Ld - 3, Ld + 1, q)) },
+      ];
+    }
+    let best = null;
+    this.inCave = false;
+    for (const r of this.rails) {
+      const q = polylineDist3(fp.x, fp.y, fp.z, r.L);
+      if (q.d > 10) continue;
+      if (r.weight(q.s) > 0 || (r.L === Z.line && q.s > lineLength(Z.line) - 8)) this.inCave = true;
+      const w = r.weight(q.s) * (1 - Math.min(1, Math.max(0, (q.d - 7) / 3)));
+      if (w > 0.001 && (!best || w > best.w)) best = { r, q, w };
+    }
+    // the weight eases (a second or so) so leaving one rail for the open is never a cut
+    this.railEase = (this.railEase ?? 0) + ((best?.w ?? 0) - (this.railEase ?? 0)) * (1 - Math.exp(-dt * 1.5));
+    if (!best || this.railEase < 0.001) { this.railSign = 0; return null; }
+    const { r, q } = best, L = r.L, len = lineLength(L);
+    const a = pointOnLine(L, Math.max(0, q.s - 0.6)), b = pointOnLine(L, Math.min(len, q.s + 0.6));
+    let tx = b.x - a.x, tz = b.z - a.z; const th = Math.hypot(tx, tz) || 1; tx /= th; tz /= th;
+    // which way along the passage the drone faces (with hysteresis; up the shaft, as before)
+    const fx = -Math.sin(fp.yaw), fz = -Math.cos(fp.yaw), dot = fx * tx + fz * tz;
+    if (!this.railSign) this.railSign = dot < 0 ? -1 : 1;
+    else if (dot * this.railSign < -0.5) this.railSign = -this.railSign;
+    const sg = this.railSign;
+    const RAIL_BACK = 3.4, c = pointOnLine(L, Math.min(len, Math.max(0, q.s - sg * RAIL_BACK)));
+    const ahead = pointOnLine(L, Math.min(len, Math.max(0, q.s + sg * 4)));
+    const pos = new THREE.Vector3(c.x, c.y + 0.5, c.z);
+    const look = new THREE.Vector3(fp.x + (ahead.x - fp.x) * 0.3, fp.y + 0.3 + (ahead.y - fp.y) * 0.3, fp.z + (ahead.z - fp.z) * 0.3);
+    return { pos, look, w: this.railEase };
   }
 
   // A camera height kept out of the waterline band, on the drone's side

@@ -126,13 +126,13 @@ test("sea.js: axes, the heightfield's triangles (the same split the drawing uses
   assert.ok(net.indices.length > 300);
   for (let i = 0; i < net.positions.length; i += 3) {
     const [x, y, z] = [net.positions[i], net.positions[i + 1], net.positions[i + 2]];
-    assert.ok(vol.solidAt(x, y, z, 1e-6), "a vertex outside the solid cells");
+    assert.ok(vol.solidAt(x, y, z, 0.2), "a vertex more than 0.2 m off the solid");   // (the hitbox is the field's own surface; the mesh approximates it)
     assert.ok(Math.abs(Math.hypot(x, y, z) - 6.3) < 0.6, "the mesh lies on the ball");
     const n = [net.normals[i], net.normals[i + 1], net.normals[i + 2]];
     assert.ok((n[0] * x + n[1] * y + n[2] * z) / Math.hypot(x, y, z) > 0.9, "normals point out of the rock");
   }
-  assert.ok(vol.solidAt(0, 0, 0) && !vol.solidAt(0, 0, 8) && vol.solidAt(0, 0, 6.5) === true);
-  assert.equal(vol.topBelow(0.5, 0.5, 100), 7);             // the cell 6-7 has a corner inside (6.3)
+  assert.ok(vol.solidAt(0, 0, 0) && !vol.solidAt(0, 0, 8) && vol.solidAt(0, 0, 6.1) && !vol.solidAt(0, 0, 6.6));   // the ball's own surface (6.3)
+  assert.ok(Math.abs(vol.topBelow(0.5, 0.5, 100) - Math.sqrt(6.3 ** 2 - 0.5)) < 0.1);   // the ball's own surface (radius 6.3), not the top of a whole cell
   assert.equal(vol.topBelow(0.5, 0.5, 3), -Infinity);       // inside the ball: no surface below 3 m... up to its bottom
   assert.equal(vol.topBelow(9.5, 9.5, 100), -Infinity);
 });
@@ -169,7 +169,7 @@ test("Atlantis's sea: the island 9 m up, the drowned rings 2.6 m down, canals 9 
   assert.ok(world.solidAt(100, at(100, -400) - 0.5, -400) && !world.solidAt(100, at(100, -400) + 1, -400));
   // the air pocket: its ledge is flat ground at 1 m, its pool open water, rock over its dome
   const P = D.CAVE.pocket;
-  assert.equal(world.groundHeight(P.seat.x, P.seat.z, 3), 1, "the ledge (a whole 1 m cell up)");
+  assert.ok(Math.abs(world.groundHeight(P.seat.x, P.seat.z, 3) - P.ledge) < 0.05, "the ledge (its own top, 0.98 m)");
   assert.ok(Math.abs(P.ledge - 0.98) < 1e-9);
   assert.ok(world.groundHeight(P.x, P.z, 0.5) < -5, "the pool");
   let roof = null; for (let y = 1.5; y < 15; y += 0.25) if (world.solidAt(P.x, y, P.z)) { roof = y; break; }
@@ -251,7 +251,7 @@ test("the drawing: every vertex of a solid piece (the island's columns, ring wal
 test("the mount and its cave: the drawn rock lies in the solid cells, and the solid reaches at most a cell past it", () => {
   const R = world.sea.rock, net = surfaceNets(R);
   assert.ok(net.indices.length / 3 > 50000);
-  for (let i = 0; i < net.positions.length; i += 3) assert.ok(R.solidAt(net.positions[i], net.positions[i + 1], net.positions[i + 2], 1e-6), "a rock vertex outside the solid");
+  for (let i = 0; i < net.positions.length; i += 3) assert.ok(R.solidAt(net.positions[i], net.positions[i + 1], net.positions[i + 2], 0.5), "a rock vertex more than half a cell off the solid");
   // every solid cell on the rock's outside has drawn surface within the 3 x 3 x 3 cells round it
   const near = new Set();
   for (let i = 0; i < net.positions.length; i += 3) {
@@ -300,8 +300,8 @@ test("the cave: 6 m clear along its line but in the squeeze (a 2.6 m way through
     len += d;
   }
   assert.ok(Math.abs(len - D.CAVE.length) < 1e-6);
-  // the squeeze: tight but fair: a 1.3 m radius clear of rock all through it (the drone's box reaches 0.71 m)
-  assert.ok(minSqueeze >= 1.25 && minSqueeze < 2.2, `the squeeze's clear radius ${minSqueeze.toFixed(2)} m`);
+  // the squeeze: tight but fair: clear of rock to its drawn radius (2.8 m: the hitbox is the rock as drawn; the drone's box reaches 0.71 m)
+  assert.ok(minSqueeze >= 2.5 && minSqueeze < 3.2, `the squeeze's clear radius ${minSqueeze.toFixed(2)} m`);
   assert.ok(Math.hypot(DRONE_RADIUS, DRONE_RADIUS, DRONE_HALF_HEIGHT) < minSqueeze - 0.5);
   // short (the compact map): about 70 m from the approach to the pocket's air
   assert.ok(len > 55 && len < 90, `${len.toFixed(0)} m`);
@@ -331,7 +331,7 @@ test("the air pocket: a dry chamber at sea level (1 atm) in the sea stack, the d
   assert.ok(world.isUnderwater({ x: P.x, y: -1, z: P.z }) && !world.isUnderwater({ x: P.x, y: 0.5, z: P.z }));
   // the ledge: flat, 1 m up, room for the drone beside the diver (inside the 4 m hand-over zone)
   const seat = P.seat, spot = { x: seat.x - 1.8, z: seat.z + 1.6 };
-  for (const [dx, dz] of [[0, 0], [0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6]]) assert.equal(world.groundHeight(spot.x + dx, spot.z + dz, 3), 1);
+  for (const [dx, dz] of [[0, 0], [0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6]]) assert.ok(Math.abs(world.groundHeight(spot.x + dx, spot.z + dz, 3) - P.ledge.top) < 0.05);
   for (let y = 1.5; y < 4; y += 0.5) assert.ok(!world.solidAt(spot.x, y, spot.z, DRONE_RADIUS), `room over the ledge at ${y}`);
   assert.ok(Math.hypot(spot.x - seat.x, spot.z - seat.z) < 4);
   // what counts as its air (the thermal model's cave air): inside, not the pool, not outside

@@ -15,16 +15,17 @@
 //   loiter   seconds to hover in the hot air before heading out
 //   cruise   air cruise height (m)
 //   blowFirst  blow the tank on the way up the shaft (B) if it was flooded
-//   assist   the fast-forward's autopilot (sim/warp.js): toward a quiz
-//            gate it heads for the middle of the gate's approach, short
-//            of every ring (it never picks an answer); fast-forward hands
-//            back before it gets there
+// `rate`: the playback rate this step is played at (sim/warp.js; set by
+// the caller each step). A player reacts and ramps the keys on the wall
+// clock, so at FF_RATE the pilot re-decides FF_RATE times fewer times per
+// second of sim time, its keys ramp FF_RATE times slower in sim time, and
+// its yaw is scaled as a player's is (warp.js fastStick).
 // ============================================================
 
 import { Session, DT, lineLength, pointOnLine } from "./session.js";
 import { polylineDist3 } from "./sea.js";
 import { propDepth } from "../physics/swim.js";
-import { fastForwardState, quizZone, FF_RATE } from "./warp.js";
+import { fastForwardState, fastStick, FF_RATE } from "./warp.js";
 
 const KEY_RAMP = 1 / 0.18;   // as autopilot.js and src/ui/input.js
 
@@ -37,7 +38,7 @@ export class DivePilot {
     this.seed = this.opts.seed;
     this.keys = { fwd: 0, side: 0, yaw: 0, vert: 0 };
     this.stick = { forward: 0, right: 0, yaw: 0, climb: 0 };
-    this.next = 0; this.loiterUntil = null; this.easing = false;
+    this.next = 0; this.loiterUntil = null; this.easing = false; this.rate = 1;
   }
   rnd() { return (this.seed = (this.seed * 16807) % 2147483647) / 2147483647; }
 
@@ -48,24 +49,18 @@ export class DivePilot {
     const sOf = (tag, L = line) => lineLength(L.slice(0, L.findIndex((p) => p.tag === tag) + 1));
     let breach = false, sink = false;
     if (s.time >= this.next) {
-      this.next = s.time + opts.react * (0.8 + this.rnd() * 0.4);
+      this.next = s.time + opts.react * this.rate * (0.8 + this.rnd() * 0.4);
       const f = D.flight, p = f.pos, v = f.vel, racer = s.playerRacer, ob = s.objective(racer);
       const water = D.mode === "water";
       let tgt, mode;            // mode: "air" (cruise and land), "swim"
       if (ob.kind === "stop" && ob.task.kind === "dive") { tgt = { x: ob.stop.x, y: 0, z: ob.stop.z }; mode = water ? "swim" : "dive"; }
       else if (ob.kind === "gate") {
         const g = ob.gate;
-        if (opts.assist && g.quiz !== undefined) {
-          // the gate's approach, inside its real-time zone: on the gate's axis, short of the rings
-          const back = quizZone(s, g) - 3;
-          tgt = { x: g.center.x - g.normal.x * back, y: g.center.y, z: g.center.z - g.normal.z * back };
-        } else {
-          const ring = g.quiz !== undefined ? g.rings[opts.answer(s.questions[g.quiz], g)] : g.rings[0];
-          const along = (p.x - ring.x) * g.normal.x + (p.z - ring.z) * g.normal.z;
-          // line up behind the ring, then through it
-          const lead = along < -6 ? Math.min(12, -along * 0.5) : -6;
-          tgt = { x: ring.x - g.normal.x * lead, y: ring.y, z: ring.z - g.normal.z * lead };
-        }
+        const ring = g.quiz !== undefined ? g.rings[opts.answer(s.questions[g.quiz], g)] : g.rings[0];
+        const along = (p.x - ring.x) * g.normal.x + (p.z - ring.z) * g.normal.z;
+        // line up behind the ring, then through it
+        const lead = along < -6 ? Math.min(12, -along * 0.5) : -6;
+        tgt = { x: ring.x - g.normal.x * lead, y: ring.y, z: ring.z - g.normal.z * lead };
         mode = water ? "swim" : "dive";
       } else if (ob.kind === "stop" && ob.task.kind === "pod") {
         if (water) {
@@ -130,12 +125,10 @@ export class DivePilot {
         if (breach) vert = d < 3 ? 1 : vert;                              // the breach: climb held
         if (sink && dy < 0.8) vert = -1;
         // floating at the surface with the props clear: flood the tank to go under
-        if (!opts.assist) {
-          if (water && propDepth(p.y, 0) < 0.19 && Math.abs(v.y) < 0.25 && D.ballast !== "flood" && !breach) D.setBallast("flood");
-          // flooded on the way up to a breach: blow it (a lighter drone in the air:
-          // in the pocket it hovers cooler, and lands)
-          if (breach && D.ballast === "flood") D.setBallast("blow");
-        }
+        if (water && propDepth(p.y, 0) < 0.19 && Math.abs(v.y) < 0.25 && D.ballast !== "flood" && !breach) D.setBallast("flood");
+        // flooded on the way up to a breach: blow it (a lighter drone in the air:
+        // in the pocket it hovers cooler, and lands)
+        if (breach && D.ballast === "flood") D.setBallast("blow");
       } else if (mode === "dive") {
         // cruise, then over the marker come down; under 8 m slow the sink to under 1 m/s (a soft entry)
         const over = d < 6;
@@ -176,29 +169,28 @@ export class DivePilot {
       }
       Object.assign(keys, { fwd, side, vert, yaw });
     }
-    for (const [axis, k] of [["forward", "fwd"], ["right", "side"], ["yaw", "yaw"], ["climb", "vert"]]) { const want = keys[k], st = KEY_RAMP * DT; stick[axis] = Math.abs(want - stick[axis]) <= st ? want : stick[axis] + Math.sign(want - stick[axis]) * st; }
-    return { ...stick, boost: false };
+    for (const [axis, k] of [["forward", "fwd"], ["right", "side"], ["yaw", "yaw"], ["climb", "vert"]]) { const want = keys[k], st = (KEY_RAMP * DT) / this.rate; stick[axis] = Math.abs(want - stick[axis]) <= st ? want : stick[axis] + Math.sign(want - stick[axis]) * st; }
+    return fastStick({ ...stick, boost: false }, this.rate);
   }
 }
 
 // Flies the level step by step, as a player who leaves the fast-forward
-// on and never steers while it plays: once the first gate is passed (and
-// the slow-water card read), the stretches sim/warp.js allows are flown
-// by its autopilot (DivePilot in assist mode) at FF_RATE; everything else
-// by this pilot at real time. result.wall: the seconds of wall clock that
-// takes (opts.ff false: no fast-forward, this pilot all the way).
+// on: once the first gate is passed (and the slow-water card read), the
+// stretches sim/warp.js allows play at FF_RATE, this same pilot flying
+// them (at the wall-clock pace a player would: see `rate` above);
+// everything else at real time. result.wall: the seconds of wall clock
+// that takes (opts.ff false: no fast-forward).
 export function diveFly(mission, opts = {}) {
   const s = new Session(mission, { strategy: opts.strategy ?? mission.defaultStrategy, refit: opts.refit ?? null });
-  const pilot = new DivePilot(opts), auto = new DivePilot({ react: 0.15, yawTol: 5, seed: 1, assist: true }), D = s.player;
+  const pilot = new DivePilot(opts), D = s.player;
   const log = [];
   let wall = 0, ffTime = 0;
   while (!s.done) {
     const ff = opts.ff !== false && fastForwardState(s).on;
     wall += ff ? DT / FF_RATE : DT;
     if (ff) ffTime += DT;
-    // (both pilots see every step: their keys stay ramped as a player's would)
-    const a = auto.input(s), b = pilot.input(s);
-    s.step(ff ? a : b);
+    pilot.rate = ff ? FF_RATE : 1;
+    s.step(pilot.input(s));
     if (opts.trace && Math.round(s.time / DT) % Math.round(opts.trace / DT) === 0) log.push({ t: s.time, ff, mode: D.mode, medium: D.medium, pos: { ...D.flight.pos }, temps: D.temps.slice(), task: s.objective().kind === "stop" ? s.objective().task.kind : s.objective().kind, gate: s.playerRacer.nextGate });
     if (s.time > 900) break;
   }
