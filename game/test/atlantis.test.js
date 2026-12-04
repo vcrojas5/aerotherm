@@ -1,5 +1,5 @@
-// Drowned Atlantis's set pieces and sea life (src/locations/atlantis.js,
-// atlantis-life.js; solids in dubai.js): Poseidon's trident stands with the
+// Drowned Atlantis's set pieces and sea life (src/locations/atlantis-props.js,
+// atlantis-life.js; solids in atlantis.js): Poseidon's trident stands with the
 // second quiz gate's rings between its prongs and its points out of the
 // sea; the clam, open its widest, stays inside its solid; the trireme lies
 // under the dive; every animal is drawn, moves, keeps off the quiz rings
@@ -11,8 +11,8 @@ import * as THREE from "three";
 import { buildWorld, boxLocal, RING_RADIUS } from "../src/sim/world.js";
 import { Session } from "../src/sim/session.js";
 import { missionById } from "../src/sim/missions.js";
-import * as D from "../src/locations/dubai.js";
-import { drawDubai } from "../src/locations/dubai-scene.js";
+import * as D from "../src/locations/atlantis.js";
+import { drawAtlantis } from "../src/locations/atlantis-scene.js";
 
 const M = missionById("deep-dive");
 const W = new Session(M).world;
@@ -28,9 +28,9 @@ let drawn = null;
 function drawing() {
   if (drawn) return drawn;
   stubDocument();
-  const world = buildWorld({ start: { x: D.PAD.x, z: D.PAD.z }, finish: { ...D.LANDING }, gates: [] }, { map: D.DUBAI });
+  const world = buildWorld({ start: { x: D.PAD.x, z: D.PAD.z }, finish: { ...D.LANDING }, gates: [] }, { map: D.ATLANTIS });
   const root = new THREE.Group(), updaters = [];
-  drawDubai({ THREE, root, world, map: D.DUBAI, updaters, renderer: null });
+  drawAtlantis({ THREE, root, world, map: D.ATLANTIS, updaters, renderer: null });
   root.updateMatrixWorld(true);
   const byName = new Map();
   root.traverse((o) => { if (o.name) { if (!byName.has(o.name)) byName.set(o.name, []); byName.get(o.name).push(o); } });
@@ -74,12 +74,13 @@ test("the clam, its lid open its widest, stays inside its solid; the trireme lie
     if (!(Math.abs(lx) <= solid.w / 2 + 0.06 && Math.abs(lz) <= solid.d / 2 + 0.06 && v.y <= solid.h + 0.06)) bad++;
   }
   assert.equal(bad, 0, `${bad} clam vertices outside its solid`);
-  // the wreck: within 30 m of the dive, 3 m clear of the dive's open column
+  // the wreck: within 30 m of the dive
   const wr = W.buildings.filter((b) => b.kind === "wreck");
   assert.ok(wr.length >= 10);
   const dWreck = Math.min(...wr.map((b) => Math.hypot(b.x - D.DIVE.x, b.z - D.DIVE.z)));
   assert.ok(dWreck < 30, `${dWreck}`);
-  for (let y = W.floorAt(D.DIVE.x, D.DIVE.z) + 9; y < 0; y += 1) assert.ok(!W.solidAt(D.DIVE.x, y, D.DIVE.z, 8), `the dive column at ${y}`);
+  // (the dive drops in beside the temple: open water 5 m round it from the surface down past its column tops)
+  for (let y = -26; y < 0; y += 1) assert.ok(!W.solidAt(D.DIVE.x, y, D.DIVE.z, 5), `the dive column at ${y}`);
 });
 
 test("the sea life: every kind is drawn; the fish are 900+ in a dozen schools; jellyfish keep 9 m off every quiz ring", () => {

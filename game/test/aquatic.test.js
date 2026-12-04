@@ -92,6 +92,13 @@ test("convection correlations, hull, seal, evaporation and wet-bulb match, 1e-9"
     close(e.h_m, c.h_m, 1e-9, 0, "h_m");
   }
   for (const c of ref.wet_bulb) close(A.wetBulb(SEAS[c.sea], sysAt(c.air)), c.value, 1e-9, 0, `wet bulb ${c.air} ${c.sea}`);
+  for (const c of ref.humid) {
+    const label = `air ${c.air} °C rh ${c.rh} Ts ${c.T_s} h ${c.h}`;
+    close(A.evaporationFlux(c.T_s, c.h, A.DUBAI, sysAt(c.air), c.rh).flux, c.flux, 1e-9, 1e-15, `flux ${label}`);
+    close(A.wetBulb(A.DUBAI, sysAt(c.air), c.rh), c.wet_bulb, 1e-9, 0, `wet bulb ${label}`);
+    close(A.relativeHumidity(A.DUBAI, sysAt(c.air), c.rh), c.rh_air, 1e-9, 0, `rh ${label}`);
+  }
+  for (const [k, v] of Object.entries(ref.potting_capacitance)) close(A.pottingCapacitance(A.REFITS[k]), v, 1e-12, 0, `potting C ${k}`);
   close(A.wetFilmMass("motor", A.REFITS.filled, P0), ref.films.motor, 1e-12, 0, "film motor");
   close(A.wetFilmMass("sink", A.REFITS.filled, P0), ref.films.sink, 1e-12, 0, "film sink");
 });

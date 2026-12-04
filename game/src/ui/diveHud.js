@@ -7,14 +7,17 @@
 //    becomes the depth under water.
 //  - The Engineer strip: the same, plus the motor current under water in
 //    place of the air throttle (the S1 throttle table only describes air).
-//  - The objective panel for the dive's jobs (dive, the diver, the escort,
+//  - The objective panel for the dive's jobs (dive, the squeeze, the diver in the air pocket, the sea door,
 //    the breach) and the state the coaching rules read (coach.js diveCoach).
 // Text is short on purpose: one line per job.
 // ============================================================
 
 import { diveCoach } from "./coach.js";
+import { polylineDist3 } from "../sim/sea.js";
+import { lineLength } from "../sim/session.js";
 import { propDepth, SWIM } from "../physics/swim.js";
 import { entryImpact, seaRho } from "../physics/aquatic.js";
+import { diveTelemetry, diveBalanceNotes } from "../sim/diveTelemetry.js";
 
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
 const fmtN = (n) => `${n >= 0 ? "+" : "−"}${Math.abs(n).toFixed(1)}\u00a0N`;
@@ -66,8 +69,12 @@ export class DiveHud {
     const o = this.s.objective();
     if (o.kind === "gate") return "gate";
     if (o.kind === "stop") return o.task.kind === "pod" ? "pod" : o.task.kind;
-    return this.p.mode === "water" ? "out" : "land";
+    // after the hand-over: out (still in the pocket's air, or under water), then the landing
+    return this.p.mode === "water" || this.pocket() ? "out" : "land";
   }
+
+  // in the cave's air pocket (src/locations/atlantis.js inAirPocket)
+  pocket() { return this.p.mode === "air" && !!this.s.world.sea.desc.airPocket?.(this.p.flight.pos); }
 
   // What diveCoach reads (coach.js)
   coachState() {
@@ -84,7 +91,9 @@ export class DiveHud {
       // settled at the surface (not the half second of a plunge going through)
       floating: p.mode === "water" && propDepth(f.pos.y, level) < p.P.system.propeller_diameter / 2 && Math.abs(f.vel.y) < 0.25,
       ballast: p.ballast, fill: p.fill, tankKg: p.tankWater, net: body.net, netBlown: blown, depth: p.depth,
-      diverGap: s.diver.following ? s.diver.gap : 0, leadMax: s.mission.dive.leadMax,
+      pocket: this.pocket(), landed: !f.airborne,
+      // on the way out: through the sea door yet? (before it, the tank stays flooded to get under)
+      doorOut: (() => { const D = s.mission.dive.door, q = polylineDist3(f.pos.x, f.pos.y, f.pos.z, D); return q.d > 8 || q.s > lineLength(D) - 5; })(),
       wet: (p.y[8] ?? 0) > 0,
     };
   }
@@ -104,25 +113,36 @@ export class DiveHud {
     } else if (job === "pod") {
       const d = Math.round(Math.hypot(dv.pos.x - pos.x, dv.pos.y - pos.y, dv.pos.z - pos.z));
       const hold = Math.min(1, s.hold / s.mission.dive.hold);
-      big = "Find the lost diver";
-      small = hold > 0 ? "Handing over the rescue pod…" : `${d} m · in the cave's chamber`;
-      extra = `<div class="hold"><i style="width:${hold * 100}%"></i></div>`;
+      const Z = s.mission.dive, q = polylineDist3(pos.x, pos.y, pos.z, Z.line);
+      if (p.mode === "air") {
+        big = "Land by the diver";
+        small = hold > 0 ? "Handing over the rescue pod…" : `${d} m · on the ledge`;
+        extra = `<div class="hold"><i style="width:${hold * 100}%"></i></div>`;
+      } else if (q.d < 12 && q.s > Z.squeeze.s0 - 8 && q.s < Z.squeeze.s1 + 1) {
+        big = "The squeeze";
+        small = "Slow and centred";
+      } else {
+        big = "Find the lost diver";
+        small = q.d < 14 && q.s > Z.squeeze.s1 ? `Hold Space up into the air pocket · ${Math.round(p.depth)} m` : `${d} m · in the cave, past the squeeze`;
+      }
       target = { x: dv.pos.x, y: dv.pos.y + 1, z: dv.pos.z };
-    } else if (job === "escort") {
-      const st = s.objective().stop;
-      big = "Lead the diver out";
-      small = `${Math.max(0, Math.round(dv.sEnd - dv.s))} m to the shaft · diver ${Math.max(0, Math.round(dv.gap))} m behind`;
-      target = { x: st.x, y: st.roof + 2, z: st.z };
     } else if (job === "out") {
-      big = "Breach";
-      small = `Up the shaft and out · ${Math.round(p.depth)} m down`;
-      const e = s.mission.dive.line[s.mission.dive.line.length - 1];
-      // in the shaft: straight up (no turn to make)
-      target = Math.hypot(e.x - pos.x, e.z - pos.z) < 6 ? { x: pos.x, y: 0, z: pos.z } : { x: e.x, y: 0, z: e.z };
+      const door = s.mission.dive.door, e = door[door.length - 1];
+      if (p.mode === "air") {
+        big = "Back into the pool";
+        small = "Down slowly: the way out is under water";
+        const pool = s.mission.dive.line[s.mission.dive.line.length - 1];
+        target = { x: pool.x, y: 0, z: pool.z };
+      } else {
+        const q = polylineDist3(pos.x, pos.y, pos.z, door);
+        big = q.s > lineLength(door) - 3 || q.d > 8 ? "Breach" : "Out by the sea door";
+        small = big === "Breach" ? `Hold Space up through the surface · ${Math.round(p.depth)} m down` : "Under the stack's wall, 4 m down";
+        target = big === "Breach" ? { x: pos.x, y: 0, z: pos.z } : { x: e.x, y: e.y, z: e.z };
+      }
     } else {
       const f = s.world.finish;
-      big = "Land on the yacht";
-      small = `Helideck · ${dist(f)} m`;
+      big = "Land on the boat";
+      small = `Landing deck · ${dist(f)} m`;
       target = { x: f.x, y: f.roof + 2, z: f.z };
     }
     const html = `<div class="big">${big}</div><div class="small">${small}</div>${extra}`;
@@ -131,37 +151,17 @@ export class DiveHud {
     return { html, target, job };
   }
 
-  // The energy-balance panel (H) under water: what the aquatic model does
-  // there (docs/aquatic_model.md §3-§4), in place of the air paragraphs.
-  // null in the air (her model's own text applies).
-  balanceNotes(r) {
-    const p = this.p;
-    if (p.mode === "air" || p.hMedium === "air") return null;
-    const f1 = (x) => (Number.isFinite(x) ? x.toFixed(1) : "–");
-    const seal = this.p.cfg.R_seal;
-    if (p.hMedium === "surface") return `<p>Floating: the motors are stopped in the air above the water; the heat sinks in the end caps are in the sea (h = <b>${Math.round(r.sink_h_W_m2K)} W/m²K</b>).</p>
-      <p>Battery current 0 A: no I²R heat. The battery sits in the hull's air, so it barely cools.</p>`;
-    return `<p>Under water the motor is a torque source: <b>${f1(r.phase_current_A)} A</b> at ${Math.round(r.rpm)} rpm. Its heat is copper I²R plus the no-load loss (circuit model), not 25 % of the power.</p>
-      <p>Water takes it off the can at h = <b>${Math.round(r.motor_h_W_m2K)} W/m²K</b> (${String(r.motor_convection_model).replace("water:", "")}), through the potting's ${seal.toFixed(2)} K/W. The sinks, fins in the sea: h = <b>${Math.round(r.sink_h_W_m2K)} W/m²K</b>.</p>
-      <p>Battery current ${f1(r.battery_current_A)} A gives I²R = ${r.battery_heat_W.toFixed(2)} W.</p>`;
+  // The energy-balance notes (H) in every medium (src/sim/diveTelemetry.js):
+  // under water, floating, and in the air (no fans: natural convection; a
+  // wet drone's latent heat), always in the medium of the rates shown.
+  balanceNotes() {
+    return diveBalanceNotes(this.p).map((l) => `<p>${l}</p>`).join("");
   }
 
-  // Extra telemetry rows (T): the water side
-  telemetryRows(row, sec) {
-    const p = this.p, r = p.lastRates, b = p.body;
-    const f2 = (x, d = 1) => (Number.isFinite(x) ? x.toFixed(d) : "–");
-    const water = p.hMedium === "water";
-    return `${sec(`Water · ${p.medium}`)}
-      ${row("Depth", f2(p.depth), " m")}
-      ${row("Net buoyancy", `${b.net >= 0 ? "+" : "−"}${f2(Math.abs(b.net), 2)}`, " N")}
-      ${row("Tank", Math.round(p.fill * 100), ` % (${p.ballast})`)}
-      ${row("Mass in the air", f2(p.massAir, 2), " kg")}
-      ${water ? row("Motor current (30 A max)", f2(r.phase_current_A), " A") : ""}
-      ${water ? row("Torque", f2(r.torque_Nm, 3), " N·m") : ""}
-      ${water ? row("Cavitation number at the tip", Number.isFinite(r.cavitation_number) ? f2(r.cavitation_number) : "–") : ""}
-      ${row("Motor h", f2(r.motor_h_W_m2K, 0), " W/m²K")}
-      ${row("Potting (seal) resistance", f2(p.cfg.R_seal, 3), " K/W")}
-      ${row("Film on each motor", f2((p.y[8] ?? 0) * 1000, 2), " g")}`;
+  // The whole telemetry panel (T) for the hybrid drone (src/sim/diveTelemetry.js)
+  telemetryHtml() {
+    const rows = diveTelemetry(this.p).map((sec) => `<tr class="sec"><td colspan="2">${sec.title}</td></tr>${sec.rows.map((r) => `<tr><td>${r.k}</td><td>${r.v}<small>${r.u}</small></td></tr>`).join("")}`).join("");
+    return `<h3>Telemetry <span class="muted">live model output</span></h3><table>${rows}</table>`;
   }
 
   // Per frame, after hud.js has written its readouts

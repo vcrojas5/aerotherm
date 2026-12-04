@@ -131,10 +131,10 @@ function waterQuestions() {
     },
     "neutral-volume": {
       concept: "Neutral buoyancy",
-      prompt: `What volume must the ${w.mass.toFixed(3)} kg refitted drone displace to float neutrally in 33 °C Gulf water?`,
+      prompt: `What volume must the ${w.mass.toFixed(3)} kg refitted drone displace to float neutrally in this 33 °C sea?`,
       options: [`${(w.mass / 1000 * 1000).toFixed(2)} L`, `${w.neutralL.toFixed(2)} L`, `${(w.neutralL * 1.2).toFixed(2)} L`],
       answer: 1,
-      explain: `V = m / ρ = ${w.mass.toFixed(3)} / ${r1(w.rhoW)} = ${w.neutralL.toFixed(2)} L. Gulf water is salty (40 g/kg), so it is denser than fresh water and floats the drone a little better.`,
+      explain: `V = m / ρ = ${w.mass.toFixed(3)} / ${r1(w.rhoW)} = ${w.neutralL.toFixed(2)} L. This warm sea is salty (40 g/kg), so it is denser than fresh water and floats the drone a little better.`,
     },
     "atlantis-pressure": {
       concept: "Hydrostatic pressure",
@@ -145,7 +145,7 @@ function waterQuestions() {
     },
     "esc-fans": {
       concept: "Cooling paths",
-      prompt: "Why do the refit's ESCs overheat in Dubai air?",
+      prompt: `Why do the refit's ESCs overheat in ${r0(w.airT)} °C air?`,
       options: ["Seawater got inside", "The fans are gone: only natural convection cools the sinks", "The hull blocks the sun"],
       answer: 1,
       explain: `The fans came out for the dry box. The sinks' conductance falls from ${gFix(w.gFans)} W/K (fans 100 %) to ${gFix(w.gPassive)} W/K (natural convection), so the ESCs heat up in ${r1(w.airT)} °C air.`,

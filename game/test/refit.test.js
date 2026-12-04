@@ -64,7 +64,7 @@ test("only the water level has the refit step", () => {
   assert.equal(needsRefit({ refit: "filled" }), false);   // the flag, not a kit name
   assert.equal(needsRefit(null), false);
   for (const m of MISSIONS) assert.equal(needsRefit(m), !!(m.aquatic || m.refit === true), m.id);
-  for (const m of MISSIONS.filter((x) => x.map !== "dubai")) assert.equal(needsRefit(m), false, `${m.id} is an air level`);
+  for (const m of MISSIONS.filter((x) => x.map !== "atlantis")) assert.equal(needsRefit(m), false, `${m.id} is an air level`);
 });
 
 test("the build sheet sums to the model's refitMass for every kit", () => {
@@ -115,8 +115,8 @@ test("trade-off numbers match the spec (§5.1, §8, RC-6)", () => {
   assert.ok(Math.abs(f.throttle - 0.6943) < 1e-4, f.throttle);
   assert.ok(Math.abs(f.hoverPowerW - 922) < 1, f.hoverPowerW);
   assert.ok(Math.abs(f.thrustToWeight - 1.479) < 0.001);
-  assert.equal(Math.round(f.motorLimitS), 98);                // spec: 98 s
-  assert.equal(Math.round(u.motorLimitS), 67);                // spec: 67 s
+  assert.equal(Math.round(f.motorLimitS), 112);               // spec: 112 s (potting heat capacity, W18)
+  assert.equal(Math.round(u.motorLimitS), 77);                // spec: 77 s
   assert.ok(Math.abs(f.escLimitS - 328) < 1, f.escLimitS);    // spec: 328 s (first logged second)
   assert.ok(Math.abs(f.motorEndC - 91.3) < 0.15);             // spec: steady 91.3 °C
   assert.ok(Math.abs(u.motorEndC - 128) < 0.5);               // spec: 128 °C
@@ -131,8 +131,8 @@ test("trade-off numbers match the spec (§5.1, §8, RC-6)", () => {
   // her drone: 57 % hover; the refit's 69 %
   assert.ok(Math.abs(herFacts().throttle - 0.5697) < 1e-4);
   // the cards show these same numbers
-  assert.deepEqual(kitCard("filled").key, [["Motors 80 °C", "98 s"], ["ESCs 85 °C", `${Math.round(f.escLimitS)} s`]]);
-  assert.equal(kitCard("unfilled").key[0][1], "67 s");
+  assert.deepEqual(kitCard("filled").key, [["Motors 80 °C", "112 s"], ["ESCs 85 °C", `${Math.round(f.escLimitS)} s`]]);
+  assert.equal(kitCard("unfilled").key[0][1], "77 s");
   assert.equal(kitCard("fans").key[1][1], "+80 g");
   assert.equal(kitCard("aluminium").key[1][1], `−${Math.abs(al.netBlownN).toFixed(1)} N`);
   // the pod (§5.2): 2.37 L, 845 kg/m³, 0.43 kg heavier once handed over
@@ -169,9 +169,43 @@ test("refit geometry follows the spec's dimensions and fits", () => {
 });
 
 test("the numbers follow the level's air (spec RC-6 table: motor to 80 °C at 38 / 45 °C)", () => {
-  assert.equal(Math.round(kitFacts("filled", { ambient: 45 }).motorLimitS), 82);
-  assert.equal(Math.round(kitFacts("filled", { ambient: 38 }).motorLimitS), 126);
+  assert.equal(Math.round(kitFacts("filled", { ambient: 45 }).motorLimitS), 94);
+  assert.equal(Math.round(kitFacts("filled", { ambient: 38 }).motorLimitS), 144);
   assert.ok(Math.abs(kitFacts("filled", { ambient: 45 }).escLimitS - 298) < 1);
   // the steps' numbers come from the same air
-  assert.equal(refitSteps("filled", P, { ambient: 45 })[2].stats[2][0], "82 s");
+  assert.equal(refitSteps("filled", P, { ambient: 45 })[2].stats[2][0], "94 s");
+});
+
+test("the motor step says why the air props stay, with the model's numbers (spec RC-2: 865x denser, 29x slower)", () => {
+  const st = refitSteps("filled").find((x) => x.id === "motors");
+  assert.ok(st.note && /Loon Copter/.test(st.note.a));
+  assert.ok(Math.abs(st.note.dens - 865.5) < 1.5, `density ratio ${st.note.dens}`);
+  assert.ok(Math.abs(st.note.slower - 29.42) < 0.05, `rpm ratio ${st.note.slower}`);
+  assert.match(st.note.a, /865× denser/);
+  assert.match(st.note.a, /29× slower/);
+});
+
+test("the potting's water-side trade-off: flat out (30 A) in the 33 °C sea, filled 57.9 °C vs unfilled 172.5 °C, from steadyWater", async () => {
+  const { refitSteps, kitFacts, waterFlatOut } = await import("../src/sim/refit.js");
+  const A = await import("../src/physics/aquatic.js");
+  const f = waterFlatOut("filled"), u = waterFlatOut("unfilled");
+  assert.ok(Math.abs(f.motorC - 57.9) < 0.05, `${f.motorC}`);
+  assert.ok(Math.abs(u.motorC - 172.5) < 0.05, `${u.motorC}`);
+  assert.equal(f.seaC, 33);
+  // the operating point really is the 30 A limit
+  const op = A.propellerOperatingPoint(f.thrustN, A.seaRho(A.DUBAI), f.motorC, A.dubaiParams());
+  assert.ok(Math.abs(op.phase_current_A - 30) < 1e-9);
+  // and the motor's balance closes there: heat made = heat into the sea (the flight's own rates)
+  const cfg = A.makeAquaticModel({ P: A.dubaiParams(), refit: A.REFITS.unfilled });
+  const r = A.ratesHybrid([33, 33, u.motorC, 33, 0, 0, 0, 0, 0, 0], "water", { thrust: u.thrustN }, cfg);
+  assert.ok(Math.abs(r.motor_heat_W - r.motor_rejection_W) < 1e-6 * r.motor_heat_W);
+  assert.equal(kitFacts("filled").water30A.motorC, f.motorC);
+  // one line on the Sealed motors step, next to (not instead of) the water-propellers note
+  const motors = refitSteps("filled").find((s) => s.id === "motors");
+  assert.match(motors.fact.text, /settles at 57\.9 °C; with unfilled epoxy, 172\.5 °C/);
+  assert.equal(motors.note.q, "Why not water propellers?");
+  // every kit's card carries its water-side number next to the air ones
+  const { kitCard } = await import("../src/sim/refit.js");
+  assert.deepEqual(kitCard("filled").water, ["Motor flat out in the sea", "57.9 °C"]);
+  assert.deepEqual(kitCard("unfilled").water, ["Motor flat out in the sea", "172.5 °C"]);
 });

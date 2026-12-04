@@ -22,6 +22,7 @@ import { prewarmState } from "./session.js";
 import { designParams, checkDesign, BASELINE_DESIGN } from "./design.js";
 import { flightPayload } from "./missions.js";
 import { REFITS, makeAquaticModel, dubaiParams, simulateHybrid, refitMass, hoverThrottle as aquaticHover, waterInput } from "../physics/aquatic.js";
+import { makeSwim, SWIM } from "../physics/swim.js";
 import { waterFacts } from "./quiz.js";
 
 const PASSIVE = makeControl({ mode: "passive", speed: 0 });
@@ -286,12 +287,12 @@ LEVELS["deep-dive"] = (m) => {
   const refit = REFITS.filled, P = dubaiParams({}, m.ambient), lim = P.motor.temp_limit;
   const cfg = makeAquaticModel({ P, refit });
   const mass = refitMass(refit);
-  // hovering in Dubai air: the refit, and her drone as built (her model, unchanged)
+  // hovering in the level's hot air: the refit, and her drone as built (her model, unchanged)
   const air = simulateHybrid([["air", 240, aquaticHover(mass)]], cfg, { dt: 0.1, outputStep: 2 });
   const her = makeAquaticModel({ P: dubaiParams({}, m.ambient), refit: REFITS.none });
   const herRows = simulateHybrid([["air", 240, aquaticHover(refitMass(REFITS.none))]], her, { dt: 0.1, outputStep: 2 });
   const tHit = crossTime(air, 2, lim);
-  // RC-5: from motor 80, ESC 85, sink 81 °C, props stopped: in the sea, and in still Dubai air
+  // RC-5: from motor 80, ESC 85, sink 81 °C, props stopped: in the sea, and in still hot air
   const hot = [P.system.initial_temp, 85, 80, 81];
   const sea = simulateHybrid([["water", 120, waterInput({ thrust: 0 })]], cfg, { dt: 0.1, outputStep: 2, initial: hot });
   const still = simulateHybrid([["air", 120, 0]], cfg, { dt: 0.1, outputStep: 2, initial: hot });
@@ -320,6 +321,36 @@ LEVELS["deep-dive"] = (m) => {
       { airRpm: w.hoverRpm, waterRpm: w.hoverRpm / w.ratio, airA: w.airCurrent, waterA: w.waterCurrent, ratio: w.ratio }),
   ];
 };
+
+// ---------------------------------------------------------------- the slow-water card
+// Shown in flight on the water level, once the first quiz gate is passed,
+// before the fast-forward's autopilot takes the long swims (sim/warp.js).
+// Why a drone swims at walking pace: at its top speed (all four motors at
+// their 30 A limit, the rotor axis along the motion, physics/swim.js SW2)
+// the sea's drag equals all its thrust. Every number is the swim model's,
+// for the standard refit in the level's sea.
+export function slowWaterFacts() {
+  const sw = makeSwim({ P: dubaiParams(), refit: REFITS.filled });
+  const v = sw.maxSpeed, cdA = SWIM.cdAVertical, rhoA = sw.P.system.air_density;
+  const drag = (rho, u) => 0.5 * rho * cdA * u * u;
+  return {
+    v, thrust: sw.n * sw.Tmax, amps: sw.circuit.max_current, Tmax: sw.Tmax, n: sw.n, rhoW: sw.rho, rhoA, ratio: sw.rho / rhoA,
+    dragWater: drag(sw.rho, v), dragAir: drag(rhoA, v), dragDouble: drag(sw.rho, 2 * v),
+    powerWater: drag(sw.rho, v) * v, powerDouble: drag(sw.rho, 2 * v) * 2 * v,
+  };
+}
+export function slowWaterCard({ rate }) {
+  const f = slowWaterFacts();
+  return card("slow-water", "Why it swims so slowly",
+    `Water is **${fmt.int(f.ratio)}× denser** than air. At ${fmt.one(f.v)} m/s its drag already takes all ${f.n} motors at their ${fmt.int(f.amps)} A limit; twice as fast needs 4× the thrust and 8× the power. **Autopilot on:** it swims at true speed, shown ×${rate}. Steer or press Z to take over.`,
+    { value: fmt.int(f.dragWater), unit: "N", label: `of drag at ${fmt.one(f.v)} m/s, the drone's top speed under water` },
+    { type: "bars", unit: "N", rows: [
+      { label: "In air", value: f.dragAir, tone: "air", sub: `${fmt.one(f.v)} m/s` },
+      { label: "In seawater", value: f.dragWater, tone: "hot", sub: `${fmt.one(f.v)} m/s: all ${fmt.int(f.thrust)} N of thrust` },
+      { label: "Twice as fast", value: f.dragDouble, tone: "hot", ghost: true, sub: `${fmt.one(2 * f.v)} m/s: out of reach` },
+    ], caption: "Drag on the drone, nose first" },
+    f);
+}
 
 // ---------------------------------------------------------------- public
 

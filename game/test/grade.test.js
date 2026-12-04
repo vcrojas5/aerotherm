@@ -61,3 +61,59 @@ test("score is zero when a constraint is broken or the flight is unfinished", ()
   // zero flight time: no cooling baseline, cooling points are 0 (same as Python)
   assert.equal(engineeringGrade({ ...base, timeS: 0, feasible: true, completed: true }).score, 80);
 });
+
+// ---------------------------------------------------------------- a drone with no fans
+// The water level's sealed refit has no fans: fan energy 0 is no choice,
+// so cooling is not applicable and the score is the share of the 80
+// points that apply (thermal 50 + reserve 30), out of 100.
+import { HybridDroneSim } from "../src/sim/hybridDrone.js";
+import { badgesForFlight } from "../src/sim/badges.js";
+
+test("fanless drone: cooling not applicable, scored on the 80 applicable points", () => {
+  const P = makeParams();
+  const base = { coolingWh: 0, timeS: 300, P, feasible: true, completed: true, fansFitted: false };
+  const full = engineeringGrade({ ...base, minMarginC: 30, finalSocPercent: 80 });
+  assert.equal(full.cooling, null);
+  assert.equal(full.baselineWh, null);
+  assert.equal(full.outOf, 80);
+  assert.equal(full.score, 100);
+  // thermal 25/50, reserve 30/30: 55 of 80 -> 68.75 -> 69
+  const g = engineeringGrade({ ...base, minMarginC: 7.5, finalSocPercent: 80 });
+  assert.equal(g.thermal, 25);
+  assert.equal(g.reserve, 30);
+  assert.equal(g.score, 69);
+  // the same flight with fans fitted (and never run) gets the free 20/20: 75
+  assert.equal(engineeringGrade({ ...base, fansFitted: true, minMarginC: 7.5, finalSocPercent: 80 }).score, 75);
+  // halves round to even, as Python: thermal 10 + reserve 0 -> 12.5 -> 12
+  assert.equal(engineeringGrade({ ...base, minMarginC: 3, finalSocPercent: 20 }).score, 12);
+  // fan energy cannot move a fanless score (there is none to spend)
+  assert.equal(engineeringGrade({ ...base, coolingWh: 5, minMarginC: 7.5, finalSocPercent: 80 }).score, 69);
+  assert.equal(engineeringGrade({ ...base, feasible: false, minMarginC: 30, finalSocPercent: 80 }).score, 0);
+  assert.equal(engineeringGrade({ ...base, completed: false, minMarginC: 30, finalSocPercent: 80 }).score, 0);
+});
+
+test("fans fitted (every air level, the IP68-fans kit): the website's formula, unchanged", () => {
+  const P = makeParams();
+  const args = { minMarginC: 10, finalSocPercent: 60, coolingWh: 0.02, timeS: 300, feasible: true, completed: true, P };
+  const a = engineeringGrade(args), b = engineeringGrade({ ...args, fansFitted: true });
+  assert.deepEqual(a, b);
+  assert.equal(a.outOf, 100);
+  const baseline = (P.system.n_fans * P.fan.rated_power / P.fan.converter_efficiency) * 300 / 3600;
+  assert.ok(Math.abs(a.cooling - (1 - 0.02 / baseline) * 20) < 1e-12);
+  assert.equal(a.score, roundHalfEven(a.thermal + a.reserve + a.cooling));
+});
+
+test("which refit kits have fans: only the IP68-fans kit", () => {
+  for (const [kit, fans] of [["filled", false], ["unfilled", false], ["aluminium", false], ["fans", true]]) {
+    assert.equal(new HybridDroneSim({ refit: kit, payload: 2.0, ambient: 41.9 }).fansFitted, fans, kit);
+  }
+});
+
+test("Fan-Free badge: earned by not running fans, never by having none", () => {
+  const mission = { id: "x", free: false };
+  const r = { delivered: true, coolingWh: 0, sinkMassG: 1e9, stats: { airTime: 60 }, orders: [], answers: [], quizTotal: 0, grade: { score: 90 } };
+  const progress = { quizCorrectIds: () => [], testRunCount: () => 0, hangar: () => ({}), lessonsDone: () => ({}), totalStars: () => 0 };
+  assert.ok(badgesForFlight({ mission, result: { ...r, fansFitted: true }, progress }).includes("fan-free"));
+  assert.ok(badgesForFlight({ mission, result: r, progress }).includes("fan-free"), "results without the flag (saved before it) keep the old rule");
+  assert.ok(!badgesForFlight({ mission, result: { ...r, fansFitted: false }, progress }).includes("fan-free"));
+});

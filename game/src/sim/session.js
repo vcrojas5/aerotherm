@@ -189,24 +189,27 @@ export class Session {
     this.tasks = [
       { kind: "dive", stop: byId.dive, order: pod },
       { kind: "pod", stop: byId.diver, order: pod },
-      { kind: "escort", stop: byId.shaft, order: pod },
     ];
-    if (this.tasks.some((t) => !t.stop)) throw new Error(`${this.mission.id}: the route needs the stops dive, diver and shaft`);
+    if (this.tasks.some((t) => !t.stop)) throw new Error(`${this.mission.id}: the route needs the stops dive and diver`);
     this.tasks.forEach((t, i) => { t.afterGates = this.world.gates.some((g) => g.leg === i); });
     this.endsAtDrop = false;
     this.racers.forEach((r) => { r.taskIndex = 0; r.hold = 0; r.slot = { x: 0, z: 0 }; });
     this.orderLog = null;
     this.diver = new Diver(this.mission.dive);
-    this.dive = { divedAt: null, podAt: null, safeAt: null, breachAt: null };
+    this.dive = { divedAt: null, podAt: null, safeAt: null, breachAt: null, podNet: null, peakThrustN: 0, peakCurrentA: 0 };
   }
 
   // One step of the water level's jobs, after the drone moved.
   stepDive(racer = this.playerRacer) {
     const d = racer.drone, dv = this.diver;
     for (const e of d.pending.splice(0)) this.emit(e.type, e);
+    // the swim's peaks (thrust per motor and phase current, from the model's rates)
+    const lr = d.lastRates;
+    if (lr && d.hMedium === "water") {
+      if (lr.thrust_N > this.dive.peakThrustN) this.dive.peakThrustN = lr.thrust_N;
+      if (lr.phase_current_A > this.dive.peakCurrentA) this.dive.peakCurrentA = lr.phase_current_A;
+    }
     dv.step(DT, d);
-    // escorting: the drone may not run away from the diver (it waits for them)
-    d.swimCap = dv.following && dv.gap > this.mission.dive.leadMax ? dv.speed : Infinity;
     const o = this.objective(racer);
     if (o.kind !== "stop" || d.finished) return;
     const task = o.task, Z = this.mission.dive;
@@ -227,30 +230,29 @@ export class Session {
       dv.rescue();
       racer.taskIndex += 1;
       this.dive.podAt = this.time;
+      this.dive.podNet = { before, after: d.netBuoyancy, t: d.t };   // (t: the drone's flight clock, as the results chart)
       this.emit("pod-delivered", { before, after: d.netBuoyancy, massAir: d.massAir });
-    } else if (task.kind === "escort") {
-      if (dv.safe) {
-        racer.taskIndex += 1;
-        this.dive.safeAt = this.time;
-        this.emit("diver-safe", {});
-      }
+      // the diver has gas, a light and a line: safe in the air pocket
+      this.dive.safeAt = this.time;
+      this.emit("diver-safe", {});
     }
   }
 
   // Where to steer in the cave (the HUD marker and the guide chevrons):
-  // a point on the cave's line `ahead` metres past the drone, toward the
-  // current job, while the drone is in the passage; null elsewhere.
+  // under water, a point `ahead` metres along the way in (the cave's line,
+  // to the pocket's pool) or the way out (the sea door), while the drone
+  // is in that passage; null elsewhere (open water, the pocket's air).
   caveGuide(ahead = 14) {
-    if (!this.diver) return null;
-    const o = this.objective(), p = this.player.flight.pos, dv = this.diver;
-    const job = o.kind === "stop" ? o.task.kind : o.kind === "finish" && this.player.mode === "water" ? "out" : null;
-    if (!["pod", "escort", "out"].includes(job)) return null;
-    const q = polylineDist3(p.x, p.y, p.z, dv.line);
+    if (!this.diver || this.player.mode !== "water") return null;
+    const o = this.objective(), p = this.player.flight.pos, Z = this.mission.dive;
+    const job = o.kind === "stop" ? o.task.kind : o.kind === "finish" ? "out" : null;
+    const line = job === "pod" ? Z.line : job === "out" ? Z.door : null;
+    if (!line) return null;
+    const q = polylineDist3(p.x, p.y, p.z, line);
     if (q.d > 14) return null;
-    if (job === "out" && q.s >= dv.sEnd - 1) return null;       // in the shaft: straight up
-    const goal = job === "pod" ? dv.s0 : dv.length;
-    if (job === "pod" && q.s > goal - 6) return null;           // the diver is right there
-    return dv.pointAt(Math.min(goal, q.s + ahead));
+    const L = lineLength(line);
+    if (q.s > L - 4) return null;                               // at the pool / out of the door: straight up
+    return pointOnLine(line, Math.min(L, q.s + ahead));
   }
 
   // The player's delivery progress (the HUD and scene read these)
@@ -609,7 +611,7 @@ export class Session {
     const completed = delivered || (this.mission.free && !!this.endedByPilot);
     const grade = engineeringGrade({
       minMarginC: minMargin, finalSocPercent: 100 * p.soc, coolingWh: p.coolingEnergyWh,
-      timeS: flightS, feasible, completed, P: p.P,
+      timeS: flightS, feasible, completed, P: p.P, fansFitted: p.fansFitted !== false,
     });
     const orders = this.orderLog ? this.orderLog.map((o) => ({ ...o })) : [];
 
@@ -638,6 +640,8 @@ export class Session {
 
     const result = {
       delivered, place, time: p.t, minMargin, peakMargins, coolingWh: p.coolingEnergyWh, alwaysOnWh, coolingSaved, fansDead,
+      // false: a drone with no fans at all (the sealed refit): no fan energy to compare
+      fansFitted: p.fansFitted !== false,
       charge: p.coolingCharge === null ? null : { wh: p.coolingCharge, leftWh: p.chargeLeftWh, emptyAt: p.chargeEmptyAt },
       crash: p.crash,
       relay: p.prewarm ? { seconds: p.prewarm.seconds } : null,
@@ -653,6 +657,8 @@ export class Session {
         refit: this.refit, entries: p.entries.map((e) => ({ ...e })), breaches: p.breaches.map((e) => ({ ...e })), maxDepth: p.maxDepth,
         waterTime: p.waterTime, podDelivered: this.dive.podAt !== null, diverSafe: this.dive.safeAt !== null,
         divedAt: this.dive.divedAt, podAt: this.dive.podAt, safeAt: this.dive.safeAt, endMargins: p.margins().map((m) => ({ label: m.label, margin: m.margin })),
+        // the pod hand-over (net force in water before and after) and the swim's peaks
+        podNet: this.dive.podNet, peakThrustN: this.dive.peakThrustN, peakCurrentA: this.dive.peakCurrentA, seaTemp: p.sea.sea_temp,
       } : null,
       racers: ranked.map((r) => ({
         name: r.drone.name, isPlayer: r.isPlayer, time: r.finishTime, status: r.drone.status, failure: r.drone.failure,
@@ -662,4 +668,17 @@ export class Session {
     result.stars = this.mission.stars.map((s) => ({ label: s.label, earned: !!s.test(result) }));
     return result;
   }
+}
+
+// a polyline's length, and the point s metres along it (the cave's lines)
+export function lineLength(L) { let n = 0; for (let i = 1; i < L.length; i++) n += Math.hypot(L[i].x - L[i - 1].x, L[i].y - L[i - 1].y, L[i].z - L[i - 1].z); return n; }
+export function pointOnLine(L, s) {
+  if (s <= 0) return { x: L[0].x, y: L[0].y, z: L[0].z };
+  for (let i = 1; i < L.length; i++) {
+    const a = L[i - 1], b = L[i], d = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+    if (s <= d) { const k = s / d; return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k }; }
+    s -= d;
+  }
+  const e = L[L.length - 1];
+  return { x: e.x, y: e.y, z: e.z };
 }

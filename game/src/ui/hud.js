@@ -52,12 +52,14 @@ export const FORECAST_SLICE = 30;
 // The card for a knock (a "bump" event): what was hit, and what to do.
 // The water level's drone says what it hit (hybridDrone.js lastHit): rock
 // (the caves), a solid under water (the drowned city's ruins, or the
-// yacht's hull) or above it; every other level only has buildings.
+// boat's hull) or above it; every other level only has buildings.
 export function bumpCard(e) {
-  const yacht = /^yacht/.test(e.what ?? "");
+  const boat = /^boat/.test(e.what ?? "");
   if (e.what === "rock") return ["Hit the rock", "−25 points. Slow down near the rock and steer clear of the walls."];
-  if (yacht) return ["Hit the yacht", e.under ? "−25 points. Go round its hull, or dive deeper under it." : "−25 points. Climb above it or go around."];
+  if (boat) return ["Hit the boat", e.under ? "−25 points. Go round its hull, or dive deeper under it." : "−25 points. Climb above it or go around."];
   if (e.under) return ["Hit the ruins", "−25 points. Slow down and steer round the ruins."];
+  // Atlantis's island: its columns and the ring walls above the water
+  if (/^(acro|ring-wall)/.test(e.what ?? "")) return ["Hit the ruins", "−25 points. Climb above the columns or go around."];
   return ["Hit a building", "−25 points. Climb above the rooftops or go around."];
 }
 
@@ -664,7 +666,7 @@ export class Hud {
     // the sealed refit (the water level) has no fans to switch on
     if (part === "ESC" && this.dive?.sealed) return { head: "ESCs hot", act: p.mode === "air" ? "Get into the sea: it cools the sinks" : "Ease off: less current", why: "Sealed, no fans: in air only natural convection cools the sinks", always: true };
     if (part === "Motor" && this.dive && p.mode !== "air") return { head: "Motors hot", act: "Ease off W: less current", why: "Copper heat grows with current² · the potting holds it in", always: true };
-    if (part === "Motor" && this.dive) return { head: "Motors hot", act: "Dive: the sea cools them", why: "Sealed, no fans: in Dubai air the motors only heat up", always: true };
+    if (part === "Motor" && this.dive) return { head: "Motors hot", act: "Dive: the sea cools them", why: "Sealed, no fans: in 42 °C air the motors only heat up", always: true };
     if (part === "ESC") {
       const fan = p.lastRates?.fan_speed ?? 0, charge = p.coolingCharge !== null;
       if (p.fanHealth() === 0) return { head: "ESCs hot", act: "Fly fast and level", why: p.chargeEmpty ? "No charge left for the fans: only less power cools the ESCs" : "Fans failed: only less power cools the ESCs", always: true };
@@ -839,11 +841,11 @@ export class Hud {
       case "lab": this.showLabEffect(e); break;
       case "rival-failed": this.toast(`${e.name}: ${e.failure.kind === "battery" ? "battery cut-off" : `${e.failure.component.toLowerCase()} thermal cut-out`}`, e.failure.kind === "battery" ? "Its battery reached the reserve and the power was cut." : `Its ${e.failure.component.toLowerCase()} reached ${e.failure.limit} °C and the protection stopped the motors.`, "warn", 5); break;
       case "rival-delivered": this.toast(`${e.name} delivered in ${fmtClock(e.time)}`, "", "", 4); break;
-      case "player-delivered": this.toast(this.dive ? "Landed on the yacht" : s.tasks && !s.endsAtDrop ? "Back at the hub" : "Package delivered", "", "good", 4); break;
+      case "player-delivered": this.toast(this.dive ? "Landed on the boat" : s.tasks && !s.endsAtDrop ? "Back at the hub" : "Package delivered", "", "good", 4); break;
       // the water level (sim/session.js stepDive, sim/hybridDrone.js)
       case "splash": if (e.hard) { this.popup("−25", "bad"); this.toast(`Hard entry: ${Math.round(e.g)} g`, "Come down slower: under 2 m/s.", "warn", 4); } break;
       case "pod-delivered": this.popup("Pod handed over", "ok"); this.toast("Rescue pod handed over", `Heavier in the water now: ${(e.after >= 0 ? "+" : "−")}${Math.abs(e.after).toFixed(1)} N.`, "good", 5); break;
-      case "diver-safe": this.popup("Diver safe", "ok"); this.toast("The diver is at the shaft", "They go up slowly, with a stop at 5 m. Breach and fly to the yacht.", "good", 6); break;
+      case "diver-safe": this.popup("Diver safe", "ok"); this.toast("The diver has gas, a light and a line", "Back into the pool, out by the sea door, then land on the boat.", "good", 6); break;
       case "player-failed": this.cutout(e.failure); break;
       case "player-crashed": if (this.cutEl && e.crash.height > 0.5) this.cutEl.querySelector(".d2").textContent = `It fell ${Math.round(e.crash.height)} m.`; break;
       default: break;
@@ -989,7 +991,7 @@ export class Hud {
     // (the water level: no fans on the sealed refit, and the parts sit in air or in the sea)
     const { hot: tight } = this.dia.update({
       temps: p.temps, ambient: p.ambient, fan: { speed: p.lastRates?.fan_speed ?? 0, dead: fanDead, empty, none: !!this.dive?.sealed },
-      env: this.dive ? (p.mode === "air" ? null : { label: p.medium === "water" ? "Sea" : "Sea (sinks)", t: p.sea.sea_temp }) : null,
+      env: this.dive ? (p.mode === "air" ? (p.inCave ? { label: "Cave air", t: p.sea.sea_temp } : null) : { label: p.medium === "water" ? "Sea" : "Sea (sinks)", t: p.sea.sea_temp }) : null,
     });
     // Heat vignette: grows as the tightest part nears its limit, pulses under 3 °C
     const heat = Math.max(0, Math.min(1, (10 - tight.margin) / 10));
@@ -1281,6 +1283,8 @@ export class Hud {
   renderTelemetry() {
     const s = this.session, p = s.player, r = p.lastRates, P = p.P;
     if (!r) return;
+    // the water level: its own panel for every medium (src/sim/diveTelemetry.js)
+    if (this.dive) { this.telemetry.innerHTML = this.dive.telemetryHtml(); return; }
     const f = p.flight;
     const n = P.system.n_motors;
     const thrustAct = Math.hypot(f.thrust.x, f.thrust.y, f.thrust.z) / n;
@@ -1322,7 +1326,6 @@ export class Hud {
       ${row("Channel Reynolds number", r.sink_Re ? Math.round(r.sink_Re) : "–", r.sink_Re ? " laminar" : "")}
       ${row("h in the channel", r.sink_h_W_m2K ? fx(r.sink_h_W_m2K) : "–", r.sink_h_W_m2K ? " W/m²K" : "")}
       ${row("Air out", Number.isFinite(r.air_outlet_C) ? fx(r.air_outlet_C) : "–", Number.isFinite(r.air_outlet_C) ? " °C" : "")}
-      ${this.dive?.telemetryRows(row, sec) ?? ""}
       ${sec("First Law, whole aircraft")}
       ${row("Heat stored in parts", fx(stored / 1000, 2), " kJ")}
       ${row("Energy residual", residual.toExponential(1), " J")}

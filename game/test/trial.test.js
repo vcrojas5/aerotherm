@@ -107,3 +107,29 @@ test("a test flight is fast (well under a second), deterministic and cached by l
 test("a design the model refuses is never flown", () => {
   assert.throws(() => trialFlight(missionById("first-delivery"), { design: { n_fins: 4, fin_height_mm: 10, pad_thickness_mm: 0.6 } }), /laminar/);
 });
+
+test("the water level's test flight flies a refit kit: the standard kit delivers, unfilled potting is slower or cuts out, honestly", () => {
+  const m = missionById("deep-dive");
+  const std = trialFlight(m, { refit: "filled" });
+  assert.equal(std.refit, "filled");
+  assert.equal(std.passed, true, JSON.stringify(std.failure));
+  assert.ok(std.dive.maxDepth > 20 && std.dive.waterTime > 60 && std.dive.diverSafe);
+  assert.ok(std.series.some((x) => x.medium === "water") && std.series.some((x) => x.medium === "air"), "the series says where the drone was");
+  // the same flight as the real one with that kit (rivals never matter here: there are none)
+  const full = autoFly(m, { ...trialPilot(m), strategy: m.defaultStrategy, refit: "filled" }).result;
+  assert.equal(std.time, full.time);
+  assert.equal(std.peaks.motor, full.peakMargins.find((x) => x.label === "Motor").peak);
+  // no kit given: the standard one, and the same cache entry
+  assert.equal(trialKey(m, m.defaultStrategy, null), trialKey(m, m.defaultStrategy, null, "filled"));
+  assert.notEqual(trialKey(m, m.defaultStrategy, null, "filled"), trialKey(m, m.defaultStrategy, null, "unfilled"));
+  const c = cachedTrial(m, { strategy: m.defaultStrategy, refit: "filled" });
+  assert.equal(peekTrial(m, m.defaultStrategy, null), c);
+  // unfilled potting: the motors run hotter under water (the autopilot eases off near the limit)
+  const un = trialFlight(m, { refit: "unfilled" });
+  assert.equal(un.refit, "unfilled");
+  assert.ok(un.peaks.motor > std.peaks.motor + 5, `${un.peaks.motor} vs ${std.peaks.motor}`);
+  assert.ok(!un.passed || un.time > std.time, "never better than the standard kit");
+  // air levels' keys are unchanged by the kit option
+  const air = missionById("first-delivery");
+  assert.equal(trialKey(air, "Optimized", null), trialKey(air, "Optimized", null, "unfilled"));
+});

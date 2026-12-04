@@ -313,12 +313,14 @@ export function renderFigure(fig) {
  * onDone() at once when the mission has no cards or (without `force`) the
  * player has already seen them. Never throws: a content error just skips.
  */
-export function playDidYouKnow(root, mission, { onDone = () => {}, force = false, progress = null } = {}) {
+export function playDidYouKnow(root, mission, { onDone = () => {}, force = false, progress = null, cards: given = null, finalLabel = "Continue", skippable = true } = {}) {
+  // (`cards`: show these instead of the level's set, every time, unmarked: the water level's
+  // slow-water card in flight; `skippable` false: no Skip, Esc closes it like the button)
   let cards = [];
-  try { cards = didYouKnow(mission); } catch (err) { console.warn("did-you-know cards failed:", err); cards = []; }
+  try { cards = given ?? didYouKnow(mission); } catch (err) { console.warn("did-you-know cards failed:", err); cards = []; }
   const prog = getProgress(progress);
-  if (!root || !cards.length || (!force && prog.dykSeen(mission.id))) { onDone(); return null; }
-  prog.markDykSeen(mission.id);
+  if (!root || !cards.length || (!given && !force && prog.dykSeen(mission.id))) { onDone(); return null; }
+  if (!given) prog.markDykSeen(mission.id);
 
   const doc = root.ownerDocument;
   const win = doc.defaultView;
@@ -334,8 +336,8 @@ export function playDidYouKnow(root, mission, { onDone = () => {}, force = false
     <div class="dyk-card">
       <div class="dyk-stage" aria-live="polite"></div>
       <footer class="dyk-foot">
-        <button type="button" class="dyk-skip" data-dyk="skip">Skip <kbd>Esc</kbd></button>
-        <div class="dyk-steps" role="tablist" aria-label="Cards">${cards.map((c, i) => `<button type="button" role="tab" class="dyk-step" data-i="${i}" aria-label="Card ${i + 1} of ${cards.length}"><i></i></button>`).join("")}</div>
+        <button type="button" class="dyk-skip" data-dyk="skip"${skippable ? "" : " hidden"}>Skip <kbd>Esc</kbd></button>
+        <div class="dyk-steps"${cards.length > 1 ? "" : " hidden"} role="tablist" aria-label="Cards">${cards.map((c, i) => `<button type="button" role="tab" class="dyk-step" data-i="${i}" aria-label="Card ${i + 1} of ${cards.length}"><i></i></button>`).join("")}</div>
         <button type="button" class="btn primary dyk-next" data-dyk="next"><span>Next</span> <kbd>Enter</kbd></button>
       </footer>
     </div>`;
@@ -368,7 +370,7 @@ export function playDidYouKnow(root, mission, { onDone = () => {}, force = false
       b.classList.toggle("on", j === i); b.classList.toggle("past", j < i);
       b.setAttribute("aria-selected", String(j === i));
     });
-    nextBtn.querySelector("span").textContent = i === cards.length - 1 ? "Continue" : "Next";
+    nextBtn.querySelector("span").textContent = i === cards.length - 1 ? finalLabel : "Next";
   };
 
   const finish = (how) => {
@@ -390,7 +392,7 @@ export function playDidYouKnow(root, mission, { onDone = () => {}, force = false
     const k = e.key;
     const onButton = e.target instanceof win.HTMLButtonElement && el.contains(e.target);
     let handled = true;
-    if (k === "Escape") skip();
+    if (k === "Escape") { if (skippable) skip(); else if (ready()) finish("end"); }
     else if (k === "Tab") {
       // keep focus on the cards
       const f = [...el.querySelectorAll("button")];

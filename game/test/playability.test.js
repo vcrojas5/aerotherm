@@ -30,8 +30,9 @@ for (const m of FLIGHTS.filter((x) => !SPECIAL.includes(x.id))) {
         assert.equal(r.status, "delivered", `${name}/${seed}: ${JSON.stringify(r.failure)}`);
         // the streets are narrow: a sloppy pilot may graze a wall now and then
         // (Dinner Rush: the leg out of the drive-in threads the giant donut's
-        // hole; the quick pilot may clip its rim once on a seed, never a wall)
-        if (name === "quick") assert.ok(r.bumps <= (m.id === "dinner-rush" ? 1 : 0), `${name}/${seed} bumps ${r.bumps}`);
+        // hole; the quick pilot may clip its rim once on a seed, never a wall;
+        // Atlantis Rescue: once, the air pocket's low dome or a firm drop into its pool)
+        if (name === "quick") assert.ok(r.bumps <= (m.id === "dinner-rush" || m.id === "deep-dive" ? 1 : 0), `${name}/${seed} bumps ${r.bumps}`);
         else assert.ok(r.bumps <= 8, `${name}/${seed} bumps ${r.bumps}`);
         assert.ok(r.time < m.timeLimit * 0.75, `${name}/${seed} took ${r.time} s of ${m.timeLimit}`);
       }
@@ -238,7 +239,7 @@ test("Cool on a Budget: fans off cut out; Max empties the charge, then cuts out;
     const auto = run({ strategy: "Optimized" });
     assert.equal(auto.status, "delivered", `auto/${seed}`);
     assert.ok(auto.time > 140 && auto.time < 170, `about a 2:35 flight (${auto.time} s)`);
-    assert.ok(auto.orders[0].pickupT < 25, `picked up at Steiner & Hayes at ${auto.orders[0].pickupT} s`);
+    assert.ok(auto.orders[0].pickupT < 25, `picked up from the pharmacy roof at ${auto.orders[0].pickupT} s`);
     assert.deepEqual(auto.stars.map((x) => x.earned), [true, true, true], `auto/${seed}: esc ${esc(auto).peak}, used ${used(auto)}`);
     assert.ok(auto.peakMargins.find((x) => x.label === "Motor").margin > 2, "the motors are never the problem");
     // fans off the whole way (the hand-over setting): the ESCs cut out and the drone falls

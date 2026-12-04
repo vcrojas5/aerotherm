@@ -3,10 +3,11 @@
 //
 // A line-for-line port of aerotherm_model/aquatic.py (the Python is
 // the reference; docs/aquatic_model.md is the specification and its
-// §-numbers and assumption ids W1-W16 are cited below). In every air
+// §-numbers and assumption ids W1-W18 are cited below). In every air
 // leg it calls thermal.js (the port of Victoria's model.py) unchanged;
 // the refit only adds terms around it. test/aquatic.test.js holds it
-// to the Python within 0.02 °C on full air -> water -> air runs.
+// to the Python within 0.02 °C on full air -> water -> air runs, and
+// test/diveParity.test.js holds the game's own recorded dives to it.
 // Everywhere: her 25 °C air properties even in Dubai (W14); no sun and
 // no avionics load (W15).
 //
@@ -18,9 +19,13 @@
 //   makeAquaticModel({ P, refit, sea, circuit, control })  -> cfg
 //   initialHybridState(cfg)                                -> state
 //   stepHybrid(state, input, dt, medium, cfg)              -> next state
-//     medium "air":     input = throttle (0.50-1.00, or MOTORS_STOPPED)
-//            "water":   input = { thrust, speed, depth } (thrust per motor, N)
-//            "surface": input ignored (floating, props clear, motors off)
+//     medium "air":     input = throttle (0.50-1.00, or MOTORS_STOPPED), or
+//                               { throttle, air_temp, rh, pump } (AirInput)
+//            "water":   input = { thrust, speed, depth, pump } (thrust per motor, N)
+//            "surface": input = null or { pump, air_temp, rh } (floating, props clear, motors off)
+//     air_temp / rh: the air round the drone this step (a cave's air pocket:
+//     caveAir(sea), W3); pump: the fraction of the step the ballast pump
+//     runs (W17). The potting's heat capacity is in the motor node (W18).
 //   ratesHybrid(y, medium, input, cfg)                     -> every rate
 // ============================================================
 
@@ -30,7 +35,7 @@ import {
   sinkSurfaceArea, sinkFinSpacing, sinkMass, sinkCapacitance, aircraftMass,
 } from "./params.js";
 import {
-  rates, propulsion, rotatingMotorConvection, heatsinkCooling, interp, makeControl, CONTROLLERS,
+  rates, propulsion, rotatingMotorConvection, heatsinkCooling, interp, makeControl, CONTROLLERS, MOTORS_STOPPED,
 } from "./thermal.js";
 
 export const MEDIA = ["air", "water", "surface"];
@@ -88,6 +93,7 @@ export function makeRefit(overrides = {}) {
     potting_k_filled: 1.0,       // [A18]
     potting_k_unfilled: 0.2,     // [A19]
     potting_mass_per_motor: 0.010,
+    potting_cp: 1100.0,          // J/(kg K), epoxy [A35, A36] (W18)
     fans: false,                 // false: R2 sealed box, fans removed; true: R2b / her drone
     hull: "acrylic",             // "acrylic" | "aluminium" | "none"
     hull_od: 0.1143,
@@ -104,6 +110,7 @@ export function makeRefit(overrides = {}) {
     ballast: true,
     tank_volume: 0.0004,
     ballast_mass: 0.250,
+    pump_power: 6.0,             // W while pumping [A1] (W17)
     pod: true,
     pod_volume: 0.002367,
     film_thickness: 1.0e-4,      // W16
@@ -119,9 +126,20 @@ export const REFITS = Object.freeze({
   none: Object.freeze(makeRefit({ name: "her drone, unchanged", potting: "none", fans: true, hull: "none", ballast: false, film_thickness: 0.0 })),
 });
 
-export function waterInput({ thrust = 0.0, speed = 0.0, depth = 0.2 } = {}) {
-  return { thrust, speed, depth };
+export function waterInput({ thrust = 0.0, speed = 0.0, depth = 0.2, pump = 0.0 } = {}) {
+  return { thrust, speed, depth, pump };
 }
+// An air step: throttle (or MOTORS_STOPPED), the air round the drone (null: the
+// open air of P.system / the sea's dew point), the pump's running fraction.
+export function airInput({ throttle = MOTORS_STOPPED, air_temp = null, rh = null, pump = 0.0 } = {}) {
+  return { throttle, air_temp, rh, pump };
+}
+export function surfaceInput({ pump = 0.0, air_temp = null, rh = null } = {}) {
+  return { pump, air_temp, rh };
+}
+// A flooded cave's air pocket (W3): sea temperature, saturated (RH 100 %):
+// no evaporation, the wet-bulb is the dry-bulb.
+export const caveAir = (sea = DUBAI) => ({ air_temp: sea.sea_temp, rh: 1.0 });
 
 // ------------------------------------------------------------
 // 2. Seawater and moist-air properties (§2, W2), Sharqawy et al. [A8]
@@ -369,18 +387,28 @@ export const inVentilationZone = (depth, system) => depth >= 0 && depth < system
 
 export const lewisNumber = (system) => system.air_k / (system.air_density * system.air_cp) / D_AB_AIR;
 
-export function evaporationFlux(T_s, h, sea, system) {
+function checkRh(rh) {
+  if (rh != null && !(rh >= 0 && rh <= 1)) throw new RangeError("Relative humidity must be a fraction between 0 and 1.");
+}
+// Vapour partial pressure of the air: rh p_sat(T_air), or p_sat(T_dew) (§2.1)
+export function vapourPressureAir(sea, system, rh = null) {
+  checkRh(rh);
+  return rh == null ? psatWater(sea.dew_point) : rh * psatWater(system.ambient_temp);
+}
+export const relativeHumidity = (sea, system, rh = null) => vapourPressureAir(sea, system, rh) / psatWater(system.ambient_temp);
+
+export function evaporationFlux(T_s, h, sea, system, rh = null) {
   const h_m = h / (system.air_density * system.air_cp * lewisNumber(system) ** (2 / 3));
   const rv_s = (sea.vapour_pressure_ratio * psatWater(T_s)) / (R_VAPOUR * (T_s + 273.15));
-  const rv_inf = psatWater(sea.dew_point) / (R_VAPOUR * (system.ambient_temp + 273.15));
+  const rv_inf = vapourPressureAir(sea, system, rh) / (R_VAPOUR * (system.ambient_temp + 273.15));
   return { flux: Math.max(h_m * (rv_s - rv_inf), 0.0), h_m };
 }
 
-export function wetBulb(sea, system) {
+export function wetBulb(sea, system, rh = null) {
   let lo = 0.0, hi = system.ambient_temp;
   for (let i = 0; i < 80; i++) {
     const mid = 0.5 * (lo + hi);
-    const { flux } = evaporationFlux(mid, 1.0, sea, system);
+    const { flux } = evaporationFlux(mid, 1.0, sea, system, rh);
     if (system.ambient_temp - mid > hfgWater(mid) * flux) lo = mid;
     else hi = mid;
   }
@@ -406,7 +434,7 @@ function surfaceTemperature(T_node, R, qOut, lo, hi) {
 }
 
 // Motor node -> R_seal -> can -> air, optional film (§3.4, §6.1).
-function motorInAir(Tm, Ta, h, area, R_seal, film, sea, system) {
+function motorInAir(Tm, Ta, h, area, R_seal, film, sea, system, rh = null) {
   const G = h * area;
   if (film <= 0) {
     if (R_seal === 0) { const q = G * (Tm - Ta); return { total: q, sens: q, lat: 0.0, mdot: 0.0, Ts: Tm }; }
@@ -415,7 +443,7 @@ function motorInAir(Tm, Ta, h, area, R_seal, film, sea, system) {
     return { total: q, sens: q, lat: 0.0, mdot: 0.0, Ts: Tm - q * R_seal };
   }
   const parts = (T_s) => {
-    const mdot = evaporationFlux(T_s, h, sea, system).flux * area;
+    const mdot = evaporationFlux(T_s, h, sea, system, rh).flux * area;
     return [G * (T_s - Ta), hfgWater(T_s) * mdot, mdot];
   };
   const Ts = R_seal === 0 ? Tm : surfaceTemperature(Tm, R_seal, (T) => { const p = parts(T); return p[0] + p[1]; },
@@ -433,13 +461,17 @@ export function makeAquaticModel({ P = dubaiParams(), refit = REFITS.filled, sea
   const cal = continuityCalibration(P, circuit);
   return {
     P, refit, sea, circuit, control, prop, cal,
-    caps: [batteryCapacitance(P.battery), escCapacitance(P.esc), motorCapacitance(P.motor), sinkCapacitance(P.heatsink)],
+    caps: [batteryCapacitance(P.battery), escCapacitance(P.esc), motorCapacitance(P.motor) + pottingCapacitance(refit),
+      sinkCapacitance(P.heatsink)],
     R_seal: sealResistance(refit, circuit),
     G_batt_air: hullConductance("air", refit, sea, P.system, P.battery),
     G_batt_water: refit.hull === "none" ? null : hullConductance("water", refit, sea, P.system, P.battery),
     film: { motor: wetFilmMass("motor", refit, P), sink: wetFilmMass("sink", refit, P) },
   };
 }
+
+// One motor's potting heat capacity [J/K], part of the motor node (W18)
+export const pottingCapacitance = (refit) => (refit.potting === "none" ? 0.0 : refit.potting_mass_per_motor * refit.potting_cp);
 
 function newKeys(medium, Tme, Tse, Ts, R_seal, sm, lm, mm, sh, lh, mh, fm, fs, Gb, Gm, extra = {}) {
   return {
@@ -454,9 +486,9 @@ function newKeys(medium, Tme, Tse, Ts, R_seal, sm, lm, mm, sh, lh, mh, fm, fs, G
 const films = (y) => [y.length > 8 ? y[8] : 0.0, y.length > 9 ? y[9] : 0.0];
 const motorArea = (motor) => (motor.convection_model === "cylinder" ? motorSurfaceArea(motor) : motorLateralArea(motor));
 
-function ratesAir(y, throttle, cfg) {
+function ratesAir(y, throttle, cfg, system, rh) {
   const { P, refit, sea, control, R_seal } = cfg;
-  const { system, fan, heatsink } = P;
+  const { fan, heatsink } = P;
   const ctrl = refit.fans ? control : PASSIVE;
   const Ta = system.ambient_temp;
   const r = rates(y, throttle, ctrl, P, { ambient: Ta });
@@ -465,13 +497,13 @@ function ratesAir(y, throttle, cfg) {
 
   const qba = refit.hull !== "none" ? cfg.G_batt_air * (Tb - Ta) : r.battery_rejection_W;
   let m = { total: r.motor_rejection_W, sens: r.motor_rejection_W, lat: 0.0, mdot: 0.0, Ts: Tm };
-  if (R_seal > 0 || film_m > 0) m = motorInAir(Tm, Ta, r.motor_h_W_m2K, motorArea(P.motor), R_seal, film_m, sea, system);
+  if (R_seal > 0 || film_m > 0) m = motorInAir(Tm, Ta, r.motor_h_W_m2K, motorArea(P.motor), R_seal, film_m, sea, system, rh);
 
   let lat_h = 0.0, mdot_h = 0.0;
   if (film_s > 0) {
     const g_eff = heatsinkCooling(Ta + 1.0, Ta, r.fan_speed, system, fan, heatsink).q;
     const A = sinkSurfaceArea(heatsink);
-    mdot_h = evaporationFlux(Th, g_eff / A, sea, system).flux * A;
+    mdot_h = evaporationFlux(Th, g_eff / A, sea, system, rh).flux * A;
     lat_h = hfgWater(Th) * mdot_h;
   }
   const qha = r.sink_rejection_W + lat_h;
@@ -530,15 +562,15 @@ function ratesWater(y, input, cfg) {
 }
 
 // Floating, props clear: motors off and in the air, hull and end-cap sinks wet (§5.2, §5.5).
-function ratesSurface(y, cfg) {
+function ratesSurface(y, cfg, system, rh) {
   const { P, refit, sea, R_seal } = cfg;
-  const { system, motor, esc, heatsink } = P;
+  const { motor, esc, heatsink } = P;
   if (refit.hull === "none") throw new Error("The open drone's battery cannot be submerged: it needs the pressure hull.");
   const [Tb, Te, Tm, Th] = y;
   const Ta = system.ambient_temp, Tw = sea.sea_temp;
   const [film_m, film_s] = films(y);
   const c = rotatingMotorConvection(0.0, 0.0, system, motor);
-  const m = motorInAir(Tm, Ta, c.h, c.area, R_seal, film_m, sea, system);
+  const m = motorInAir(Tm, Ta, c.h, c.area, R_seal, film_m, sea, system, rh);
   const sink = sinkConvectionWater(Th, 0.0, sea, system, heatsink);
   const qha = sink.conductance * (Th - Tw);
   const qeh = (Te - Th) / escContactResistance(esc);
@@ -557,11 +589,53 @@ function ratesSurface(y, cfg) {
   };
 }
 
-export function ratesHybrid(y, medium, input, cfg) {
-  if (medium === "air") return ratesAir(y, input, cfg);
-  if (medium === "water") return ratesWater(y, input, cfg);
-  if (medium === "surface") return ratesSurface(y, cfg);
+// (the medium's own input, air_temp, rh, pump) from a step's input
+function splitInput(medium, input) {
+  if (medium === "air") {
+    if (typeof input === "number") return [input, null, null, 0.0];
+    if (input == null || typeof input !== "object" || !("throttle" in input)) {
+      throw new Error("An air step needs a throttle, MOTORS_STOPPED or an airInput.");
+    }
+    return [input.throttle, input.air_temp ?? null, input.rh ?? null, input.pump ?? 0.0];
+  }
+  if (medium === "water") {
+    const wi = typeof input === "number" ? waterInput({ thrust: input }) : waterInput(input ?? {});
+    return [wi, null, null, wi.pump];
+  }
+  if (medium === "surface") {
+    if (input != null && typeof input === "object") return [null, input.air_temp ?? null, input.rh ?? null, input.pump ?? 0.0];
+    return [null, null, null, 0.0];
+  }
   throw new Error(`Unknown medium: ${medium}`);
+}
+
+// The air conditions replace the ambient and the dew point for this call
+// (W3); the ballast pump draws refit.pump_power x pump from the battery and,
+// sitting in the flooded tank outside the hull, rejects it all to the sea
+// (W17): it raises the current and the pack's I^2 R, and no node is heated.
+export function ratesHybrid(y, medium, input, cfg) {
+  const [core, air_temp, rh, pump] = splitInput(medium, input);
+  checkRh(rh);
+  if (!(pump >= 0 && pump <= 1)) throw new RangeError("The pump's running fraction must be between 0 and 1.");
+  if (pump > 0 && !cfg.refit.ballast) throw new Error("This refit has no ballast pump (R4).");
+  const system = air_temp == null ? cfg.P.system : { ...cfg.P.system, ambient_temp: air_temp };
+  let r;
+  if (medium === "air") r = ratesAir(y, core, cfg, system, rh);
+  else if (medium === "water") r = ratesWater(y, core, cfg);
+  else r = ratesSurface(y, cfg, system, rh);
+  const p_pump = pump > 0 ? cfg.refit.pump_power * pump : 0.0;
+  if (p_pump > 0) {
+    const battery = cfg.P.battery;
+    r.terminal_power_W = r.terminal_power_W + p_pump;
+    const I = r.terminal_power_W / battery.voltage;
+    r.battery_current_A = I;
+    r.battery_heat_W = I ** 2 * battery.resistance;
+    r.chemical_power_W = r.terminal_power_W + r.battery_heat_W;
+    r.ambient_rejection_W = r.ambient_rejection_W + p_pump;
+  }
+  r.pump_power_W = p_pump;
+  r.air_relative_humidity = medium === "water" ? NaN : relativeHumidity(cfg.sea, system, rh);
+  return r;
 }
 
 export function derivativeHybrid(y, medium, input, cfg) {
@@ -615,9 +689,25 @@ function rk4(y, dt, medium, input, cfg) {
 }
 
 // One RK4 step with inputs held constant. A film that would cross zero
-// inside the step is an event: the step is split there (linear
-// interpolation of the film), the film set to exactly 0 and evaporation
-// stops, as in the Python solver's terminal event.
+// inside the step is an event: the step is split where that film reaches
+// zero (located on the RK4 sub-step itself by Illinois regula falsi, to
+// 1e-12 kg), the film set to exactly 0 and evaporation stops, as in the
+// Python solver's terminal event. (A linear guess alone left up to a few
+// mg of film unevaporated, its latent heat uncounted: ~5 J of rejected
+// heat per wet exit, 1e-4 of the total.)
+function filmZero(y, y1, i, dt, medium, input, cfg) {
+  let a = 0, fa = y[i], b = 1, fb = y1[i], side = 0, s = fa / (fa - fb), ym = null;
+  for (let k = 0; k < 40; k++) {
+    s = (a * fb - b * fa) / (fb - fa);
+    ym = rk4(y, s * dt, medium, input, cfg);
+    const fs = ym[i];
+    if (Math.abs(fs) <= 1e-12 || b - a <= 1e-12) break;
+    if (fs > 0) { a = s; fa = fs; if (side === 1) fb /= 2; side = 1; }
+    else { b = s; fb = fs; if (side === -1) fa /= 2; side = -1; }
+  }
+  return { s, ym };
+}
+
 function advance(y, dt, medium, input, cfg, depth = 0) {
   const y1 = rk4(y, dt, medium, input, cfg);
   let s = 1, first = -1;
@@ -631,7 +721,9 @@ function advance(y, dt, medium, input, cfg, depth = 0) {
     for (const i of [8, 9]) if (y1[i] < 0) y1[i] = 0.0;
     return y1;
   }
-  const ym = rk4(y, s * dt, medium, input, cfg);
+  const z = filmZero(y, y1, first, dt, medium, input, cfg);
+  s = z.s;
+  const ym = z.ym;
   ym[first] = 0.0;                                   // the event: this film is gone
   for (const i of [8, 9]) if (ym[i] < 0) ym[i] = 0.0;
   return advance(ym, (1 - s) * dt, medium, input, cfg, depth + 1);

@@ -30,6 +30,13 @@
 // top of Lombard Street, down the crooked block, along Columbus Avenue
 // straight at the Transamerica Pyramid and down Montgomery Street.
 //
+// The parcel waits on the drone pad on the roof of a corner pharmacy at
+// Steiner & Hayes (PHARMACY), across Hayes from the Painted Ladies. The
+// city's own blocks (the lots the city generator lays out, and the
+// Financial District's setback towers) are drawn by sf-city.js as San
+// Francisco builds: bay-windowed flats in pastels, brick with fire
+// escapes, Mission and Deco stucco, Deco terracotta towers.
+//
 // Every solid the drone can hit is in city.landmarks (boxes, some
 // raised: y0 > 0 is clear underneath; the pyramid). The drawing code
 // (decorate) builds each landmark from the same data, so what you see is
@@ -60,6 +67,7 @@
 
 import { makeWind, windSpec } from "../sim/wind.js";
 import { Reflector } from "three/examples/jsm/objects/Reflector.js";
+import { drawSFCity } from "./sf-city.js";
 
 // ---------------------------------------------------------------- grid
 // N-S streets ("avenues" in world.js) every 110 m, 20 m wide; E-W streets
@@ -211,6 +219,17 @@ export const PIER39 = [[395, 415, -560, SHORE_Z]];                           // 
 export const SEA_LION_DOCKS = [[372, -506], [383, -515], [371, -524], [384, -533]];
 export const FORTUNE = { x: 476, z: -252, r: 9, tube: 4.2, w: 28, d: 24, h: 13.5 };   // a giant fortune cookie in Chinatown
 export const CHINATOWN_PLAZA = { x0: 450, x1: 500, z0: -270, z1: -233 };
+// The pickup: a corner pharmacy at Steiner & Hayes (an invented shop), the
+// insulin cooler waiting on the drone pad on its roof. Its corner faces the
+// intersection (south-west); the pad sits on the roof's north-west, so you
+// lift off towards Steiner, the dock kiosk (the pharmacist's hatch) on the
+// south-east. Inside the old corner plaza (x 10-50), so no city lot moves.
+export const PHARMACY = {
+  x0: 10.5, x1: 41, z0: -115, z1: -84, h: 12.2, parapet: 0.9,
+  pad: { x: 19.5, z: -103.5, w: 13, t: 1.0 },                     // a raised deck on a steel frame, its top over the parapet
+  dock: { x0: 32, x1: 38.5, z0: -95, z1: -88, h: 3.1 },
+  sign: { x: 9.3, z: -97, w: 2.4, d: 0.4, y0: 4.6, y1: 11 },        // the blade sign, out over the pavement
+};
 export const FERRY = { x: 720, z0: -150, z1: 30, w: 30, h: 16, tower: { z: -60, w: 13, h: 76 } };
 export const HOSPITAL = { x: 600, z: -40, size: 40, roof: 20 };      // the finish (drawn by the game)
 export const SKY_TOWER = { x: 605, z: 37.5, w: 30, h: 290, crown: 26 };   // the tallest tower: a rounded square (corners inside its box)
@@ -242,8 +261,30 @@ box("sf-square", (WASHINGTON_SQ.x0 + WASHINGTON_SQ.x1) / 2, (WASHINGTON_SQ.z0 + 
 box("sf-palace-grounds", (PALACE.x0 + PALACE.x1) / 2, (PALACE.z0 + PALACE.z1) / 2, PALACE.x1 - PALACE.x0, PALACE.z1 - PALACE.z0, 0);
 box("sf-hillzone", (RUSSIAN.x0 + RUSSIAN.x1) / 2, (RUSSIAN.z0 + RUSSIAN.z1) / 2, RUSSIAN.x1 - RUSSIAN.x0, RUSSIAN.z1 - RUSSIAN.z0, 0);
 box("sf-hillzone", (TELEGRAPH.x0 + TELEGRAPH.x1) / 2, (TELEGRAPH.z0 + TELEGRAPH.z1) / 2, TELEGRAPH.x1 - TELEGRAPH.x0, TELEGRAPH.z1 - TELEGRAPH.z0, 0);
-box("sf-corner-plaza", 30, -100, 40, 34, 0);
-box("sf-chinatown", (CHINATOWN_PLAZA.x0 + CHINATOWN_PLAZA.x1) / 2, (CHINATOWN_PLAZA.z0 + CHINATOWN_PLAZA.z1) / 2, CHINATOWN_PLAZA.x1 - CHINATOWN_PLAZA.x0, CHINATOWN_PLAZA.z1 - CHINATOWN_PLAZA.z0, 0);                       // Steiner & Hayes: a corner plaza (room to turn)
+box("sf-corner-plaza", 30, -100, 40, 34, 0);                       // Steiner & Hayes: the pharmacy's corner and its patio
+box("sf-chinatown", (CHINATOWN_PLAZA.x0 + CHINATOWN_PLAZA.x1) / 2, (CHINATOWN_PLAZA.z0 + CHINATOWN_PLAZA.z1) / 2, CHINATOWN_PLAZA.x1 - CHINATOWN_PLAZA.x0, CHINATOWN_PLAZA.z1 - CHINATOWN_PLAZA.z0, 0);
+
+// --- the pickup: a corner pharmacy at Steiner & Hayes with a drone pad on
+// its flat roof (where the insulin cooler waits). Three storeys of cream
+// stucco, a corner entrance, a parapet round the roof; the pad is a deck
+// raised 1 m on a steel frame (over the parapet) on the roof's north-west, a
+// dock kiosk on the south-east.
+{
+  const P = PHARMACY, cx = (P.x0 + P.x1) / 2, cz = (P.z0 + P.z1) / 2;
+  box("sf-pharmacy", cx, cz, P.x1 - P.x0, P.z1 - P.z0, P.h);
+  box("sf-drone-pad", P.pad.x, P.pad.z, P.pad.w, P.pad.w, P.h + P.pad.t, { y0: P.h });
+  const K = P.dock;
+  box("sf-pharmacy-dock", (K.x0 + K.x1) / 2, (K.z0 + K.z1) / 2, K.x1 - K.x0, K.z1 - K.z0, P.h + K.h, { y0: P.h });
+  // the parapet: a low wall round the roof's edge (0.3 m thick)
+  const T = 0.3, ph = P.h + P.parapet;
+  box("sf-pharmacy-parapet", cx, P.z0 + T / 2, P.x1 - P.x0, T, ph, { y0: P.h });
+  box("sf-pharmacy-parapet", cx, P.z1 - T / 2, P.x1 - P.x0, T, ph, { y0: P.h });
+  box("sf-pharmacy-parapet", P.x0 + T / 2, cz, T, P.z1 - P.z0, ph, { y0: P.h });
+  box("sf-pharmacy-parapet", P.x1 - T / 2, cz, T, P.z1 - P.z0, ph, { y0: P.h });
+  // the blade sign over the pavement on Steiner (its bracket on the wall)
+  const S = P.sign;
+  box("sf-pharmacy-sign", S.x, S.z, S.w, S.d, S.y1, { y0: S.y0 });
+}
 box("sf-redwood-park", (REDWOODS.x0 + REDWOODS.x1) / 2, (REDWOODS.z0 + REDWOODS.z1) / 2, REDWOODS.x1 - REDWOODS.x0, REDWOODS.z1 - REDWOODS.z0, 0);
 
 // --- Golden Gate Bridge
@@ -547,7 +588,21 @@ for (const S of SPANS) {
         const near = Math.abs(cx - STREETS.montgomery) < 70;
         const r = rnd();
         const h = r < 0.12 ? 128 + rnd() * 40 : (near ? 46 : 34) + rnd() * 60;
-        box("block", cx, cz, w - 0.5, b - a - 0.5, h);
+        const bw = w - 0.5, bd = b - a - 0.5;
+        // the tall ones step back as they rise (1920s setback towers, the
+        // Russ and Shell Buildings): a full-lot base, then a narrower shaft,
+        // then on the tallest a crown, each its own solid
+        const inset = Math.min(3, (Math.min(bw, bd) - 14) / 2);
+        if (h >= 70 && inset >= 1.5) {
+          const h1 = Math.max(46, Math.round(h * 0.52));
+          box("block", cx, cz, bw, bd, h1);
+          const inset2 = Math.min(2.5, (Math.min(bw, bd) - 2 * inset - 10) / 2);
+          if (h >= 110 && inset2 >= 1.5) {
+            const h2 = Math.round(h * 0.82);
+            box("block", cx, cz, bw - 2 * inset, bd - 2 * inset, h2);
+            box("block", cx, cz, bw - 2 * inset - 2 * inset2, bd - 2 * inset - 2 * inset2, h);
+          } else box("block", cx, cz, bw - 2 * inset, bd - 2 * inset, h);
+        } else box("block", cx, cz, bw, bd, h);
       }
     }
   }
@@ -579,7 +634,7 @@ export const SAN_FRANCISCO = {
     windowColor: "#4d6170", litWindows: false, night: false, fogFar: 1800,
     asphalt: "#3d4044", centerLine: "#e9c955",
   },
-  env: { parkColor: 0x6f9152, plazaColor: 0xc4bfb3, clouds: 6, glassMinH: 80, waterTanks: 0.04, punched: 0.75, maxCars: 200 },
+  env: { parkColor: 0x6f9152, plazaColor: 0xc4bfb3, clouds: 6, maxCars: 200, ownBlocks: true },
   // The afternoon sea breeze (src/sim/wind.js, flight.js F8): from the
   // west-north-west (San Francisco's prevailing summer wind, about 290
   // deg at SFO), 5 m/s (11 mph) at 10 m, with gusts of +-30 %, funnelled
@@ -715,6 +770,7 @@ function decorate({ THREE, root, world, map, rand, night, updaters, quality, ren
   drawDowntown(ctx);
   drawParks(ctx);
   drawPalace(ctx);
+  drawSFCity({ ...ctx, pharmacy: PHARMACY, hillHouses: HILL_HOUSES, victorians: VICTORIANS });   // the city blocks and the pickup's pharmacy (env.ownBlocks): flats with bay windows, brick, stucco, Deco towers
 }
 
 const mat = (THREE, o) => new THREE.MeshStandardMaterial({ roughness: 0.85, ...o });
@@ -982,6 +1038,7 @@ function drawWindSigns({ THREE, root, updaters, wind, world }) {
   };
   // where you can see them from the route
   sock(-30, 32, 0);                                  // Alamo Square, by the start pad
+  sock(PHARMACY.x1 - 1.2, PHARMACY.z0 + 1.2, PHARMACY.h, 4.5);   // on the pharmacy's roof, by its drone pad
   sock(18, -462, 0); sock(-150, -462, 0);            // Marina Green
   sock(-300, -478, 1.2);                             // Fort Point
   sock(PIER.x1 - 2, PIER.z0 + 4, PIER.h);            // end of Hyde Street Pier
@@ -1096,21 +1153,6 @@ function drawVictorians({ THREE, root }) {
 }
 
 // ------------------------------------------------------------ hills: ground, houses, streets, Lombard
-function rowhouseTex(THREE) {
-  // 3 bays x 3 storeys (9 m x 9.3 m): sash windows in trim, a cornice line
-  return canvasTex(THREE, 192, 192, (g, w, h) => {
-    g.fillStyle = "#ffffff"; g.fillRect(0, 0, w, h);
-    g.fillStyle = "rgba(0,0,0,0.05)"; for (let y = 0; y < h; y += 6) g.fillRect(0, y, w, 1);
-    for (const y of [16, 80, 144]) for (const x of [12, 76, 140]) {
-      g.fillStyle = "rgba(255,255,255,1)"; g.fillRect(x - 4, y - 4, 48, 50);
-      g.fillStyle = "rgba(0,0,0,0.14)"; g.fillRect(x - 4, y + 44, 48, 4);
-      g.fillStyle = "#3a4855"; g.fillRect(x, y, 40, 40);
-      g.fillStyle = "#e9e6de"; g.fillRect(x + 18, y, 4, 40); g.fillRect(x, y + 19, 40, 3);
-    }
-    g.fillStyle = "#ffffff"; g.fillRect(0, 0, 6, 6);
-  }, true);
-}
-
 function drawHills({ THREE, root, rand }) {
   // ground: a height field per hill, concrete on streets and pavements, lawn on open ground
   const grounds = [];
@@ -1132,26 +1174,13 @@ function drawHills({ THREE, root, rand }) {
   }
   add(root, merge(THREE, grounds), mat(THREE, { vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1 }), { cast: false });
 
-  // houses: body from the lowest ground to the roof, bay windows and a cornice on the street front, a garage at street level
-  const bodies = [], bays = [], cornices = [], garages = [], gardens = [], lawns = [], shrubs = [];
+  // houses: drawn with the rest of the city's flats (sf-city.js: bays,
+  // cornices, garages at the street); here their back gardens on terraces
+  const gardens = [], lawns = [], shrubs = [];
   for (const h of HILL_HOUSES) {
-    const fz = h.face === "s" ? 1 : -1, zf = h.z + (fz * h.d) / 2;
-    const y0 = h.base - 0.5;
-    bodies.push(tint(THREE, tiledBox(THREE, h.x, y0, h.z, h.w, h.roof - y0, h.d, 9, 9.3, (h.seed % 7) / 7), h.color));
-    cornices.push(tint(THREE, boxG(THREE, h.x, h.roof - 0.8, zf - fz * 0.2, h.w + 0.2, 0.8, 1.2), 0xf3efe6));
-    if (h.bays && h.w > 7) {
-      const bw = Math.min(4, h.w * 0.45), bot = h.front + 3.2, top = h.roof - 1.2;
-      if (top - bot > 3) bays.push(tint(THREE, tiledBox(THREE, h.x - h.w * 0.18, bot, zf + fz * 0.45, bw, top - bot, 0.9, 3, 3.1), h.color));
-    }
-    garages.push(boxG(THREE, h.x + h.w * 0.2, h.front - 0.3, zf + fz * 0.05, Math.min(3, h.w * 0.4), 2.7, 0.2));
     const G = h.garden;
     if (G.top > 0.4) { gardens.push(tiledBox(THREE, h.x, h.base - 0.5, G.z, h.w + 0.2, G.top - h.base + 0.5, G.d, 3, 1.2)); lawns.push(new THREE.PlaneGeometry(h.w, G.d).rotateX(-Math.PI / 2).translate(h.x, G.top + 0.02, G.z)); if ((h.seed >> 3) % 3 === 0) shrubs.push([h.x + ((h.seed % 5) - 2), G.top, G.z]); }
   }
-  const rh = rowhouseTex(THREE);
-  add(root, merge(THREE, bodies), mat(THREE, { vertexColors: true, map: rh }));
-  add(root, merge(THREE, bays), mat(THREE, { vertexColors: true, map: rh }));
-  add(root, merge(THREE, cornices), mat(THREE, { vertexColors: true }));
-  add(root, merge(THREE, garages), mat(THREE, { color: 0x6b6f73 }), { cast: false });
   const stone = canvasTex(THREE, 64, 32, (g, w, h) => { g.fillStyle = "#b9ae99"; g.fillRect(0, 0, w, h); g.fillStyle = "rgba(60,50,40,0.25)"; for (let y = 0; y < h; y += 8) { g.fillRect(0, y, w, 1); for (let x = (y / 8) % 2 ? 0 : 8; x < w; x += 16) g.fillRect(x, y, 1, 8); } }, true);
   add(root, merge(THREE, gardens), mat(THREE, { map: stone }));
   add(root, merge(THREE, lawns), mat(THREE, { color: 0x6d8f4c, roughness: 1 }), { cast: false });
@@ -1458,8 +1487,9 @@ function drawBillboards({ THREE, root, world, rand, night }) {
       const fx = b.x + nx * (b.w / 2), fz = b.z;
       // what stands next to this side wall, and how high
       const nb = world.groundHeight(fx + nx * 1.5, fz);
-      const free = b.h - Math.max(nb, 4);
-      if (free < 9 || b.d < 12) continue;
+      // only a party wall above a lower neighbour (a street front is set back behind its bays)
+      const free = b.h - nb;
+      if (nb < 4 || free < 9 || b.d < 12) continue;
       const w = Math.min(b.d - 3, 16), h = Math.min(free - 1.5, w / 2);
       if (h < 6) continue;
       const g = cellUV(new THREE.PlaneGeometry(w, h), Math.floor(rand() * 16));

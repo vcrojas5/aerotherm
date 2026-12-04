@@ -17,7 +17,7 @@ import { makeWind, windSpec } from "../src/sim/wind.js";
 import { kbRun } from "./support/kbpilot.js";
 import {
   SAN_FRANCISCO, BRIDGE, BOWL, SPANS, TRANSAMERICA, HILL_HOUSES, HILL_STREETS, LADIES, VICTORIANS, BILLBOARD_TEXT,
-  hillHeight, cableY, RUSSIAN, TELEGRAPH, STREETS, SHORE_Z,
+  hillHeight, cableY, RUSSIAN, TELEGRAPH, STREETS, SHORE_Z, PHARMACY,
 } from "../src/locations/san-francisco.js";
 
 const m = missionById("cool-budget");
@@ -34,8 +34,37 @@ test("Cool on a Budget flies San Francisco; the map is registered and compact", 
   const w = world(), G = w.grid;
   assert.ok(G.maxX - G.minX <= 1200 && G.maxZ - G.minZ <= 1000, `${G.maxX - G.minX} x ${G.maxZ - G.minZ} m`);
   // gates close together: no leg longer than 300 m (the first leg runs via the pickup)
-  const pts = [m.route.start, m.route.stops[0], ...m.route.gates];
+  const pts = [m.route.start, w.stops[0], ...m.route.gates];
   for (let i = 0; i < pts.length - 1; i++) assert.ok(Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z) <= 300, `leg ${i}`);
+});
+
+test("the insulin cooler waits on a drone pad on the corner pharmacy's roof, never in the street; the leg off it runs up Steiner", () => {
+  const w = world(), st = w.stops[0], P = PHARMACY;
+  assert.equal(st.kind, "pickup");
+  // on the pad, on the roof (a flat, open deck), inside the building's walls
+  assert.ok(st.roof > 10 && st.roof === P.h + P.pad.t, `roof ${st.roof}`);
+  assert.ok(st.x > P.x0 + 2 && st.x < P.x1 - 2 && st.z > P.z0 + 2 && st.z < P.z1 - 2, `pad at (${st.x}, ${st.z})`);
+  assert.ok(st.padClear >= 5, `the pad is clear for ${st.padClear} m round the zone's centre`);
+  assert.equal(w.groundHeight(st.x, st.z), st.roof, "you land on what you see");
+  // not over any street: Steiner's roadway is x -10..10, Hayes's z -83..-67
+  assert.ok(st.x - 5 > STREETS.steiner + 10 && st.z + 5 < STREETS.hayes - 8);
+  // the kiosk, the parapet and the blade sign are solid where drawn, and clear of the pad
+  for (const k of ["sf-pharmacy-dock", "sf-pharmacy-parapet", "sf-pharmacy-sign"]) {
+    const parts = w.buildings.filter((b) => b.kind === k);
+    assert.ok(parts.length >= 1, k);
+    for (const b of parts) assert.ok(Math.abs(b.x - st.x) > b.w / 2 + 5 || Math.abs(b.z - st.z) > b.d / 2 + 5, `${k} clear of the pad`);
+  }
+  // the first gate turns the leg into Steiner at the next corner, and the
+  // city keeps every lot along the way (the line never cuts a block)
+  const g0 = m.route.gates[0];
+  assert.ok(g0.x === STREETS.steiner && g0.y > st.roof, "the first gate is over Steiner, above the roof");
+  for (let t = 0; t <= 1; t += 0.02) {
+    const x = st.x + t * (g0.x - st.x), z = st.z + t * (g0.z - st.z);
+    assert.ok(topUnder(w, x, z, g0.y) <= st.roof + 0.01, `the line off the roof is clear at (${x.toFixed(1)}, ${z.toFixed(1)})`);
+  }
+  // the keyboard pilot picks it up within half a minute, on Auto
+  const r = kbRun(m, { seed: 7919, corners: 8, strategy: "Optimized" });
+  assert.ok(r.orders[0].pickupT < 30 && r.status === "delivered", `picked up at ${r.orders[0].pickupT} s`);
 });
 
 test("AI billboards hang across the route: you fly under them, through the hoop and through the slot", () => {
@@ -52,9 +81,9 @@ test("AI billboards hang across the route: you fly under them, through the hoop 
     assert.ok(solids.every((b) => b.y0 > 0), `${S.id}: every panel is raised`);
     assert.equal(w.buildings.filter((b) => b.kind === "sf-billboard-leg" && b.span === S.id).length, 2, `${S.id}: two legs`);
     // the route line where it crosses the board, interpolated between the
-    // gates either side (from the pickup, 8 m over its pad on the ground,
-    // as in test/maps.test.js), well inside the street the board spans
-    const pts = [{ ...m.route.stops[0], y: 8 }, ...m.route.gates];
+    // gates either side (from the pickup, 8 m over its rooftop pad, as in
+    // test/maps.test.js), well inside the street the board spans
+    const pts = [{ ...w.stops[0], y: w.stops[0].roof + 8 }, ...m.route.gates];
     let y = null;
     for (let i = 0; i < pts.length - 1 && y === null; i++) {
       const a = pts[i], b = pts[i + 1], along = S.along === "z" ? "z" : "x", other = along === "z" ? "x" : "z";
@@ -89,7 +118,7 @@ test("the route stays in the city; the Golden Gate Bridge stands in the backgrou
   // every gate is on land, east of the Presidio and south of the shore: no bridge or bay leg
   for (const g of w.gates) for (const r of g.rings) assert.ok(r.x >= STREETS.steiner - QUIZ_SPACING && r.z > SHORE_Z, `ring at (${r.x}, ${r.z})`);
   // few gates, each one meaning something: the three quiz gates and a handful of fly-throughs and corners
-  assert.equal(m.route.gates.length, 8);
+  assert.equal(m.route.gates.length, 9);
   assert.equal(m.route.gates.filter((g) => g.quiz !== undefined).length, 3);
   assert.ok(gate(STREETS.steiner, SPANS.find((S) => S.kind === "hoop").z), "a gate in the hoop");
   assert.ok(gate(STREETS.montgomery, SPANS.find((S) => S.kind === "slot").z), "a gate in the slot");

@@ -1,0 +1,7 @@
+test,metric,value,tolerance,passed
+AV3 analytical cool-down,max |error| (C),0.00023749182655308232,0.001,True
+AV4 game RK4 at 0.1 s,max |error| (C),4.065950655274264e-06,0.02,True
+AV5 equal temperature,max |dT/dt| where equilibrium (C/s),0.0,1e-12,True
+AI8 steady state,|S_gen - Q_loss/T_sea| / S_gen,2.420108091705231e-08,0.001,True
+AI8 Second Law,minimum total entropy generation rate (W/K),0.015974045467083812,0.0,True
+AI9 RC-8 First Law,max |residual| (J),8.549250196665525e-10,0.0001,True

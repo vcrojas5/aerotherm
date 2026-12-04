@@ -7,7 +7,7 @@
 //
 // The map is drawn from real coordinates: simplified coastlines (lon,
 // lat in degrees) on a Mercator projection, cropped to the band the
-// route crosses (the Pacific coast of North America to the Gulf) and
+// route crosses (the Pacific coast of North America to Arabia) and
 // stretched 1.25x vertically so the cities spread out. Pins sit on
 // the real city positions (x, y in the SVG's 1000 x 600 viewBox); the
 // two Californian cities, 560 km apart, get their pin heads pulled out
@@ -17,7 +17,7 @@
 import { MISSIONS } from "../sim/missions.js";
 
 // ---------------------------------------------------------------- projection
-const LON0 = -148, LON1 = 64;                  // the crop, west to east (the Pacific coast to the Gulf)
+const LON0 = -148, LON1 = 64;                  // the crop, west to east (the Pacific coast to Arabia)
 const KX = 1000 / (LON1 - LON0);               // px per degree of longitude
 const KY = (KX * 180 / Math.PI) * 1.25;        // px per Mercator radian (1.25x stretch)
 const merc = (lat) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
@@ -41,8 +41,9 @@ export const ROADMAP = [
     place: "Paris", goal: `A sprint across Paris on a ${M["street-race"].ambient} °C night against ${n(M["street-race"].rivals.length)} drones: through the Arc and the Eiffel Tower, croissants from the Pont d'Iéna, a question at every gate. Boost on the straights: the fans can't cool your motors, only easing off does.` },
   { id: "fan-failure", city: "Giza", lon: 31.1, lat: 30.0, icon: "pyramids", head: [0, 0], label: "below",
     place: "Giza", goal: `Take over a hot drone at ${M["fan-failure"].ambient} °C, pick up antivenom on the Sphinx's head and fly it through three quiz gates to the hospital. On the way, its cooling fans will fail.` },
-  { id: "deep-dive", city: "Dubai", lon: 55.1, lat: 25.2, icon: "sail", head: [0, 0], label: "below",
-    place: "Dubai", goal: `A cave diver is lost under drowned Atlantis, just off the Palm. Your drone is sealed for the sea: hop off the crescent in ${Math.round(M["deep-dive"].ambient)} °C air, dive, answer ${n(M["deep-dive"].quiz.length)} quiz gates, hand the diver the rescue pod and lead them out.` },
+  // Atlantis: where Plato put it, in the Atlantic "beyond the Pillars of Heracles" (Gibraltar)
+  { id: "deep-dive", city: "Atlantis", lon: -25, lat: 33, icon: "trident", head: [0, 0], label: "below",
+    place: "Atlantis", goal: `A cave diver is lost under drowned Atlantis. Your drone is sealed for the sea: take off from the island in ${Math.round(M["deep-dive"].ambient)} °C air, drop into the sea, answer ${n(M["deep-dive"].quiz.length)} quiz gates and hand the diver the rescue pod.` },
 ].map((r) => { const [x, y] = project(r.lon, r.lat); return { ...r, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }; });
 
 // Which deliveries can be flown. `starsOf(id)` gives the best stars so
@@ -80,8 +81,8 @@ export const LANDMARKS = {
   palm: "M8.5 22h7M12 22c.6-4.5 1-8.5 0-12.5M12 9.5C9.5 6.2 6.5 6.4 4.2 8.6M12 9.5c-1.6-3.3-1.4-5.2-.3-6.9M12 9.5c2.4-3.4 5.4-3.8 7.8-1.8M12 9.5c3 .1 5.4 1.6 6.4 4.3M12 9.5c-2.9.4-4.9 1.9-5.9 4.4",
   // the Eiffel Tower
   eiffel: "M12 2v3M10.6 5h2.8M10.6 5 8.4 13.5M13.4 5l2.2 8.5M7.4 13.5h9.2M8.2 13.5 5 22M15.8 13.5 19 22M9.7 9.4h4.6M9.2 22c.6-3.2 1.6-4.6 2.8-4.6s2.2 1.4 2.8 4.6",
-  // the sail-shaped hotel on its island
-  sail: "M5 21.5h14M8 21.5V3M8 3c5.5 2.3 9 8.6 9 18.5M8 8.5c3 .9 5.5 3.6 6.6 8M8 13.6c2 .5 3.6 2 4.4 4.6M3.5 21.5c1.5-1 3-1 4.5 0",
+  // Poseidon's trident rising out of the waves
+  trident: "M12 21V8M6.5 8.5h11M6.5 8.5V3.5M12 8.5V2M17.5 8.5V3.5M5 5l1.5-1.5L8 5M10.5 3.5 12 2l1.5 1.5M16 5l1.5-1.5L19 5M2.5 20c1.6-1.1 3.2-1.1 4.8 0s3.2 1.1 4.8 0 3.2-1.1 4.8 0 3.2 1.1 4.8 0",
   // two pyramids on the sand
   pyramids: "M1.5 21h21M2.5 21 9 10.5 15.5 21M9 10.5l1.6 10.5M12.5 21l4.2-7 4.8 7M16.7 14l.8 7",
 };

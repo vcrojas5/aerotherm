@@ -420,7 +420,9 @@ export class GameScene {
     // per-building colour. Tall towers are glass; the rest have punched
     // windows or office bands, picked per building so neighbours differ.
     const glassMinH = session.map.env?.glassMinH ?? Infinity;
-    const allBlocks = session.world.buildings.filter((b) => b.kind === "block");
+    // a map that draws its own city blocks (env.ownBlocks: San Francisco's
+    // bay-windowed flats and Art Deco towers, in its decorate) gets none here
+    const allBlocks = session.map.env?.ownBlocks ? [] : session.world.buildings.filter((b) => b.kind === "block");
     const glass = allBlocks.filter((b) => b.h >= glassMinH);
     const pick = (b) => Math.abs(Math.round(b.x * 3.1 + b.z * 1.7)) % 97;   // stable per building
     if (glass.length) {
@@ -511,7 +513,7 @@ export class GameScene {
     depot.rotation.x = -Math.PI / 2; depot.position.set(start.x, session.world.floorAt(start.x, start.z) + 0.11, start.z); // above roads and plazas
     this.scene.add(depot);
     const f = session.world.finish;
-    // (a hub finish has no H pad, unless it lands on a helideck: the water level's yacht)
+    // (a hub finish has no H pad, unless it lands on a helideck)
     if (!session.world.hub || f.helipad) {
       const helipad = new THREE.Mesh(new THREE.CircleGeometry(PAD_RADIUS, 48), new THREE.MeshStandardMaterial({ map: padTexture("H", "#f2c14e"), emissive: 0x222222 }));
       helipad.rotation.x = -Math.PI / 2; helipad.position.set(f.x, f.roof + 0.03, f.z);
@@ -991,6 +993,25 @@ export class GameScene {
     // ...nor rest in the waterline band: crossing to the drone's side it
     // steps over the band in one frame (one switch of the underwater look)
     if (sea) this.camPos.y = this.waterSide(this.camPos, this.camPos.y, false);
+    // Last word: whatever the steps above did (the ground lift can raise it
+    // under a low rock ceiling, the waterline step can move it vertically),
+    // the camera never rests inside a solid. If it is in one, take the
+    // nearest free spot round the drone: behind, up, the sides, then close.
+    {
+      const w = s.world, c = this.camPos;
+      if (w.solidAt(c.x, c.y, c.z, 0.2)) {
+        const bx = c.x - target.x, bz = c.z - target.z, bl = Math.hypot(bx, bz) || 1;
+        const ux = bx / bl, uz = bz / bl;
+        let placed = false;
+        for (const r of [1.6, 1.2, 0.8, 0.6]) {
+          for (const [ax, ay, az] of [[ux, 0.35, uz], [ux, 0, uz], [0, 1, 0], [-uz, 0.2, ux], [uz, 0.2, -ux], [ux, -0.3, uz], [-ux, 0.2, -uz]]) {
+            const L = Math.hypot(ax, ay, az), px = target.x + (ax / L) * r, py = target.y + (ay / L) * r, pz = target.z + (az / L) * r;
+            if (!w.solidAt(px, py, pz, 0.2) && (!sea || this.waterSide({ x: px, y: py, z: pz }, py, false) === py)) { c.set(px, py, pz); placed = true; break; }
+          }
+          if (placed) break;
+        }
+      }
+    }
     // a raised camera looks down at the drone rather than past it
     const tilt = eMax > e0 ? Math.min(1, Math.max(0, (this.armEl - e0) / (eMax - e0))) : 0;
     // ...and a camera pulled in close (a wall behind) looks at the drone, not

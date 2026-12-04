@@ -14,11 +14,11 @@ import { launch, startMission, SKIP } from "./harness.js";
 const SECONDS = Number(process.env.PERF_SECONDS ?? 10);
 // a Retina-class screen by default (device pixel ratio 2): High then renders at 1.5x
 const SIZE = { width: Number(process.env.PERF_W ?? 1440), height: Number(process.env.PERF_H ?? 900), dpr: Number(process.env.PERF_DPR ?? 2) };
-const RUNS = [["first-delivery", "New York"], ["cool-budget", "San Francisco"], ["dinner-rush", "Los Angeles"], ["street-race", "Paris, night"], ["fan-failure", "Giza"], ["deep-dive", "Dubai, ruins"], ["deep-dive", "Dubai, cave"]];
+const RUNS = [["first-delivery", "New York"], ["cool-budget", "San Francisco"], ["dinner-rush", "Los Angeles"], ["street-race", "Paris, night"], ["fan-failure", "Giza"], ["deep-dive", "Atlantis, ruins"], ["deep-dive", "Atlantis, cave"]];
 // the water level is measured under water: its keyboard pilot (src/sim/divePilot.js)
 // is fast-forwarded to `at` s (among the drowned city's ruins and quiz rings, then
 // in the cave), then flies on in real time
-const AT = { "Dubai, ruins": 50, "Dubai, cave": 106 };
+const AT = { "Atlantis, ruins": 45, "Atlantis, cave": 100 };
 
 if (SKIP) { console.log(`perf skipped: ${SKIP}`); process.exit(0); }
 const h = await launch({ headless: false });

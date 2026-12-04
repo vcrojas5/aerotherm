@@ -151,9 +151,10 @@ describe("The water level's surface in Chrome", { skip: SKIP, timeout: 10 * 60 *
     await page.waitForFunction(() => window.__aerotherm.game.state === "play");
     const r = await page.evaluate(() => {
       const A = window.__aerotherm, s = A.game.session, gl = A.scene.renderer.getContext();
+      A.setSlowCard(false);                  // (the slow-water card after gate 1: test-browser/dive.test.js)
       A.advance(2.6); A.divePilot(true, { seed: 7919 });
       const out = {};
-      for (const [where, at] of [["ruins", 50], ["cave", 106]]) {
+      for (const [where, at] of [["ruins", 50], ["cave", 112]]) {
         while (s.time < at && A.game.state === "play") A.advance(0.5);
         const ms = [];
         for (let i = 0; i < 300 && A.game.state === "play"; i++) { const t0 = performance.now(); A.advance(1 / 60); gl.finish(); ms.push(performance.now() - t0); }
@@ -177,8 +178,10 @@ describe("The water level's surface in Chrome", { skip: SKIP, timeout: 10 * 60 *
     const floating = await page.evaluate(() => {
       const A = window.__aerotherm, w = A.game.session.world, L = w.sea.level, out = [];
       const M = A.scene.camera.matrix.constructor, V = A.scene.camera.position.constructor, m = new M(), p = new V();
+      // (shown ones: the water's own effects wait, hidden, at the origin until the camera goes under)
+      const shown = (o) => { for (let x = o; x; x = x.parent) if (!x.visible) return false; return true; };
       A.scene.scene.traverse((o) => {
-        if (!o.isInstancedMesh) return;
+        if (!o.isInstancedMesh || !shown(o)) return;
         for (let i = 0; i < o.count; i++) {
           o.getMatrixAt(i, m); p.setFromMatrixPosition(m).applyMatrix4(o.matrixWorld);
           // over the sea, at the surface, and well above the seabed under it (seagrass in the shallows stands on it)

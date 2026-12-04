@@ -40,6 +40,7 @@ from aerotherm_model.aquatic import (
     DUBAI, DUBAI_FEBRUARY, REFIT, REFIT_UNFILLED, REFIT_ALUMINIUM, CIRCUIT, PROP, CAL, WaterInput, seawater,
     psat_water, hfg_water, swim, water_propulsion, propeller_operating_point, cavitation_number, steady_water,
     simulate_hybrid, first_crossing, dubai_system, refit_mass, hover_throttle, seal_resistance, motor_lateral_area,
+    AirInput, SurfaceInput, MOTORS_STOPPED, cave_air, potting_capacitance,
 )
 
 OUT = Path(__file__).resolve().parents[1] / "results" / "aquatic_reference_cases"
@@ -53,6 +54,8 @@ SW = seawater(DUBAI.sea_temp, DUBAI.salinity)
 rho_w = SW["rho"]
 Kt = aq.torque_constant()
 A_lat = motor_lateral_area()
+C_POT = potting_capacitance(REFIT)            # W18: the potting is part of the motor node
+C_M_REFIT = MOTOR.thermal_capacitance + C_POT
 
 
 def hdr(s):
@@ -287,7 +290,7 @@ def section_evaporation():
               f"{h*(Ts-T_AIR)/1000:.2f} kW/m2; a 0.1 mm film lasts {0.1/m2:.1f} s locally")
     film = aq.wet_film_mass("motor")
     print(f"0.1 mm film on the whole motor: {film*1000:.2f} g -> {film*hfg_water(45)/1000:.2f} kJ -> at most "
-          f"{film*hfg_water(45)/MOTOR.thermal_capacitance:.1f} K; sink film {aq.wet_film_mass('sink')*1000:.2f} g")
+          f"{film*hfg_water(45)/C_M_REFIT:.1f} K (potted motor, {C_M_REFIT:.0f} J/K); sink film {aq.wet_film_mass('sink')*1000:.2f} g")
     for Ts in [50]:
         m2, _ = aq.evaporation_flux(Ts, HEATSINK.h_natural, DUBAI, sysD)
         print(f"sink {Ts} C passive (h 5): q_evap {hfg_water(Ts)*m2:.0f} W/m2 vs sensible {5*(Ts-T_AIR):.0f} W/m2")
@@ -338,10 +341,11 @@ def section_dubai_air():
 
 
 def motor_air_time(thr, Rs, Ta, limit=80.0):
+    """Closed form; a potted motor (Rs > 0) carries the potting's heat capacity (W18)."""
     p, T, rpm = propulsion(thr)
     G = 1 / (1 / rotating_motor_convection(T, rpm)["conductance"] + Rs)
     Tss = Ta + p * ESC.efficiency * (1 - MOTOR.efficiency) / G
-    tau = MOTOR.thermal_capacitance / G
+    tau = (C_M_REFIT if Rs > 0 else MOTOR.thermal_capacitance) / G
     return G, Tss, (tau * math.log((Tss - Ta) / (Tss - limit)) if Tss > limit else None)
 
 
@@ -353,6 +357,15 @@ def section_potting():
         G, Tss, t = motor_air_time(thr_r, Rs, T_AIR)
         print(f"{lab:10s} @ {thr_r:.4f}, {T_AIR} C: G {G:.3f} W/K, steady {Tss:.1f} C, time to 80 C "
               f"{('%.0f s' % t) if t else 'never'}")
+    G, Tss, t = motor_air_time(thr_r, seal_resistance(REFIT), T_AIR)
+    t0 = MOTOR.thermal_capacitance / G * math.log((Tss - T_AIR) / (Tss - 80))
+    print(f"W18: potting {REFIT.potting_mass_per_motor*1000:.0f} g x {REFIT.potting_cp:.0f} J/(kg K) = {C_POT:.1f} J/K "
+          f"(+{C_POT/MOTOR.thermal_capacitance*100:.1f} % of her {MOTOR.thermal_capacitance:.0f} J/K); filled, {T_AIR} C: "
+          f"80 C at {t:.1f} s with it, {t0:.1f} s without; layer time constant R_seal C_pot "
+          f"{seal_resistance(REFIT)*C_POT:.2f} s vs the motor's {C_M_REFIT/G:.0f} s")
+    for cp in (907.0, 1400.0):
+        Cp = MOTOR.thermal_capacitance + REFIT.potting_mass_per_motor * cp
+        print(f"   c_p {cp:.0f}: 80 C at {Cp / G * math.log((Tss - T_AIR) / (Tss - 80)):.1f} s")
     print(f"pod delivered: mass {m-2.0:.3f} kg, throttle {thr_np:.4f}, {4*propulsion(thr_np)[0]:.0f} W, steady motor "
           f"(filled) {motor_air_time(thr_np, seal_resistance(REFIT), T_AIR)[1]:.1f} C")
     for Ta in [30.0, 35.0, 38.0, 41.9, 45.0]:
@@ -377,6 +390,9 @@ def section_cycle():
         "B: 420 s air only": simulate_hybrid([("air", 420.0, thr)], system=sysD),
         "C: pod delivered under water": simulate_hybrid(seg[:2] + [("Air leg 2", "air", 150.0, thr_np)],
                                                         refit=replace(REFIT, pod=False), system=sysD),
+        "A, second air leg 300 s": simulate_hybrid(seg[:2] + [("Air leg 2", "air", 300.0, thr)], system=sysD),
+        "A without film, second air leg 300 s": simulate_hybrid(seg[:2] + [("Air leg 2", "air", 300.0, thr)],
+                                                                refit=replace(REFIT, film_thickness=0.0), system=sysD),
     }
     for lab, df in runs.items():
         print(lab)
@@ -395,6 +411,49 @@ def section_cycle():
               f"max |First Law residual| {df.energy_residual_J.abs().max():.1e} J")
 
 
+def section_new_inputs():
+    hdr("14. MOTORS STOPPED IN AIR, CAVE AIR POCKET, BALLAST PUMP (W3, W17)")
+    sysD = dubai_system()
+    m = refit_mass()
+    thr = hover_throttle(m)
+    y = np.r_[[45.0, 60.0, 70.0, 55.0], np.zeros(4), aq.wet_film_mass("motor"), aq.wet_film_mass("sink")]
+    r = aq.rates_hybrid(y, "air", MOTORS_STOPPED, system=sysD)
+    print(f"motors stopped in {T_AIR} C air, motor 70 C wet: h {r['motor_h_W_m2K']:.1f} (her h_natural), motor out "
+          f"{r['motor_rejection_W']:.2f} W of which latent {r['motor_latent_W']:.2f} W; power {r['terminal_power_W']:.1f} W")
+    cave = cave_air(DUBAI)
+    print(f"cave air pocket: {cave['air_temp']} C, RH {cave['rh']*100:.0f} %: wet-bulb "
+          f"{aq.wet_bulb(DUBAI, replace(sysD, ambient_temp=cave['air_temp']), cave['rh']):.2f} C (= dry-bulb); "
+          f"open air RH {aq.relative_humidity(DUBAI, sysD)*100:.1f} %, wet-bulb {aq.wet_bulb(DUBAI, sysD):.2f} C")
+    for lab, inp in (("open air", thr), ("cave pocket", AirInput(thr, **cave))):
+        r = aq.rates_hybrid(y, "air", inp, system=sysD)
+        print(f"   hover, motor 70 C wet, {lab}: latent motor {r['motor_latent_W']:.1f} W, sink {r['sink_latent_W']:.2f} W; "
+              f"motor out {r['motor_rejection_W']:.1f} W")
+    for Ts in (33.0, 33.3, 34.0):
+        print(f"   saturated 33 C air, film at {Ts} C (h 288): flux "
+              f"{aq.evaporation_flux(Ts, 288.0, DUBAI, replace(sysD, ambient_temp=33.0), 1.0)[0]*1000:.3f} g/(m2 s)")
+    seg = [("Air", "air", 60.0, thr), ("Swim", "water", 60.0, swim(0.5)),
+           ("Pocket", "air", 120.0, AirInput(thr, **cave))]
+    a = simulate_hybrid(seg, system=sysD)
+    b = simulate_hybrid(seg[:2] + [("Open", "air", 120.0, thr)], system=sysD)
+    for lab, df in (("cave pocket", a), ("open Dubai air", b)):
+        print(f"   hover 120 s after a 60 s swim, {lab}: motor at 240 s {df.motor_C.iloc[-1]:.1f} C, motor film "
+              f"{df.motor_film_g.iloc[-1]:.2f} g, sink film {df.sink_film_g.iloc[-1]:.2f} g")
+    # W17: the pump
+    tank_s = REFIT.tank_volume / 20e-6
+    sw = aq.rates_hybrid(np.r_[[44.0, 33.5, 33.5, 33.1], np.zeros(6)], "water", swim(0.5), system=sysD)
+    pw = aq.rates_hybrid(np.r_[[44.0, 33.5, 33.5, 33.1], np.zeros(6)], "water",
+                         WaterInput(sw["thrust_N"], 0.5, 0.2, 1.0), system=sysD)
+    print(f"W17 pump {REFIT.pump_power:.0f} W: a full flood or blow of {REFIT.tank_volume*1e6:.0f} ml at 20 ml/s (SW4) takes "
+          f"{tank_s:.0f} s and {REFIT.pump_power*tank_s:.0f} J; swim at 0.5 m/s draws {sw['terminal_power_W']:.2f} W, "
+          f"{pw['terminal_power_W']:.2f} W pumping; battery I {sw['battery_current_A']:.3f} -> {pw['battery_current_A']:.3f} A, "
+          f"I2R {sw['battery_heat_W']*1000:.2f} -> {pw['battery_heat_W']*1000:.2f} mW; hydraulic work at 10.5 m "
+          f"{(aq.hydrostatic_pressure(10.5) - DUBAI.p_atm) * 20e-6:.2f} W")
+    df = simulate_hybrid([("Pump", "water", tank_s, WaterInput(0.0, 0.0, 0.2, 1.0))], system=sysD,
+                         initial=[44.0, 33.0, 33.0, 33.0])
+    print(f"   pumping {tank_s:.0f} s at rest: battery {df.battery_C.iloc[0]:.4f} -> {df.battery_C.iloc[-1]:.4f} C, energy "
+          f"{df.battery_energy_used_J.iloc[-1]:.1f} J, max |residual| {df.energy_residual_J.abs().max():.1e} J")
+
+
 def main():
     buf = io.StringIO()
     with redirect_stdout(buf):
@@ -411,6 +470,7 @@ def main():
         section_dubai_air()
         section_potting()
         section_cycle()
+        section_new_inputs()
     text = buf.getvalue()
     sys.stdout.write(text)
     OUT.mkdir(parents=True, exist_ok=True)

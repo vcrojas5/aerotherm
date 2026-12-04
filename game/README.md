@@ -12,7 +12,7 @@ offline.
 
 - **Start screen:** the project title and one button, Start, which always opens the hangar (a returning player can skip to the deliveries from there). Corner icons for badges, settings (sound, controls) and full screen.
 - **3D hangar:** drag real parts (modelled to `parameters.py`) onto the frame, motors first. Spots glow while you hold a part. Wrong spots explain why, for example a prop on a motor that spins the other way. The side panel gives each part's job and heat at hover, from the model. You finish by painting the drone.
-- **Delivery map:** 7 deliveries on one drawn map. You travel it in order: each delivery unlocks once the one before it is delivered, and the route lights up as you go. Settings has an "Unlock every delivery" switch for presenting or grading. Pick a pin for a one-card brief (goal, heat, load, the three star goals) and fly. Free flight lab and Flight school are tiles under the map.
+- **Delivery map:** 6 deliveries on one drawn map. You travel it in order: each delivery unlocks once the one before it is delivered, and the route lights up as you go. Settings has an "Unlock every delivery" switch for presenting or grading. Pick a pin for a one-card brief (goal, heat, load, the three star goals) and fly. Free flight lab and Flight school are tiles under the map.
 
 **Flight screen:** the job and timer, the objective and radar, and one status bar:
 - the part closest to its limit, with an overheat countdown when near;
@@ -21,26 +21,20 @@ offline.
 
 Every flight starts in the Engineer view: every instrument, the thermal gauge, the live chart and the readouts. **I** switches to the simple view for the current flight. Near a limit the HUD says what to do (see "Fans, cooling charge and cut-outs" below).
 
-**Missions**, seven, each a short flight through a dense, themed district (Victoria's flight tests are FT-xx on the website's Flight Test page):
+**Missions**, six, one compact city each (Victoria's flight tests are FT-xx on the website's Flight Test page):
 
 | # | Mission | Map | What makes it hard |
 |---|---|---|---|
-| 1 | First Delivery | Downtown | Learn to fly (optional tutorial); four quiz gates in four squares; about 2.5 minutes |
-| 2 | Cool on a Budget | Mesa Heights | The research question as a resource: a relay drone with hot ESCs (11 minutes already flown at 35 °C with the fans off) and a 25 mWh cooling charge for its fans. One lap of the town, about 3 min 50 s; three quiz gates about the fans |
-| 3 | Dinner Rush | Harbor at Night | Rooftop pickups and drops change the mass in flight |
-| 4 | Street Race | Downtown, at night | Two laps against Blaze and Frost; boost (B) to 24 m/s, drag power grows ~v³ and cooks the motors |
-| 5 | Canyon Run | Midtown | Skyscraper streets 20 m wide; brake for corners, finish on a 60 m rooftop |
-| 6 | Pyramid Run | Pyramid Valley | 42 °C and 3.5 kg; out through the river town's lanes, then a gate over a pyramid's tip, 82 m up; three quiz gates |
-| 7 | Fan Failure (FT-03) | Mesa Heights, late afternoon | A hot relay drone; the fans die 10 s after lift-off |
+| 1 | First Delivery (FT-01) | New York | Learn to fly (optional tutorial): medicine from the Statue of Liberty to a hospital roof, five quiz gates through Midtown; 25 °C |
+| 2 | Cool on a Budget (FT-02) | San Francisco | A relay drone with hot ESCs (13 minutes already flown with the fans off) at 35 °C, and a 25 mWh cooling charge for its fans; three quiz gates about the fans |
+| 3 | Dinner Rush (FT-04) | Los Angeles | Four orders, restaurant to roof (one to the AME 310 class at USC): each pickup and drop changes the mass; a relay start, so the battery reserve is the limit |
+| 4 | Street Race | Paris | Against Blaze, Frost, Volt and Drift at 42 °C; boost (B) from 16 to 24 m/s, drag power grows ~v³ and cooks the motors |
+| 5 | Fan Failure (FT-03) | Giza Plateau | A relay drone that hovered 12 minutes at 43 °C; its fans die 10 s after lift-off |
+| 6 | Atlantis Rescue | Atlantis | The water level: refit the drone (sealed, no fans), hop off the island in 41.9 °C air, drop into the sea, swim three quiz gates, through the cave's squeeze up into a dry air pocket, land by the stranded diver to hand over the rescue pod, back into the pool, out by the sea door, breach and land on the boat (see "The water level" below) |
 
 Earlier missions were cut so every level that stays is dense and worth flying; their quiz questions moved to the missions above, so all ten are still in the game. The features only they used (cruise autopilot, the timed delivery shift with combo tips, the heat-sink picker) were removed with them.
 
-**Maps:** every map is a compact district (about 1 km across) on a street grid: avenues and streets, each block cut into lots that stand wall to wall (`buildWorld` in `src/sim/world.js`, settings in `src/sim/maps.js`). Buildings beside a route are taller than its gates, so you fly down streets, turn at intersections and thread between buildings, never over them; `test/maps.test.js` checks it. Quiz gates stand in squares, because the three A/B/C rings need the room. Streets have shopfronts with signs (lit after dark), awnings, parked and moving cars, street trees and lamps; roofs have parapets, water tanks, plant and masts.
-- **Downtown:** mid-rise brick, stone and office blocks (26–52 m by the route) with glass towers and squares; the hospital helipad. Street Race flies it at night.
-- **Mesa Heights:** a sandstone desert town (28–44 m by the route) with domed roofs and palms, ringed by mesas. Fan Failure flies it at the hottest hour, with a low sun.
-- **Harbor at Night:** brick warehouses and row houses (12–24 m, lower than the rooftop delivery legs), lit windows, water tanks, a waterfront with piers, cranes and a lighthouse.
-- **Midtown:** a street canyon at sunset. It uses Manhattan's grid proportions (30 m avenues, cross streets 20 m where the real ones are 18 m), lots wall to wall, and setback towers. Some towers rise above the 120 m flight ceiling. The lane is cleared exactly, so towers stand at the kerb.
-- **Pyramid Valley:** a river town of narrow lanes with palms and sailboats, then open desert. The three pyramids are sized like the Giza three (bases 230, 215 and 105 m; heights 139, 136 and 62 m). The two big ones are taller than the ceiling, so you fly between them. There are also obelisks and rows of mastaba tombs. Pyramid faces are solid: you bump off a slope and can land on it.
+**Maps:** each level is one compact city with its landmarks (`src/locations/<city>.js`, settings in `src/sim/maps.js`, the street grid by `buildWorld` in `src/sim/world.js`). Buildings beside a route are taller than its gates, so you fly down streets and between buildings; `test/maps.test.js` and the `test/location-*.test.js` files check every route against the solids. Atlantis is the one map with a sea: an island, drowned ruins on the seabed and a cave (`src/locations/atlantis*.js`).
 
 Also included:
 - **Badges:** 22.
@@ -49,6 +43,22 @@ Also included:
 - **Engineering score:** the website's formula.
 - **Telemetry (T) and energy balance (H).**
 - **CSV export** of every flight.
+
+## The water level (Atlantis Rescue)
+
+The level flies the refitted drone (`src/sim/hybridDrone.js`) through the hybrid model in whatever medium it is in: air, the surface (floating, props clear) or water. Every screen reads that model:
+
+- **The map** (`src/locations/atlantis.js`): Plato's island, its acropolis 9 m up (the take-off pad, columns), the drowned rings of land and water round it, the drowned city 40 m down under its north cliff, Poseidon's trident (the second quiz gate between its prongs), and a cave through a squeeze into an air pocket: a dry chamber at sea level in a sea stack, where the diver waits. In the pocket the drone flies in air again: the thermal model takes the cave's air (the sea's 33 °C, saturated: `caveAir`, no evaporative cooling) instead of the open air's 41.9 °C. The air and sea values are the level's reference warm sea (Persian Gulf summer values, docs/aquatic_model.md §2).
+- **Fast-forward on autopilot** (`src/sim/warp.js`): the swim's 1.8 m/s is honest (thrust along the rotor axis, 30 A), so after the first quiz gate a card explains why (`slowWaterCard`: the drag at that speed is all 166 N of thrust), and on OK the long stretches play back 6x with the autopilot steering (`DivePilot` assist mode). Real time and the player's hands for the air, the plunge, the first ring, each quiz ring's reading zone, the squeeze, the pocket, the sea door, the breach and the landing; any stick or Z takes over. Only the playback changes: the physics steps, the clock and the results are sim time.
+
+- **Refit (before the flight):** strip what can't get wet, fit the dry box, potted motors, ballast tank and rescue pod (`src/ui/refit3d.js`, numbers from `src/sim/refit.js`). One standard kit (filled potting, acrylic hull); the other presets stay in the model and the tests. The Sealed motors step gives the potting's water-side trade-off in one line: flat out (30 A) in the 33 °C sea a motor settles at 57.9 °C with filled potting, 172.5 °C with unfilled epoxy (`steadyWater`). Once sealed, a test flight flies the whole level with the autopilot and this kit (`src/sim/trial.js`): temperatures with the time under water shaded, pass or fail, the peaks and the depth.
+- **Telemetry (T):** in the water, phase current (of 30 A), PWM duty, prop rpm, thrust and torque per motor, the cavitation number; heat paths to the sea, through the potting, the battery's via the hull; the sea-side convection: the correlation that won for the motor (rotating can, Becker; crossflow, Churchill–Bernstein; or natural, Churchill–Chu) and the sinks (laminar flat plate or Bar-Cohen–Rohsenow natural), each with its Re (or Ra) and Pr. Floating: motors stopped in the air, sinks in the sea. In the air: throttle and momentum theory as on every level, natural-convection sinks (the sealed drone has no fans), and while a film is drying its mass, latent heat, evaporation rate and the wet-bulb. The panel follows the medium of the rates it shows, so the words always match the numbers (`src/sim/diveTelemetry.js`).
+- **Energy balance (H):** the same table, with notes for each medium; a fanless drone in the air says "natural convection only", and a wet one gives the latent heat.
+- **Engineering score:** the website's formula gives cooling points for fan energy saved; a drone with no fans saved nothing, so its cooling is "not scored" and the score is the share of the 80 points that apply (thermal 50 + reserve 30), out of 100. The IP68-fans kit keeps the fans' rule. No Fan-Free badge without fans.
+- **Results:** a dive summary (deepest, time under water, entries and exits, the pod hand-over's net force before → after, peak thrust per motor and peak phase current), and the temperature chart shaded by medium, with dive, pod and breach markers, the sea's temperature dashed and the heat-sink trace.
+- **Cut-outs explained:** a motor cut-out under water gives the phase current, the heat made and taken by the sea (h), through which potting, and "ease off"; an ESC cut-out in the air on the sealed drone says there are no fans and how much faster the sea cools the fins: dive to cool.
+- **CSV export:** the website's columns, then `medium, depth_m, sea_temp_C, thrust_N, phase_current_A, rpm, film_g, tank_ml, net_buoyancy_N, latent_W`. In the water and floating, throttle is blank (her throttle table only describes air) and `ambient_C` is the sea's temperature; `fan_speed` is blank on a drone with no fans.
+- **Leaderboard:** a saved score keeps the kit (`kit`), shown in place of the fan setting; a fanless drone is saved with the cooling strategy "Passive". The website's class board (`aerotherm.py`) does not keep the kit yet.
 
 ## Fans, cooling charge and cut-outs
 
@@ -126,7 +136,7 @@ Performance, measured in the browser:
 
 | Ask | In the game |
 |---|---|
-| Missions and challenges with objectives; the user changes the numbers and watches the result | 7 deliveries, each with 3 star goals; the fan setting in every flight; Test Lab |
+| Missions and challenges with objectives; the user changes the numbers and watches the result | 6 deliveries, each with 3 star goals; the fan setting in every flight; Test Lab |
 | Explain what happens when you change something | Test Lab forecast (5 min of hover, from the model); lab-panel explanations in flight; one-line action prompts as parts heat up |
 | See the flight: take off, fly, land | Every level: take-off pad, flight, rooftop or pad landing |
 | Graphs drawn over time | Live temperature, power and battery charts (Engineer view); results charts |
@@ -136,6 +146,19 @@ Performance, measured in the browser:
 | Bernoulli, with examples | Flight school lesson "Bernoulli and the rotor" (garden hose, pressure jump at the disc, the "longer path" myth); quiz gates |
 | Sections: Learn, Build (puzzle), Test (run and compare), Challenge | The Learn / Build / Test / Challenge tabs; the 3D drag-and-drop hangar; Test Lab with run comparison; the delivery map |
 | Keep everything already built | The website's pages 01–04 are unchanged; the game is page 05 |
+
+**From the professor** (conversation of 2 December; the spec's answers are in `docs/aquatic_model.md` §0):
+
+| Ask | In the game |
+|---|---|
+| A drone that flies, goes under water and flies out | Atlantis Rescue: take-off from the island, dive, swim, breach, land on the boat; the hybrid air / water / air model (`src/physics/aquatic.js`, `src/sim/hybridDrone.js`) |
+| Under water it relies on buoyancy, not lift | The ballast tank (B floods or blows it): net buoyancy in the HUD, the telemetry and the CSV; the pod hand-over makes the drone 0.43 kg heavy in water |
+| Diving birds, origami or folding wings | Partly: the water entry (come down under 2 m/s; a faster one is a slam, its g shown, and counts as a knock). Folding arms and diving birds are only in the spec (§5.6, §8 R7), not in the game yet |
+| Motors insulated from the water | The refit's Sealed motors step (potting resistance; flat out in the sea a filled-potting motor settles at 57.9 °C, unfilled epoxy 172.5 °C); the telemetry's "through the potting" row |
+| Propellers that work in both media | The same props in air and water ("Why not water propellers?" on the Sealed motors step); the quiz gates on rpm and current in water |
+| It comes out wet | The wet-exit film and its evaporation (W16): latent heat, film mass and wet-bulb in the telemetry and the energy balance after a breach; `latent_W` and `film_g` in the CSV |
+| Navy missions, lost cave divers | The level's job: find a lost diver in a sea cave, hand over the rescue pod, lead the diver out |
+| "The game can project the best way to create the drone and simulate it" | The refit workshop (what comes off, what goes on, with the model's numbers) and its test flight: the autopilot flies the level with the kit before you do, pass or fail |
 
 **From the project website** (Victoria's Flight Test and Design trials pages):
 
@@ -159,15 +182,15 @@ Performance, measured in the browser:
 | Flight dynamics (stick inputs to thrust, drag, tilt limit) | New; assumptions F1–F6 and F3b in `src/physics/flight.js` | `test/flight.test.js` |
 | Climb and forward-flight power (rotor momentum theory, Glauert) | New; assumption F7, citing S16 | `test/flight.test.js`, `test/game.test.js` |
 | Quiz, lesson and explanation numbers | Computed at run time from the same functions | `test/game.test.js`, `test/features.test.js` check every claim. |
-| Air / water / air thermal model (seawater, thrust-driven water propulsion, potted motors, sealed hull, wet-exit evaporation, buoyancy) | Port of `aerotherm_model/aquatic.py`, spec `docs/aquatic_model.md`; assumptions W1–W16 below. The air legs call `thermal.js` unchanged | `test/aquatic.test.js`: properties, coefficients and `ratesHybrid` key by key within 1e-9 of the Python, and 11 full runs (air, dive, float, wet exit) within 0.02 °C every second. Worst: 0.0023 °C. |
+| Air / water / air thermal model (seawater, thrust-driven water propulsion, potted motors, sealed hull, wet-exit evaporation, buoyancy) | Port of `aerotherm_model/aquatic.py`, spec `docs/aquatic_model.md`; assumptions W1–W18 below. The air legs call `thermal.js` unchanged | `test/aquatic.test.js`: properties, coefficients and `ratesHybrid` key by key within 1e-9 of the Python, and 13 full runs (air, dive, float, wet exit, cave pocket, pump, motors stopped) within 0.02 °C every second (worst 0.003 °C). `test/diveParity.test.js`: the level's own recorded dives, all four kits, against `simulate_hybrid`: worst 3×10⁻⁶ °C. |
 
-**Water assumptions** (full text, justification and expected error in `docs/aquatic_model.md` §9; F1–F8 above still hold in the air):
+**Water assumptions** (full text, justification and expected error in `docs/aquatic_model.md` §9; F1–F8 below still hold in the air):
 
 | # | Assumption | In the code |
 |---|---|---|
 | W1 | Her air model unchanged in every air leg; the refit only adds a potting resistance, the hull path, no fans, and the wet film | `ratesAir` → `thermal.rates` |
 | W2 | Seawater properties: Sharqawy et al. (2010), S = 40 g/kg | `seawater()` |
-| W3 | Sea at 33 °C, uniform with depth | `makeSea()` |
+| W3 | Sea at 33 °C, uniform with depth; a cave's air pocket at the sea's temperature, saturated | `makeSea()`, `caveAir()` |
 | W4 | Prop C_T, C_Q as in air (Reynolds similarity), uncertainty k_CT 0.73–1 | `propellerOperatingPoint`, `circuit.ct_factor` |
 | W5 | Water losses from the motor circuit, calibrated to her heats at hover (k_cal 1.643, R_esc 39.7 mΩ) | `continuityCalibration` |
 | W6 | Motor h in water = max(rotation, crossflow, natural at the can) | `motorConvectionWater` |
@@ -178,9 +201,37 @@ Performance, measured in the browser:
 | W11 | Added mass 0.5 ρV ≈ 3.5 kg | `addedMass` |
 | W12 | Potting: one 0.5 mm layer over the stator | `sealResistance` |
 | W13 | ESC loss in water ∝ I² | `propellerOperatingPoint` |
-| W14 | Air properties at her 25 °C values, even in Dubai | (her parameters) |
+| W14 | Air properties at her 25 °C values, even in the water level's 41.9 °C air | (her parameters) |
 | W15 | No sun, no avionics load | (her scope) |
 | W16 | Wet exit: 0.1 mm film on motors and sinks, evaporating until dry | `applyTransition`, `evaporationFlux` |
+| W17 | Ballast pump: 6 W from the battery while it runs, rejected straight to the sea | `ratesHybrid` (`pump`), `hybridDrone.js` `pumpOn` |
+| W18 | Potting heat capacity: 10 g of epoxy at 1100 J/(kg K) = 11 J/K in each motor node | `pottingCapacitance`, `cfg.caps` |
+
+**Flight assumptions** (full text in `src/physics/flight.js`; they hold in every air leg, the water level's included):
+
+| # | Assumption |
+|---|---|
+| F1 | Point-mass rigid body: m a = T + D + m g |
+| F2 | Thrust per motor from the published static thrust curve (S1) |
+| F3 | The thermal model only sees throttle inside the data (0.50–1.00); below it, the 0.50 point (slightly conservative) |
+| F3b | Flight dynamics only: thrust extended linearly down to a 0.30 idle, so the drone can brake and descend |
+| F4 | Drag ½ ρ C_dA \|v\| v, C_dA = 0.05 m² (estimate) |
+| F5 | Tilt limited to 35° |
+| F6 | Velocity autopilot, first order, 0.6 s |
+| F7 | Climb and forward-flight power from Glauert's momentum theory (S16); no credit descending |
+| F8 | Wind: the air acts on the air-relative velocity; the stick flies like ArduPilot's PosHold |
+
+**Swim assumptions** (game assumptions of the water level, not in the spec; full text in `src/physics/swim.js`):
+
+| # | Assumption |
+|---|---|
+| SW1 | The same velocity autopilot as F6 under water (first order, 0.6 s) |
+| SW2 | Thrust only along the rotor axis, either way (reversible props, 3D-mode ESCs); quadratic drag in body axes, C_dA 0.10 m² along the axis, 0.05 m² across it: 1.8 m/s flat out |
+| SW3 | Geometry from the gear bottom: wetted parts span 0.24 m, prop discs 0.31 m up |
+| SW4 | The ballast pump moves 20 ml/s, only with its inlet under water (estimate) |
+| SW5 | The attitude follows the force at up to 45°/s (first order 0.15 s); it swims nose first, reverses thrust only to brake or sink |
+| SW6 | Near the surface it stays level and dives to get under before it pitches over; the breach is straight up |
+| SW7 | Hydrostatic moment: the drone is top-heavy (centre of mass 1.6–2.2 cm above the centre of buoyancy); the trim comes off the 30 A limit |
 
 One flight-only assumption is worth knowing (F3b). Below the lowest motor test point (50 % throttle), the flight dynamics may reduce thrust along a straight-line extension of the published curve down to 30 % throttle, so the drone can brake and descend like a real multirotor. Without it, releasing climb at 2 kg left the drone rising about 7 m. The thermal model never sees this: those moments are computed at the 50 % data point, which slightly over-predicts heat.
 
@@ -206,7 +257,7 @@ Things the model taught us (all tested):
 
 ```bash
 npm install            # once
-npm test               # 142 tests: parity with model.py and live_engine.py, flight, maps, missions, delivery, lessons, hangar, badges, Design Lab, cooling charge and cut-outs, gamepad, keyboard playability
+npm test               # 458 tests: parity with model.py, live_engine.py and aquatic.py, flight, maps, missions, delivery, lessons, hangar, badges, Design Lab, cooling charge and cut-outs, gamepad, keyboard playability, the water level
 npm run build          # writes dist/aerotherm-game.html
 npm run test:browser   # 52 tests in real Chrome (needs the build; 2 run only against the website); see below
 npm run perf           # real frame rate in a visible Chrome window
@@ -214,13 +265,15 @@ npm run perf           # real frame rate in a visible Chrome window
 
 **Browser tests** (`test-browser/`) drive the installed Google Chrome with `puppeteer-core`, so nothing is downloaded. Set `CHROME_PATH` if Chrome is somewhere unusual; without Chrome the tests are skipped. They cover:
 - the page loads with WebGL2 and no console errors, and every menu screen and lesson opens;
-- all 7 missions played to the results screen by the keyboard pilot (`test-browser/support/kbpilot.browser.js`, real key events);
+- the five air missions played to the results screen by the keyboard pilot (`test-browser/support/kbpilot.browser.js`, real key events), and the water level by its dive pilot (`test-browser/dive.test.js`);
 - the tutorial, with no overlap between the coach and quiz cards;
-- HUD panels never overlap at 1024×768, 1280×720, 1440×900 and 1920×1080, with each side panel open;
+- HUD panels never overlap at 1024×768, 1280×720, 1440×900 and 1920×1080, with each side panel open; on the water level at 1024×768, 1280×720 and 1440×900, in the air, floating and under water, with every status-bar cell inside the bar;
 - GPU memory, the CSV download, the Hangar, the sound mix, and a Design Lab run recorded and compared against a baseline run (ended with the real Enter key);
 - the HUD's fan buttons and view switch take real mouse clicks;
 - the cooling charge meter drains on Max, the "charge low" and "empty" moments, the banner collapsing into the meter and the fans greying out;
 - the "turn the fans up" prompt (and that it covers no panel), then an ESC cut-out, the fall and the results; the Fan Failure banner collapsing into its "Fans failed" tag; a battery cut-off with the HUD lights going out.
+
+**Water level tests:** `test/aquatic.test.js` (the hybrid model against `aquatic.py`), `test/swim.test.js` (SW1–SW7), `test/water-entry.test.js` (entries, the forecast), `test/atlantis.test.js` and `test/location-atlantis.test.js` (the map, the cave), `test/dive.test.js` (the level's jobs, pilots, kits, fast-forward), `test/refit.test.js` (the workshop's numbers, the potting's 57.9 / 172.5 °C flat out in the sea), `test/diveTelemetry.test.js` (every telemetry number against `ratesHybrid` and the correlation functions, in the air, floating, under water and drying), `test/dive-results.test.js` (the fanless score and badges, the dive summary, the CSV's water columns, the cut-out explanations), `test/grade.test.js` (the fanless grade), `test/trial.test.js` (the refit's test flight per kit); in Chrome `test-browser/dive.test.js`, `waterline.test.js`, `swimtilt.test.js`, `refit.test.js` and the water-level HUD overlap checks in `game.test.js`.
 
 `test-browser/streamlit.test.js` also checks the game inside the website: start the site, then run with `STREAMLIT_URL=http://localhost:8501`.
 

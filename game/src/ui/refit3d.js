@@ -31,6 +31,10 @@ import {
   REFIT_MATERIALS, POTTING_LOOK,
 } from "../render/refitParts.js";
 import { icon } from "./icons.js";
+import { cachedTrial, peekTrial } from "../sim/trial.js";
+import { trialWords } from "./setup.js";
+import { fmtClock } from "./hud.js";
+import { tempToCss } from "../render/thermalColor.js";
 
 const SNAP = 0.1;            // m: a held part snaps to a spot this close (on the spot's height)
 const BIN_SNAP = 95;         // px: a held part over the bin, on screen
@@ -44,7 +48,7 @@ const mat = {
 
 export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_REFIT, skin = null, returning = false, onStart, onExit, onDone } = {}) {
   const P = makeParams();
-  // the model's numbers at this level's air (Dubai: 41.9 °C)
+  // the model's numbers at this level's air (41.9 °C, the reference warm sea's)
   const at = Number.isFinite(mission?.ambient) ? { ambient: mission.ambient } : {};
   const L = layout(P);
   const RL = refitLayout(P, ALL);
@@ -416,6 +420,8 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
       <p class="hg-ask">${askFor(st)}</p>
       ${st.kind === "remove" ? `<ul class="rf-check">${st.remove.map((r) => { const off = !!done[`${st.id}:${r.type}`], now = r === nextRemove(st); return `<li class="${off ? "off" : now ? "now" : ""}"><i>${off ? "✓" : ""}</i>${r.n > 1 ? `${r.n} ` : ""}${GUIDE[r.type].item}</li>`; }).join("")}</ul>` : `<div class="hg-tiles">${st.stats.map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join("")}</div>`}
       <p class="hg-short">${st.short}</p>
+      ${st.fact ? `<p class="rf-fact">${st.fact.text}</p>` : ""}
+      ${st.note ? `<div class="rf-note"><b>${st.note.q}</b><p>${st.note.a}</p></div>` : ""}
       <p class="hg-feedback ${cls}" role="status">${feedback}</p>
       <div class="hg-actions"><button class="btn" data-a="help">${st.kind === "remove" ? "Remove one for me" : "Place one for me"}</button>${returning && !auto ? `<button class="btn ghost" data-a="all">Refit it for me</button>` : ""}</div>
       <section class="hg-sheet" aria-label="Build sheet">${sheetHtml()}</section>
@@ -439,10 +445,120 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
         <div><b>${c.key[c.headline][1]}</b><span>${c.key[c.headline][0].replace(/^(Motors|ESCs) (\d+ °C)$/, "$1 to $2")}${/°C/.test(c.key[c.headline][0]) ? ` in ${f.ambient} °C air` : ""}</span></div>
       </div>
       <p class="hg-short">Worse in air, far better in water: keep the air legs short.${REFITS[kit].fans ? " Stop the fans before you dive." : ""}</p>
-      <section class="hg-sheet" aria-label="Build sheet">${sheetHtml()}</section>
+      ${trialHtml()}
       ${goHtml()}`;
     wireGo();
+    wireTrial();
     hint.textContent = "Drag to turn it";
+  }
+
+  // ---------------------------------------------------------------- test flight
+  // As every air level's setup: the autopilot flies the level once with
+  // this kit (src/sim/trial.js, the real flight run headless) and the
+  // panel shows the temperatures, pass or fail, and the peaks.
+  let trialAnim = 0;
+  const trialOpts = () => ({ strategy: mission.defaultStrategy, refit: kit });
+  function trialHtml() {
+    const r = peekTrial(mission, mission.defaultStrategy, null, kit);
+    return `<section class="rf-test${r ? " done" : ""}" aria-label="Test flight">
+      <div class="rf-test-head"><b>Test flight</b><span>autopilot · this kit</span>
+        <button class="btn small su-run" data-a="trial"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><span>${r ? "Fly again" : "Fly test flight"}</span></button></div>
+      <div class="su-chart rf-chart"><canvas aria-label="Temperatures during the test flight"></canvas></div>
+      <div class="su-verdict" aria-live="polite"></div>
+      <div class="su-stats"></div>
+    </section>`;
+  }
+  function wireTrial() {
+    const btn = panel.querySelector('[data-a="trial"]');
+    btn?.addEventListener("click", runTrial);
+    const r = peekTrial(mission, mission.defaultStrategy, null, kit);
+    if (r) { drawTrial(r, Infinity); showTrial(r); }
+  }
+  function runTrial() {
+    const btn = panel.querySelector('[data-a="trial"]');
+    if (!btn) return;
+    cancelAnimationFrame(trialAnim);
+    btn.disabled = true; btn.querySelector("span").textContent = "Flying…";
+    panel.querySelector(".rf-test").classList.add("done");
+    panel.querySelector(".su-verdict").className = "su-verdict"; panel.querySelector(".su-verdict").innerHTML = "";
+    panel.querySelector(".su-stats").innerHTML = "";
+    // let the button repaint before the (about a second) headless flight
+    requestAnimationFrame(() => later(() => {
+      const r = cachedTrial(mission, trialOpts());
+      const done = () => { if (disposed) return; drawTrial(r, Infinity); showTrial(r); btn.disabled = false; btn.querySelector("span").textContent = "Fly again"; };
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) { done(); return; }
+      const t0 = performance.now(), dur = 1100;
+      const tick = (now) => {
+        if (disposed) return;
+        const k = Math.min(1, (now - t0) / dur);
+        drawTrial(r, k * r.time);
+        if (k < 1) trialAnim = requestAnimationFrame(tick); else done();
+      };
+      trialAnim = requestAnimationFrame(tick);
+    }, 0));
+  }
+  // motor, ESC and battery against their limits; the time under water shaded
+  function drawTrial(r, upTo) {
+    const canvas = panel.querySelector(".rf-chart canvas");
+    if (!canvas) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const W = canvas.clientWidth || 330, H = canvas.clientHeight || 150;
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    const g = canvas.getContext("2d");
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, W, H);
+    g.font = "500 11.5px 'Plex Cond', sans-serif";
+    const SER = [["motor", "#ff8a3d", "Motor"], ["esc", "#5fd3f3", "ESC"], ["battery", "#b59cff", "Battery"]];
+    const box = { l: 32, r: 8 + Math.max(...SER.map(([k, , n]) => g.measureText(`${n} ${r.limits[k]}°`).width)), t: 8, b: 18 };
+    const T = Math.max(10, r.time), lo = 30, hi = 90;
+    const X = (t) => box.l + (t / T) * (W - box.l - box.r);
+    const Y = (v) => H - box.b - ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * (H - box.t - box.b);
+    const pts = r.series.filter((x) => x.t <= upTo);
+    // under water: shaded
+    g.fillStyle = "rgba(63,169,245,0.16)";
+    for (let k = 1; k < pts.length; k++) {
+      if (pts[k].medium !== "water") continue;
+      let j = k;
+      while (j + 1 < pts.length && pts[j + 1].medium === "water") j++;
+      g.fillRect(Math.round(X(pts[k - 1].t)), box.t, Math.round(X(pts[j].t)) - Math.round(X(pts[k - 1].t)), H - box.t - box.b);
+      k = j;
+    }
+    g.textBaseline = "middle"; g.textAlign = "right"; g.fillStyle = "#8fa3b6";
+    for (let v = lo; v <= hi; v += 20) {
+      g.fillText(`${v}°`, box.l - 5, Y(v));
+      g.strokeStyle = "rgba(160,190,215,0.12)"; g.lineWidth = 1; g.beginPath(); g.moveTo(box.l, Y(v)); g.lineTo(W - box.r, Y(v)); g.stroke();
+    }
+    g.textBaseline = "alphabetic"; g.textAlign = "left"; g.fillText("0:00", box.l, H - 3);
+    g.textAlign = "right"; g.fillText(fmtClock(T), W - box.r, H - 3);
+    for (const [k, c, name] of SER) {
+      const lim = r.limits[k];
+      if (lim > hi) continue;
+      g.strokeStyle = c; g.globalAlpha = 0.5; g.setLineDash([5, 4]); g.lineWidth = 1.2;
+      g.beginPath(); g.moveTo(box.l, Y(lim)); g.lineTo(W - box.r, Y(lim)); g.stroke(); g.setLineDash([]); g.globalAlpha = 0.85;
+      g.fillStyle = c; g.textAlign = "left"; g.textBaseline = "middle";
+      g.fillText(`${name} ${lim}°`, W - box.r + 5, k === "motor" ? Y(lim) + 7 : k === "esc" ? Y(lim) - 7 : Y(lim));
+      g.textBaseline = "alphabetic"; g.globalAlpha = 1;
+    }
+    for (const [k, c] of SER) {
+      g.strokeStyle = c; g.lineWidth = k === "motor" ? 2.4 : 1.8; g.beginPath();
+      pts.forEach((x, i) => (i ? g.lineTo(X(x.t), Y(x[k])) : g.moveTo(X(x.t), Y(x[k])))); g.stroke();
+    }
+    const f = r.failure;
+    if (f && upTo >= f.t && f.kind === "thermal") {
+      const k = f.component === "ESC" ? "esc" : f.component === "Motor" ? "motor" : "battery";
+      g.fillStyle = "#ff4d3d"; g.beginPath(); g.arc(X(f.t), Y(r.limits[k]), 4.5, 0, 2 * Math.PI); g.fill();
+    }
+  }
+  function showTrial(r) {
+    const w = trialWords(r);
+    const v = panel.querySelector(".su-verdict");
+    v.className = `su-verdict ${w.ok ? "pass" : "fail"}`;
+    v.innerHTML = `${icon(w.ok ? "check" : "warn", "ico")}<b>${w.ok ? "Pass" : "Fail"}</b><span>${w.head}</span>`;
+    const stat = (k, name) => {
+      const val = r.peaks[k], lim = r.limits[k];
+      return `<div class="bf-mini ${val >= lim - 1e-6 ? "over" : lim - val < 5 ? "near" : ""}" style="--t:${tempToCss(val)}"><b>${val.toFixed(1)}<small>°C</small></b><span>${name} <i>/ ${lim}</i></span></div>`;
+    };
+    panel.querySelector(".su-stats").innerHTML = `${stat("motor", "Motor")}${stat("esc", "ESC")}${stat("battery", "Battery")}<div class="bf-mini charge"><b>${Math.round(r.dive?.maxDepth ?? 0)}<small>m</small></b><span>Deepest</span></div>`;
   }
 
   function start() {
@@ -851,6 +967,7 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
       };
     },
     dispose() {
+      cancelAnimationFrame(trialAnim);
       disposed = true;
       for (const tm of timers) clearTimeout(tm);
       cancelAnimationFrame(raf);

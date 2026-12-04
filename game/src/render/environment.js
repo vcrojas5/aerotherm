@@ -527,7 +527,8 @@ export function buildEnvironment(scene, world, map, { renderer, sky, sun, ambien
 
   // ---------------------------------------------------------- awnings over shopfronts
   {
-    const shops = world.buildings.filter((b) => b.kind === "block" && b.h >= 9 && b.w >= 10 && b.d >= 10);
+    // (a map that draws its own blocks, env.ownBlocks, draws their awnings and roofs too)
+    const shops = env.ownBlocks ? [] : world.buildings.filter((b) => b.kind === "block" && b.h >= 9 && b.w >= 10 && b.d >= 10);
     const spots = [];
     for (const b of shops) {
       if (rand() > 0.45) continue;
@@ -550,7 +551,7 @@ export function buildEnvironment(scene, world, map, { renderer, sky, sun, ambien
   // ---------------------------------------------------------- rooftops
   // AC units, wooden water tanks on legs (mid-rises), masts with red
   // lights (towers) and domes (desert towns)
-  const blocks = world.buildings.filter((b) => b.kind === "block");
+  const blocks = env.ownBlocks ? [] : world.buildings.filter((b) => b.kind === "block");
   const ac = [], tanks = [], masts = [], domes = [], heads = [], lights = [];
   for (const b of blocks) {
     // a stair / lift head-house on most roofs, and skylights (lit after dark)

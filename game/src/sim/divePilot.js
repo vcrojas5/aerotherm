@@ -6,20 +6,25 @@
 // the ballast the way a player would. It flies the level's jobs in order:
 //   dive     cruise to the marker, come down slowly (a soft entry), go under
 //   gates    swim through the answer ring of each quiz gate
-//   pod      follow the cave's line to the chamber, stop by the diver
-//   escort   follow the line on through the sump to the foot of the shaft
-//   out      straight up the shaft, climb held: the breach
-//   land     fly to the yacht and land on its helideck
+//   pod      follow the cave's line through the squeeze to the pocket's
+//            pool, breach into its air, land on the ledge by the diver
+//   out      over the pool and down into it, flood, along the sea door's
+//            line, blow, climb held: the breach
+//   land     fly to the boat and land on its deck
 // Options (as autoFly): react, yawTol, seed, answer(q), plus
-//   loiter   seconds to hover in Dubai air before heading out
+//   loiter   seconds to hover in the hot air before heading out
 //   cruise   air cruise height (m)
 //   blowFirst  blow the tank on the way up the shaft (B) if it was flooded
+//   assist   the fast-forward's autopilot (sim/warp.js): toward a quiz
+//            gate it heads for the middle of the gate's approach, short
+//            of every ring (it never picks an answer); fast-forward hands
+//            back before it gets there
 // ============================================================
 
-import { Session, DT } from "./session.js";
+import { Session, DT, lineLength, pointOnLine } from "./session.js";
 import { polylineDist3 } from "./sea.js";
 import { propDepth } from "../physics/swim.js";
-import { fastForwardState, FF_RATE } from "./warp.js";
+import { fastForwardState, quizZone, FF_RATE } from "./warp.js";
 
 const KEY_RAMP = 1 / 0.18;   // as autopilot.js and src/ui/input.js
 
@@ -28,7 +33,7 @@ const KEY_RAMP = 1 / 0.18;   // as autopilot.js and src/ui/input.js
 // The browser's play-test hook flies the same pilot (src/main.js).
 export class DivePilot {
   constructor(opts = {}) {
-    this.opts = { react: 0.15, yawTol: 5, answer: (q) => q.answer, seed: 1, loiter: 0, cruise: 22, ...opts };
+    this.opts = { react: 0.15, yawTol: 5, answer: (q) => q.answer, seed: 1, loiter: 0, cruise: 16, ...opts };
     this.seed = this.opts.seed;
     this.keys = { fwd: 0, side: 0, yaw: 0, vert: 0 };
     this.stick = { forward: 0, right: 0, yaw: 0, climb: 0 };
@@ -38,9 +43,10 @@ export class DivePilot {
 
   input(s) {
     const opts = this.opts, keys = this.keys, stick = this.stick, mission = s.mission;
-    const line = mission.dive.line, D = s.player;
-    const pointAt = (u) => s.diver.pointAt(u);
-    const sOf = (tag) => s.diver.S[line.findIndex((p) => p.tag === tag)];
+    const Z = mission.dive, line = Z.line, door = Z.door, D = s.player;
+    const pointAt = (u, L = line) => pointOnLine(L, u);
+    const sOf = (tag, L = line) => lineLength(L.slice(0, L.findIndex((p) => p.tag === tag) + 1));
+    let breach = false, sink = false;
     if (s.time >= this.next) {
       this.next = s.time + opts.react * (0.8 + this.rnd() * 0.4);
       const f = D.flight, p = f.pos, v = f.vel, racer = s.playerRacer, ob = s.objective(racer);
@@ -48,25 +54,51 @@ export class DivePilot {
       let tgt, mode;            // mode: "air" (cruise and land), "swim"
       if (ob.kind === "stop" && ob.task.kind === "dive") { tgt = { x: ob.stop.x, y: 0, z: ob.stop.z }; mode = water ? "swim" : "dive"; }
       else if (ob.kind === "gate") {
-        const g = ob.gate, ring = g.quiz !== undefined ? g.rings[opts.answer(s.questions[g.quiz], g)] : g.rings[0];
-        const along = (p.x - ring.x) * g.normal.x + (p.z - ring.z) * g.normal.z;
-        // line up behind the ring, then through it
-        const lead = along < -6 ? Math.min(12, -along * 0.5) : -6;
-        tgt = { x: ring.x - g.normal.x * lead, y: ring.y, z: ring.z - g.normal.z * lead };
+        const g = ob.gate;
+        if (opts.assist && g.quiz !== undefined) {
+          // the gate's approach, inside its real-time zone: on the gate's axis, short of the rings
+          const back = quizZone(s, g) - 3;
+          tgt = { x: g.center.x - g.normal.x * back, y: g.center.y, z: g.center.z - g.normal.z * back };
+        } else {
+          const ring = g.quiz !== undefined ? g.rings[opts.answer(s.questions[g.quiz], g)] : g.rings[0];
+          const along = (p.x - ring.x) * g.normal.x + (p.z - ring.z) * g.normal.z;
+          // line up behind the ring, then through it
+          const lead = along < -6 ? Math.min(12, -along * 0.5) : -6;
+          tgt = { x: ring.x - g.normal.x * lead, y: ring.y, z: ring.z - g.normal.z * lead };
+        }
         mode = water ? "swim" : "dive";
-      } else if (ob.kind === "stop" && (ob.task.kind === "pod" || ob.task.kind === "escort")) {
-        // into the cave: along its line, 7 m ahead of where the drone is on it
-        const q = polylineDist3(p.x, p.y, p.z, line);
-        const goal = ob.task.kind === "pod" ? sOf("chamber") : sOf("shaft") + 4;
-        if (q.d > 14) tgt = pointAt(0);                                   // not in it yet: to the approach point
-        else tgt = pointAt(Math.min(goal, q.s + 7));
-        // the pod: swim at the diver along the line, and stop 2-3 m short (below), facing them
-        if (ob.task.kind === "pod" && q.s > goal - 12) tgt = pointAt(goal);
-        mode = "swim";
+      } else if (ob.kind === "stop" && ob.task.kind === "pod") {
+        if (water) {
+          // into the cave: along its line, 7 m ahead of where the drone is on it (slower in the
+          // squeeze: 4 m); at the pool, straight up through the surface (the climb held)
+          const q = polylineDist3(p.x, p.y, p.z, line), sq = Z.squeeze, pool = sOf("pool");
+          const inSqueeze = q.s > sq.s0 - 12 && q.s < sq.s1 + 2;
+          if (q.d > 14) tgt = pointAt(0);                                 // not in it yet: to the approach point
+          else tgt = pointAt(Math.min(lineLength(line), q.s + (inSqueeze ? 3 : 7)));
+          if (q.d < 6 && q.s > pool - 2) { const e = line[line.length - 1]; tgt = { x: e.x, y: 3, z: e.z }; breach = "pocket"; }
+          this.squeezing = inSqueeze;
+          // (in it: the line's own height where the drone is, and how far off the line it is)
+          this.onLine = inSqueeze ? { off: q.d, c: pointAt(q.s) } : null;
+          mode = "swim";
+        } else {
+          // in the pocket: to the ledge beside the diver, land there and keep still
+          const seat = Z.seat;
+          tgt = { x: seat.x - 1.8, y: seat.y, z: seat.z + 1.6 };
+          mode = "cave";
+        }
       } else {
-        // finish: up and out of the water first, then the yacht
-        if (water) { const e = line[line.length - 1]; tgt = { x: e.x, y: 3, z: e.z }; mode = "swim"; }
-        else { const fi = s.world.finish; tgt = { x: fi.x, y: fi.roof, z: fi.z }; mode = "land"; }
+        const inPocket = !water && !!s.world.sea.desc.airPocket?.(p);
+        const qd = polylineDist3(p.x, p.y, p.z, door), Ld = lineLength(door);
+        if (inPocket) {
+          // the pod handed over: over the pool, then down into it (the motors stop above the water)
+          const e = line[line.length - 1]; tgt = { x: e.x, y: -1, z: e.z }; mode = "cave"; sink = true;
+        } else if (water) {
+          // out by the sea door: under from the pool, along the door's line, then up: the breach
+          if (qd.s < 2.5 && p.y > -2.4) { tgt = pointAt(4, door); sink = true; }
+          else tgt = pointAt(Math.min(Ld, qd.s + 6), door);
+          if (qd.s > Ld - 2) { const e = door[door.length - 1]; tgt = { x: e.x, y: 3, z: e.z }; breach = true; }
+          mode = "swim";
+        } else { const fi = s.world.finish; tgt = { x: fi.x, y: fi.roof, z: fi.z }; mode = "land"; }
       }
 
       const dx = tgt.x - p.x, dz = tgt.z - p.z, d = Math.hypot(dx, dz);
@@ -80,19 +112,30 @@ export class DivePilot {
         if (d < 1.5) yaw = 0;
         const stop = sp * 1.2 + 0.5;
         fwd = Math.abs(deg) < 35 && d > stop ? 1 : vFwd > 0.4 && d < stop ? -1 : 0;
-        if (d < 6 && Math.abs(right) > 0.8) side = Math.sign(right);
-        vert = dy > 0.8 ? 1 : dy < -0.8 ? -1 : 0;
+        // in the squeeze: careful, held on the line (its height where the drone
+        // is, and sideways onto it) before going on, at walking pace
+        const tol = this.squeezing ? 0.3 : 0.8;
+        if ((d < 6 || this.squeezing) && Math.abs(right) > tol) side = Math.sign(right);
+        vert = dy > tol ? 1 : dy < -tol ? -1 : 0;
+        if (this.squeezing && this.onLine) {
+          const L = this.onLine, ey = L.c.y - p.y, cx = L.c.x - p.x, cz = L.c.z - p.z, cr = cos * cx - sin * cz;
+          vert = ey > 0.25 ? 1 : ey < -0.25 ? -1 : 0;
+          if (L.off > 0.6) { fwd = Math.min(fwd, 0); side = Math.abs(cr) > 0.25 ? Math.sign(cr) : 0; }
+          if (sp > 1.5) fwd = Math.min(fwd, 0);
+        }
         // like a player who reads "Motors hot · ease off": under 6 °C from the
         // limit, let go of W until 10 °C under (opts.ease false: never)
         const mm = D.margins().find((m) => m.label === "Motor").margin;
         if (opts.ease !== false) { if (mm < 6) this.easing = true; else if (mm > 10) this.easing = false; if (this.easing) fwd = Math.min(fwd, 0); }
-        if (ob.kind === "finish") vert = d < 3 ? 1 : vert;                // the breach: climb held
-        // the pod: stop beside the diver and keep still while the hand-over runs
-        if (ob.kind === "stop" && ob.task.kind === "pod" && Math.hypot(dx, dz, tgt.y - p.y) < 3) { fwd = vFwd > 0.3 ? -1 : vFwd < -0.3 ? 1 : 0; side = 0; vert = 0; yaw = 0; }
+        if (breach) vert = d < 3 ? 1 : vert;                              // the breach: climb held
+        if (sink && dy < 0.8) vert = -1;
         // floating at the surface with the props clear: flood the tank to go under
-        if (water && propDepth(p.y, 0) < 0.19 && Math.abs(v.y) < 0.25 && D.ballast !== "flood" && ob.kind !== "finish") D.setBallast("flood");
-        // heavy (the pod gone) or flooded on the way out: blow it (a lighter drone in the air)
-        if (ob.kind === "finish" && D.ballast === "flood") D.setBallast("blow");
+        if (!opts.assist) {
+          if (water && propDepth(p.y, 0) < 0.19 && Math.abs(v.y) < 0.25 && D.ballast !== "flood" && !breach) D.setBallast("flood");
+          // flooded on the way up to a breach: blow it (a lighter drone in the air:
+          // in the pocket it hovers cooler, and lands)
+          if (breach && D.ballast === "flood") D.setBallast("blow");
+        }
       } else if (mode === "dive") {
         // cruise, then over the marker come down; under 8 m slow the sink to under 1 m/s (a soft entry)
         const over = d < 6;
@@ -105,8 +148,24 @@ export class DivePilot {
         if (loitering) yaw = 0;
         if (over && sp < 2) vert = alt > 8 ? -1 : v.y < -0.9 ? 0 : -1;
         else { const dy = opts.cruise - alt; vert = dy > 1.2 ? 1 : dy < -1.2 ? -1 : 0; if (alt < opts.cruise - 6 && !over) fwd = Math.min(fwd, 0); }
+      } else if (mode === "cave") {
+        // in the air pocket: low over the ledge and the pool (its dome is 5.6 m up), then down
+        const over = d < 1.2 && sp < 1.0, brake = sp + (sp * sp) / 6;
+        fwd = Math.abs(deg) < 30 && d > brake + 0.6 ? 1 : vFwd > 0.4 && d < brake + 0.4 ? -1 : 0;
+        if (sp > 1.5) fwd = Math.min(fwd, 0);                                // walking pace under the dome
+        if (d < 6 && Math.abs(right) > 0.6) side = Math.sign(right);
+        if (d < 1.2) yaw = 0;
+        const wantY = sink ? (d < 2 ? tgt.y - 2 : Z.seat.y + 1.3) : over ? tgt.y - 2 : Z.seat.y + 1.3;
+        const dy = wantY - p.y; vert = dy > 0.4 ? 1 : dy < -0.4 ? -1 : 0;
+        if (vert < 0 && v.y < -0.6) vert = 0;                               // down slowly: onto the ledge, or a soft entry into the pool
+        if (vert > 0 && v.y > 1.2) vert = 0;                                // and up gently: the dome is 6 m over the pool
+        if (!sink && p.y < 1.4 && !(over && d < 1.2)) vert = 1;                  // just out of the pool: keep climbing
+        if (sink && p.y < 0.6) vert = Math.min(vert, 0);
+        // a soft entry (all of the speed counts, §5.6): low over the pool, stop moving first
+        if (sink && p.y < 1.6 && d < 2) { fwd = vFwd > 0.25 ? -1 : vFwd < -0.25 ? 1 : 0; side = 0; if (sp > 0.4) vert = Math.max(vert, 0); }              // down at the pool (under the ledge's top): never back up out of it
+        if (!f.airborne && !sink && d < 1.5) { fwd = 0; side = 0; vert = 0; yaw = 0; }   // landed by the diver: keep still
       } else {
-        // the yacht: climb out, cruise, let down onto the deck
+        // the boat: climb out, cruise, let down onto the deck
         const over = d < 3 && sp < 1.6, brake = sp + (sp * sp) / 9;
         fwd = Math.abs(deg) < 30 && d > brake + 1.5 ? 1 : vFwd > 0.6 && d < brake + 1 ? -1 : 0;
         if (d < 25 && Math.abs(right) > 1.5) side = Math.sign(right);
@@ -122,20 +181,27 @@ export class DivePilot {
   }
 }
 
-// Flies the level step by step. Also counts the wall clock a player would
-// spend on it with the level's fast-forward (sim/warp.js) left on
-// (opts.ff false: off): result.wall, seconds.
+// Flies the level step by step, as a player who leaves the fast-forward
+// on and never steers while it plays: once the first gate is passed (and
+// the slow-water card read), the stretches sim/warp.js allows are flown
+// by its autopilot (DivePilot in assist mode) at FF_RATE; everything else
+// by this pilot at real time. result.wall: the seconds of wall clock that
+// takes (opts.ff false: no fast-forward, this pilot all the way).
 export function diveFly(mission, opts = {}) {
   const s = new Session(mission, { strategy: opts.strategy ?? mission.defaultStrategy, refit: opts.refit ?? null });
-  const pilot = new DivePilot(opts), D = s.player;
+  const pilot = new DivePilot(opts), auto = new DivePilot({ react: 0.15, yawTol: 5, seed: 1, assist: true }), D = s.player;
   const log = [];
-  let wall = 0;
+  let wall = 0, ffTime = 0;
   while (!s.done) {
-    wall += opts.ff === false || !fastForwardState(s).on ? DT : DT / FF_RATE;
-    s.step(pilot.input(s));
-    if (opts.trace && Math.round(s.time / DT) % Math.round(opts.trace / DT) === 0) log.push({ t: s.time, mode: D.mode, medium: D.medium, pos: { ...D.flight.pos }, temps: D.temps.slice(), task: s.objective().kind === "stop" ? s.objective().task.kind : s.objective().kind, gate: s.playerRacer.nextGate });
+    const ff = opts.ff !== false && fastForwardState(s).on;
+    wall += ff ? DT / FF_RATE : DT;
+    if (ff) ffTime += DT;
+    // (both pilots see every step: their keys stay ramped as a player's would)
+    const a = auto.input(s), b = pilot.input(s);
+    s.step(ff ? a : b);
+    if (opts.trace && Math.round(s.time / DT) % Math.round(opts.trace / DT) === 0) log.push({ t: s.time, ff, mode: D.mode, medium: D.medium, pos: { ...D.flight.pos }, temps: D.temps.slice(), task: s.objective().kind === "stop" ? s.objective().task.kind : s.objective().kind, gate: s.playerRacer.nextGate });
     if (s.time > 900) break;
   }
-  if (s.result) { s.result.trace = log; s.result.wall = wall; }
+  if (s.result) { s.result.trace = log; s.result.wall = wall; s.result.ffTime = ffTime; }
   return { session: s, result: s.result };
 }

@@ -7,7 +7,7 @@
 
 import { LA_STOPS, BURGER as LA_BURGER, USC as LA_USC } from "../locations/los-angeles.js";
 import { BRIDGES as PARIS_BRIDGES, SEINE } from "../locations/paris.js";
-import { PAD as PALM_PAD, DIVE as PALM_DIVE, CAVE, YACHT } from "../locations/dubai.js";
+import { PAD as ISLAND_PAD, DIVE as ISLAND_DIVE, CAVE, LANDING as BOAT_DECK } from "../locations/atlantis.js";
 import { DUBAI_AIR_TEMP } from "../physics/aquatic.js";
 
 // ---------------------------------------------------------------- routes
@@ -159,14 +159,17 @@ export const ROUTE_MESA_TOUR = {
 // San Francisco (src/locations/san-francisco.js; N-S streets every 110 m,
 // E-W every 75 m): the relay for Cool on a Budget, all in the city (the
 // Golden Gate is the backdrop), in the afternoon sea breeze from the
-// west-north-west. Past the Painted Ladies, up Steiner under an AI
-// billboard and through another's hoop to Marina Green (quiz), east along
+// west-north-west. From Alamo Square across Hayes to the pharmacy on the
+// corner (the parcel is on its rooftop pad), off the roof into Steiner,
+// up Steiner under an AI billboard and through another's hoop to Marina
+// Green (quiz), east along
 // the Marina to the cable car turnaround at Hyde (quiz), up Hyde to the
 // top of Lombard, down the crooked block, along Columbus past Washington
 // Square (quiz) and the fortune cookie straight at the Transamerica
 // Pyramid, down Montgomery under two more billboards and through a third's
-// slot to the hospital roof. Eight gates: the three quiz gates, and only
-// the fly-throughs and corners that set the line (the hoop, the top and
+// slot to the hospital roof. Nine gates: the three quiz gates, and only
+// the fly-throughs and corners that set the line (the corner off the
+// pharmacy roof, which keeps the leg in Steiner's roadway, the hoop, the top and
 // the foot of the crooked block, the Pyramid corner, the slot). Gates in
 // the city stay at 14-16 m (the street walls are 20 m and up); the hill
 // gates sit 9 m or more above the street, and every gate after a hilltop
@@ -174,13 +177,15 @@ export const ROUTE_MESA_TOUR = {
 // never lands on the hill by mistake.
 export const ROUTE_SAN_FRANCISCO = {
   start: { x: -55, z: 0 },                    // Alamo Square, facing the Painted Ladies
-  // the parcel waits on a pad in the corner plaza at Steiner & Hayes,
+  // the parcel waits on the drone pad on the roof of the corner pharmacy
+  // at Steiner & Hayes (12 m up; src/locations/san-francisco.js PHARMACY),
   // across the street from the Painted Ladies; it goes to the hospital roof
   stops: [
-    { id: "alamo", kind: "pickup", name: "Steiner & Hayes", x: -5, z: -60, ground: true },
+    { id: "pharmacy", kind: "pickup", name: "Hayes St. Pharmacy", landmark: "sf-drone-pad" },
     { id: "hospital", kind: "hospital", name: "Financial District Hospital", at: "finish" },
   ],
   gates: [
+    { x: 0, y: 14, z: -150 },                 // off the pharmacy roof and out over Steiner at the next corner (it turns you up the street)
     { x: 0, y: 14, z: -340 },                 // up Steiner under the first AI billboard, then through the hoop billboard
     { x: 0, y: 14, z: -450, quiz: 0 },        // Marina Green
     { x: 220, y: 18, z: -453, quiz: 1 },      // the cable car turnaround at Hyde, the wind behind you (3 m north of the centre line: ring C clears Russian Hill's foot)
@@ -276,35 +281,35 @@ export const ROUTE_LA_DELIVERY = {
   finish: { x: LA_DEPOT.x, z: LA_DEPOT.z, roof: 0, kind: "hub" },
 };
 
-// Dubai and drowned Atlantis (src/locations/dubai.js): the water level,
-// compact like the other cities. Take off from the pad on the Palm's
-// crescent and hop 67 m out over the open Gulf to the dive point. Dive.
-// Three quiz gates as you swim down through the ruins: over the roofless
-// temple (Poseidon 9 m below you), past its west gable, and in front of
-// the cave's portal (125 m of swimming from the splash to the portal).
-// Into the Cave of Poseidon along its line to the chamber (41 m), where
-// the diver waits; hand over the rescue pod; lead the diver through the
-// sump to the foot of the shaft (41 m); up the shaft (27 m) and out
-// through the blue hole; and a wet hop of 65 m to the dive yacht's
-// helideck. Every ring and leg was checked for clearance against the
-// map's solids (test/dive.test.js).
-const CAVE_AT = (tag) => CAVE.line.find((p) => p.tag === tag);
-export const ROUTE_DUBAI = {
-  start: { x: PALM_PAD.x, z: PALM_PAD.z },          // facing north, out to sea
+// Atlantis (src/locations/atlantis.js): the water level, compact like the
+// other cities. Take off from the marble pad on the island's acropolis
+// and hop 36 m out to the dive point off its north cliff. Drop into the
+// sea. Three quiz gates as you swim down through the ruins: over the
+// roofless temple's porch, between the prongs of Poseidon's trident, and
+// in front of the cave's portal (about 100 m of swimming from the splash
+// to the portal; the first ring 18 m from the splash: the first
+// question's reading time at the swim's top speed). Into the Cave of Poseidon, through the squeeze and up into the
+// air pocket inside the sea stack (53 m from the portal), where the diver
+// waits on a ledge: surface, land beside them, hand over the rescue pod;
+// drop back into the pool, out by the sea door (19 m, 4 m down), breach
+// in open water and a hop of 23 m to the research boat's landing deck.
+// Every ring and leg was checked for clearance against the map's solids
+// (test/dive.test.js).
+export const ROUTE_ATLANTIS = {
+  start: { x: ISLAND_PAD.x, z: ISLAND_PAD.z },      // facing north, out to sea
   yard: 20,
   stops: [
-    { id: "dive", kind: "dive", name: "Dive point", point: true, x: PALM_DIVE.x, z: PALM_DIVE.z, roof: 0 },
-    { id: "diver", kind: "diver", name: "Lost diver", point: true, x: CAVE.chamber.x, z: CAVE.chamber.z, roof: CAVE.chamber.y },
-    { id: "shaft", kind: "shaft", name: "Foot of the shaft", point: true, x: CAVE_AT("shaft").x, z: CAVE_AT("shaft").z, roof: CAVE_AT("shaft").y },
+    { id: "dive", kind: "dive", name: "Dive point", point: true, x: ISLAND_DIVE.x, z: ISLAND_DIVE.z, roof: 0 },
+    { id: "diver", kind: "diver", name: "Lost diver", point: true, x: CAVE.pocket.seat.x, z: CAVE.pocket.seat.z, roof: CAVE.pocket.seat.y },
   ],
   // every gate is a quiz gate, all on the leg from the dive to the diver
   gates: [
-    { x: 40, y: -12, z: -305, quiz: 0, leg: 1 },    // over the temple, its god 9 m below you
-    { x: -4, y: -13, z: -305, quiz: 1, leg: 1 },    // past the west gable, the cave's mount ahead
+    { x: 49, y: -8, z: -295, quiz: 0, leg: 1 },     // over the temple's south porch, 18 m from the splash
+    { x: -4, y: -13, z: -305, quiz: 1, leg: 1, facing: { x: -1, z: 0 } },   // between the trident's prongs (facing down the ruins' axis), the cave's mount ahead
     { x: -32, y: -28, z: -305, quiz: 2, leg: 1 },   // in front of the cave's portal
   ],
-  // the yacht's helideck (a hub finish: no hospital is built; the H is drawn on the deck)
-  finish: { x: YACHT.x + YACHT.heli.x, z: YACHT.z, roof: YACHT.heli.top, kind: "hub", helipad: true, name: "the yacht's helideck" },
+  // the research boat's landing deck (a hub finish: no hospital is built; its mark is drawn on the deck)
+  finish: { ...BOAT_DECK },
 };
 
 // ---------------------------------------------------------------- delivery
@@ -391,14 +396,14 @@ export const MISSIONS = [
     // the empty pod; the 0.5 kg insulin cooler makes 2.1 kg
     payload: DELIVERY_POD_KG,
     route: ROUTE_SAN_FRANCISCO,
-    delivery: parcel("Insulin cooler", 0.5, "alamo", "hospital"),
+    delivery: parcel("Insulin cooler", 0.5, "pharmacy", "hospital"),
     rivals: [],
     quiz: ["fans-cool", "sssf", "ambient"],
     // Relay: the drone has just flown 13 minutes of cruise at 35 °C with
     // its fans off, carrying a 2.1 kg parcel it dropped before the
     // hand-over (simulated in the model, in calm air), so its ESCs start at
     // 78.3 °C, already past the 77 °C heat beep. You pick up a 0.5 kg
-    // insulin cooler on Steiner at Hayes (the empty pod is 1.6 kg: 2.1 kg
+    // insulin cooler from the pharmacy roof at Steiner & Hayes (the empty pod is 1.6 kg: 2.1 kg
     // again), then fly the gates. The fans run on a 25 mWh cooling charge.
     // The map's sea breeze (from 285 deg, 5 m/s at 10 m, gusts +-30 %,
     // 1.35x through the Golden Gate; flight.js F8) pushes every drone: into
@@ -407,28 +412,30 @@ export const MISSIONS = [
     // or with it).
     // Measured with the keyboard pilot (test/playability.test.js, seeds
     // 7919/15838/23757, corners 8; quick = react 0.15 s, yaw tolerance 5
-    // deg; sloppy = 0.35 s, 10 deg; sea breeze on): fans off cut out at
-    // 1:38-1:39 (sloppy 1:25-1:28) and the drone falls 10-16 m; Max empties
-    // the charge in 48 s and cuts out at 2:19 (sloppy 2:08-2:19), before the
-    // finish; Auto (at most 50 % fan speed, so at most 1/8 of the power)
-    // lands at 2:32-2:37 with 16 mWh left and the ESCs 5.1-5.3 °C under
-    // their limit (every star); a sloppy pilot on Auto lands at 2:48-3:05,
-    // 4.5-5.0 °C under (every star); off for the first 30 s, then Auto:
-    // 3.7-3.8 °C under (sloppy 3.1-3.6: no ESC star); off for a minute,
-    // then Auto: 1.8 °C under (sloppy 1.4-1.6); Max for 15 s, then Auto:
-    // lands with the ESC star but uses 15.4-15.7 mWh (no charge star). The
-    // motors stay 7 °C or more under their limit. A big heat sink (12 x 25
-    // mm fins) lands with the fans off at 65-68 °C; a light one (8 x 10 mm)
-    // is over the limit at the hand-over. The route is about 1.4 km, half
-    // the old Golden Gate relay, so the hand-over is longer to keep the
-    // same choice: 13:10 (at 10:00, 71.8 °C, a fans-off pilot landed).
+    // deg; sloppy = 0.35 s, 10 deg; sea breeze on), with the pickup on the
+    // pharmacy's rooftop pad (13.2 m; picked up at 23-24 s, sloppy 25-31 s):
+    // fans off cut out at 1:38-1:42 (sloppy 1:31-1:46) and the drone falls
+    // 13-14 m; Max empties the charge in 48 s and cuts out at 2:18-2:22
+    // (sloppy 2:15-2:21), before the finish; Auto (at most 50 % fan speed,
+    // so at most 1/8 of the power) lands at 2:33-2:39 with 16 mWh left and
+    // the ESCs 5.1-5.3 °C under their limit (every star); a sloppy pilot on
+    // Auto lands at 3:00-3:24, 4.5-4.9 °C under (every star); off for the
+    // first 30 s, then Auto: 3.6-3.9 °C under (sloppy 3.3-3.6: no ESC
+    // star); off for a minute, then Auto: 1.9-2.1 °C under (sloppy
+    // 1.6-2.0); Max for 15 s, then Auto: lands with the ESC star but uses
+    // 15.4-15.7 mWh (no charge star). The motors stay 7 °C or more under
+    // their limit. A big heat sink (12 x 25 mm fins) lands with the fans
+    // off at 65-66 °C; a light one (8 x 10 mm) is over the limit at the
+    // hand-over. The route is about 1.4 km, half the old Golden Gate relay,
+    // so the hand-over is longer to keep the same choice: 13:10 (at 10:00,
+    // 71.8 °C, a fans-off pilot landed).
     prewarm: { seconds: 790, strategy: "Passive", speed: 0.8, payload: 2.1 },
     coolingCharge: 0.025,
     defaultStrategy: "Passive",
     timeLimit: 300,
     par: 155,
     brief: [
-      "Take over a hot drone in a San Francisco heatwave, pick up an insulin cooler at Steiner & Hayes and fly it across the city to the hospital. Its fans run on a 25 mWh cooling charge.",
+      "Take over a hot drone in a San Francisco heatwave, pick up an insulin cooler from the drone pad on the Hayes St. Pharmacy roof and fly it across the city to the hospital. Its fans run on a 25 mWh cooling charge.",
       "The last pilot flew 13 minutes with the fans off, so the ESCs start hot, only 7 °C from their 85 °C limit. Turn the fans on.",
       "Max drains the charge at least 8 times faster than Auto, for little extra cooling. An empty charge stops the fans.",
       "The sea breeze pushes you: into it you cover less ground for the same power, so more heat per block.",
@@ -608,30 +615,32 @@ export const MISSIONS = [
   {
     id: "deep-dive",
     // the professor's brief (12/2): a drone that flies, dives and flies out;
-    // cave divers get lost, and a drone that swims can lead them out
-    map: "dubai",
+    // cave divers get stranded, and a drone that swims can reach them
+    map: "atlantis",
     title: "Atlantis Rescue",
-    tagline: "A cave diver is lost under drowned Atlantis, just off the Palm. Hop out in 42 °C heat, dive, find the diver and lead them out.",
-    // Dubai in August (docs/aquatic_model.md §2): 41.9 °C air (the mean
-    // daily maximum, dew point 27.2 °C), 33 °C Gulf water at 40 g/kg; the
-    // drone starts heat-soaked at the air temperature
+    tagline: "A cave diver is stranded in an air pocket under drowned Atlantis. Take off from the island in 42 °C heat, drop into the sea and get them the rescue pod.",
+    // the level's reference warm sea (docs/aquatic_model.md §2: the summer
+    // values of the Persian Gulf, the warmest, saltiest open sea): 41.9 °C
+    // air (dew point 27.2 °C), 33 °C water at 40 g/kg; the drone starts
+    // heat-soaked at the air temperature
     ambient: DUBAI_AIR_TEMP,
     // her 2.0 kg payload, as the sealed 2.37 L rescue pod (§5.2)
     payload: 2.0,
     aquatic: true,
     refit: true,
-    // after the last quiz gate the long swims play back 4x (sim/warp.js):
-    // the clock, the stars and the par stay in sim time
+    // after the first quiz gate (and the slow-water card) the long swims
+    // play back 6x on autopilot (sim/warp.js): the clock, the stars and
+    // the par stay in sim time
     fastForward: true,
-    route: ROUTE_DUBAI,
+    route: ROUTE_ATLANTIS,
     dive: {
       pod: { id: "pod", item: "Rescue pod", mass: 2.0 },
-      hold: 3,                                     // s beside the diver to hand the pod over
+      hold: 3,                                     // s beside the diver to hand the pod over (landed or hovering)
       zone: { radius: 4, maxSpeed: 1.0 },          // m (3-D, from the diver), m/s
-      line: CAVE.line, start: "chamber", end: "shaft",
-      speed: 1.5,                                  // m/s: the diver's scooter (sim/diver.js: 1.1-1.7 m/s listed)
-      follow: 3,                                   // m behind the drone's light
-      leadMax: 10,                                 // m: further ahead than this, the drone waits (its speed is held to the diver's)
+      seat: CAVE.pocket.seat,                      // the diver, on the pocket's ledge
+      line: CAVE.line,                             // the way in: the portal, the squeeze, the pool
+      door: CAVE.door,                             // the way out: the sea door
+      squeeze: CAVE.squeeze,
     },
     rivals: [],
     // every gate a quiz gate: what a propeller does in water (rpm, then
@@ -640,43 +649,44 @@ export const MISSIONS = [
     // the sealed refit has no fans (the "fans" kit keeps them: then they follow keys 1-4)
     defaultStrategy: "Optimized",
     // Measured with the keyboard pilot (src/sim/divePilot.js; test/dive.test.js;
-    // seeds 7919/15838/23757; the standard refit; 2026-12-03, the compact
-    // map, the drone swimming as a quadrotor can: thrust only along its
-    // rotor axis, pitched over to swim, physics/swim.js SW2-SW7): a quick
-    // pilot (react 0.15 s, yaw tolerance 5 deg) lands at 3:31-3:32 of sim
-    // time, a sloppy one (0.35 s, 10 deg) at 3:35-3:40. With the
-    // fast-forward left on (4x after the last gate, real time for the
-    // hand-over, the breach and the landing) that is 2:32-2:33 of wall
-    // clock (sloppy 2:36-2:41). Where the time goes (quick): 21 s in the
-    // air to the splash (67 m); 81 s through the three quiz gates (about
-    // 110 m of swimming at the 1.8 m/s the motors' 30 A allow with the
-    // props and arms flat on to the flow); 42 s on to the diver (61 m into
-    // the cave); 3 s handing over the pod; 34 s leading the diver to the
-    // shaft (41 m at the diver's 1.5 m/s); 17 s up the shaft (27 m at
-    // 1.5 m/s); 14 s of wet flight to the yacht (65 m) and the landing.
-    // (Swimming level with the thrust free, as first built, it took 2:52:
-    // 2.5 m/s is a level body's top speed, not a quadrotor's.)
-    // Heat: the sealed motors reach 57-58 °C on the short air leg (21 s in
+    // seeds 7919/15838/23757; the standard refit; 2026-12-03, Atlantis with
+    // the air pocket, the drone swimming as a quadrotor can: thrust only
+    // along its rotor axis, physics/swim.js SW2-SW7), the fast-forward left
+    // on (x6 on autopilot after the first gate, sim/warp.js): a quick pilot
+    // (react 0.15 s, yaw tolerance 5 deg) lands at 3:08-3:09 of sim time,
+    // 2:06-2:08 of wall clock; a sloppy one (0.35 s, 10 deg) at 3:20-3:24,
+    // 2:19-2:21 of wall clock (the slow-water card's reading aside). Where
+    // the wall clock goes (quick, 7919): 14 s in the air to the splash
+    // (36 m) and 17 s to the first ring (18 m: its question's reading time);
+    // 29 s through the other two gates (24 s of it the rings' real-time
+    // reading zones, 27 s of swimming at x6 in 5 s); 8 s on autopilot to
+    // the squeeze (47 s of sim time), 10 s through it, 5 s up into the
+    // pocket; 11 s to land by the diver and hand over the pod; 15 s back
+    // into the pool and down; 19 s out by the sea door to the breach; the
+    // hop of 16 m to the boat. Without the fast-forward the wall clock is
+    // the sim time, 3:08-3:09.
+    // Heat: the sealed motors reach 52-53 °C on the short air leg (14 s in
     // 41.9 °C air) and settle at 56 °C swimming flat out (29 A mean, the
     // most loaded motor at 30 A, RC-4); the ESCs peak at 51 °C, the battery
-    // at 43 °C. Hovering in the air before the dive costs the motor star
-    // after about half a minute (30 s: 70.8 °C, just over the 70 °C line;
-    // 40 s: 73.5 °C); 70 s or more cuts the motors out over the sea,
-    // before the dive (75 s: at 1:31). The unfilled-potting kit (0.83 K/W)
-    // cannot swim flat out: at full stick its motors pass 80 °C under water
-    // at 0:50; easing off as the "Motors hot" line says, it finishes in
-    // 6:13. The fans and aluminium kits finish like the standard one.
-    timeLimit: 480,
-    par: 216,
+    // at 43 °C; in the pocket (33 °C cave air) hovering warms them about a
+    // degree before the landing. Hovering in the air before the dive costs
+    // the motor star after about 45 s (40 s: 68 °C; 50 s: 71 °C, over the
+    // 70 °C line); 95 s or more cuts the motors out over the sea, before the
+    // dive. The unfilled-potting kit (0.83 K/W) cannot swim flat out: at full
+    // stick its motors pass 80 °C under water at 1:18; easing off as the
+    // "Motors hot" line says, it finishes in 4:55. The fans and aluminium
+    // kits finish like the standard one.
+    timeLimit: 360,
+    par: 195,
     brief: [
-      "A cave diver is lost in the Cave of Poseidon, under drowned Atlantis, just off the Palm. Hop out to the marker, dive, swim three quiz gates over the temple to the cave.",
-      "Hand the rescue pod to the diver in the chamber, then lead them through the sump to the foot of the shaft. Breach through the blue hole and land on the dive yacht.",
-      "The sealed drone overheats in Dubai air: don't hover before the dive. The sea cools it. B floods or blows the ballast tank. After the last gate the long swims fast-forward (Z).",
+      "A cave diver is lost in the Cave of Poseidon, under drowned Atlantis. Hop off the island to the marker, drop into the sea, swim three quiz gates over the temple to the cave.",
+      "Through the squeeze, up into the air pocket: land by the diver on the ledge to hand over the rescue pod. Drop back into the pool, out by the sea door, breach and land on the research boat.",
+      "The sealed drone overheats in the hot air: don't hover before the dive. The sea cools it. B floods or blows the ballast tank. After the first gate the autopilot can swim the long stretches (Z).",
     ],
     stars: [
-      { label: "Bring the diver out and land on the yacht", test: (r) => r.delivered },
+      { label: "Get the pod to the diver and land on the boat", test: (r) => r.delivered },
       { label: "Keep the motors 10 °C under their limit", test: (r) => r.delivered && r.peakMargins.find((m) => m.label === "Motor").margin >= 10 },
-      { label: "Finish within 3:36", test: (r) => r.delivered && r.time <= 216 },
+      { label: "Finish within 3:15", test: (r) => r.delivered && r.time <= 195 },
     ],
   },
 ];

@@ -1,0 +1,11 @@
+method,case,step_s,max_temperature_difference_C,observed_order
+solve_ivp RK45 (rtol 1e-7),"RC-8, wet exit",4.0,2.0449757514029443e-06,
+solve_ivp RK45 (rtol 1e-7),"RC-8, wet exit",2.0,2.0449757585083717e-06,
+solve_ivp RK45 (rtol 1e-7),"RC-8, wet exit",1.0,2.0449757585083717e-06,
+solve_ivp RK45 (rtol 1e-7),"RC-8, wet exit",0.5,2.0449757585083717e-06,
+solve_ivp RK45 (rtol 1e-7),"RC-8, wet exit",0.25,1.328235732955818e-06,
+fixed-step RK4 (the game),"RC-8, dry exit",1.0,0.07678725579726375,
+fixed-step RK4 (the game),"RC-8, dry exit",0.5,0.003367092540059957,4.511291612686973
+fixed-step RK4 (the game),"RC-8, dry exit",0.25,0.00017646302435281314,4.254065550915072
+fixed-step RK4 (the game),"RC-8, dry exit",0.1,4.065950655274264e-06,4.11492078913495
+fixed-step RK4 (the game),"RC-8, dry exit",0.05,2.4507461660050467e-07,4.0522997355014345

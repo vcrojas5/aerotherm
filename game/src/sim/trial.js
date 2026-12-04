@@ -13,6 +13,7 @@
 import { autoFly } from "./autopilot.js";
 import { STATUS } from "./droneSim.js";
 import { isBaseline } from "./design.js";
+import { DEFAULT_REFIT } from "./refit.js";
 
 // One steady pilot: quick reactions, brakes for corners, and in a race
 // boosts on the straights only,
@@ -23,10 +24,13 @@ export function trialPilot(mission) {
 
 const PARTS = [["battery", 0, "Battery"], ["esc", 1, "ESC"], ["motor", 2, "Motor"]];
 
-export function trialFlight(mission, { strategy = mission.defaultStrategy, design = null } = {}) {
+// The water level flies a refit kit (options.refit, a REFITS preset name;
+// the standard kit when none is given), with the dive pilot autoFly hands
+// it to (src/sim/divePilot.js).
+export function trialFlight(mission, { strategy = mission.defaultStrategy, design = null, refit = null } = {}) {
   const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
   const solo = { ...mission, rivals: [] };
-  const { session: s, result: r } = autoFly(solo, { ...trialPilot(mission), strategy, design });
+  const { session: s, result: r } = autoFly(solo, { ...trialPilot(mission), strategy, design, ...(mission.aquatic ? { refit } : {}) });
   if (!s.done) s.finish();
   const p = s.player;
   const lim = { battery: p.P.battery.temp_limit, esc: p.P.esc.temp_limit, motor: p.P.motor.temp_limit };
@@ -34,7 +38,8 @@ export function trialFlight(mission, { strategy = mission.defaultStrategy, desig
   // hand-over state, ending at the moment it delivered or cut out
   const start = p.prewarm?.temps ?? [s.ambient, s.ambient, s.ambient];
   const series = [{ t: 0, battery: start[0], esc: start[1], motor: start[2] }];
-  for (const h of p.history) series.push({ t: h.t, battery: h.temps[0], esc: h.temps[1], motor: h.temps[2] });
+  // (the water level's points also say where the drone was: air, surface, water)
+  for (const h of p.history) series.push({ t: h.t, battery: h.temps[0], esc: h.temps[1], motor: h.temps[2], ...(h.medium ? { medium: h.medium } : {}) });
   const peaks = Object.fromEntries(PARTS.map(([k, i]) => [k, p.peak[i]]));
   const margins = PARTS.map(([k, , label]) => ({ key: k, label, peak: peaks[k], limit: lim[k], margin: lim[k] - peaks[k] }));
   const closest = margins.reduce((a, b) => (b.margin < a.margin ? b : a));
@@ -55,18 +60,20 @@ export function trialFlight(mission, { strategy = mission.defaultStrategy, desig
     series,
     ms: (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0,
     status: p.status === STATUS.DELIVERED ? "delivered" : p.status,
+    // the water level: the kit, and the dive (depth, time under water, the swim's peak current)
+    ...(r.dive ? { refit: r.dive.refit, dive: { maxDepth: r.dive.maxDepth, waterTime: r.dive.waterTime, peakCurrentA: r.dive.peakCurrentA, podDelivered: r.dive.podDelivered, diverSafe: r.dive.diverSafe } } : {}),
   };
 }
 
 // Cache: the same level, fans and heat sink always fly the same way.
 const cache = new Map();
-export const trialKey = (mission, strategy, design) => JSON.stringify([mission.id, strategy, design && !isBaseline(design) ? [design.n_fins, design.fin_height_mm, design.pad_thickness_mm] : null]);
+export const trialKey = (mission, strategy, design, refit = null) => JSON.stringify([mission.id, strategy, design && !isBaseline(design) ? [design.n_fins, design.fin_height_mm, design.pad_thickness_mm] : null, ...(mission.aquatic ? [refit ?? DEFAULT_REFIT] : [])]);
 export function cachedTrial(mission, opts) {
-  const k = trialKey(mission, opts.strategy ?? mission.defaultStrategy, opts.design ?? null);
+  const k = trialKey(mission, opts.strategy ?? mission.defaultStrategy, opts.design ?? null, opts.refit ?? null);
   if (!cache.has(k)) {
     if (cache.size >= 64) cache.delete(cache.keys().next().value);
     cache.set(k, trialFlight(mission, opts));
   }
   return cache.get(k);
 }
-export const peekTrial = (mission, strategy, design) => cache.get(trialKey(mission, strategy, design ?? null)) ?? null;
+export const peekTrial = (mission, strategy, design, refit = null) => cache.get(trialKey(mission, strategy, design ?? null, refit)) ?? null;

@@ -96,7 +96,7 @@ export function coach(s) {
 // One coaching line for the dive (hud.js asks this first on the water
 // level), or null. Every claim is the aquatic model's (docs/aquatic_model.md):
 //   d.phase        "air" | "surface" | "water" (where the drone is)
-//   d.job          "dive" | "gate" | "pod" | "escort" | "out" | "land"
+//   d.job          "dive" | "gate" | "pod" | "out" | "land"
 //   d.motorMargin  motor limit minus motor temperature, deg C
 //   d.motorT, d.motorLim
 //   d.overSea      over open water (in the air)
@@ -107,21 +107,27 @@ export function coach(s) {
 //   d.ballast      "flood" | "blow"; d.fill 0..1; d.tankKg the water in it
 //   d.net          net buoyancy now, N (+ rises); d.netBlown with the tank blown
 //   d.depth        m under the surface
-//   d.diverGap, d.leadMax   m of line from the drone to the diver, and the most allowed
+//   d.pocket       in the cave's air pocket (its air: 33 °C, saturated); d.landed on the ground
+//   d.doorOut      on the way out, through the sea door (false: still under the stack)
 //   d.wet          a seawater film is still on the parts
 // Levels: "warn" holds while true; "tip" shows once when it starts.
 export const SAFE_ENTRY = 2.0;   // m/s, §5.6
 export function diveCoach(d) {
   const B = `<kbd>B</kbd>`, SPACE = `<kbd>Space</kbd>`;
   const tmpMotor = `${Math.round(d.motorT)}° of ${d.motorLim}°`;
-  const under = ["dive", "gate", "pod", "escort"].includes(d.job);
+  const under = ["dive", "gate", "pod"].includes(d.job) || (d.job === "out" && !d.pocket);
   if (d.phase === "air" && d.overSea && d.alt < 6 && d.sink > SAFE_ENTRY && d.job === "dive") {
     return { id: "entry-fast", head: "Too fast for the water", act: "Ease down: under 2 m/s", why: `A flat drone hitting the water at ${d.sink.toFixed(1)} m/s takes about ${Math.round(d.entryG)} g`, tmp: `${d.sink.toFixed(1)} m/s down`, level: "warn" };
   }
   if (d.phase === "air" && d.job === "dive" && d.motorMargin < 15) {
-    return { id: "dive-to-cool", head: "Motors hot", act: "Dive: the sea cools them", why: "Sealed, no fans: in Dubai air the motors only heat up", tmp: tmpMotor, level: "warn" };
+    return { id: "dive-to-cool", head: "Motors hot", act: "Dive: the sea cools them", why: "Sealed, no fans: in 42 °C air the motors only heat up", tmp: tmpMotor, level: "warn" };
   }
-  if (d.phase === "air" && d.wet && (d.job === "land" || d.job === "out")) {
+  // the air pocket: hovering there only heats the sealed motors (its air is
+  // the sea's 33 °C and saturated: a wet part cannot cool by evaporation)
+  if (d.phase === "air" && d.pocket && d.job === "pod" && !d.landed) {
+    return { id: "pocket-land", head: "Hovering heats the motors", act: "Land on the ledge to hand over", why: "Cave air: 33 °C and saturated, no evaporative cooling", tmp: tmpMotor, level: "tip" };
+  }
+  if (d.phase === "air" && d.wet && !d.pocket && (d.job === "land" || d.job === "out")) {
     return { id: "wet-exit", head: "Wet from the sea", act: "Evaporation cools the motors", why: "A wet part cools toward the 30 °C wet-bulb, until it dries", tmp: tmpMotor, level: "tip" };
   }
   if (d.phase !== "air" && d.floating && under) {
@@ -133,12 +139,8 @@ export function diveCoach(d) {
     return { id: "water-motor-hot", head: "Motors hot", act: "Ease off W: less current", why: "Copper heat grows with current² · the potting holds it in", tmp: tmpMotor, level: "warn" };
   }
   if (d.phase !== "air" && d.job === "out") {
-    if (d.ballast === "flood" && d.fill > 0.05) return { id: "blow-before-breach", head: "Blow the tank", act: `${B} Blow before you breach`, why: `${d.tankKg.toFixed(2)} kg of water in it would fly with you`, tmp: `tank ${Math.round(d.fill * 100)} %`, level: "warn" };
+    if (d.ballast === "flood" && d.fill > 0.05 && d.doorOut !== false) return { id: "blow-before-breach", head: "Blow the tank", act: `${B} Blow before you breach`, why: `${d.tankKg.toFixed(2)} kg of water in it would fly with you`, tmp: `tank ${Math.round(d.fill * 100)} %`, level: "warn" };
     if (d.depth < 14) return { id: "breach", head: "Breach", act: `Hold ${SPACE} all the way up`, why: d.netBlown < 0 ? "Too heavy to float: the props must punch through the surface" : "Props must cross the surface fast: no thrust in the last 0.19 m", tmp: `${Math.round(d.depth)} m down`, level: "warn" };
-  }
-  // (the drone is held to the diver's speed past leadMax: this shows only if it got further ahead)
-  if (d.phase === "water" && d.job === "escort" && d.diverGap > d.leadMax + 4) {
-    return { id: "diver-behind", head: "Diver behind", act: "Wait: keep them in your light", why: "The diver scooters at 1.5 m/s", tmp: `${Math.round(d.diverGap)} m back`, level: "warn" };
   }
   if (d.phase === "water" && d.net < -0.5 && d.ballast === "flood") {
     return { id: "heavy", head: "Heavy", act: `${B} Blow the tank`, why: "Holding depth on thrust costs current", tmp: `−${Math.abs(d.net).toFixed(1)} N`, level: "tip" };

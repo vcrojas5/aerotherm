@@ -28,6 +28,8 @@ import { openTestLab } from "./labSim.js";
 import { playDidYouKnow } from "./cutscene.js";
 import { needsRefit, refitFlightOptions } from "../sim/refit.js";
 import { mountRefit3D } from "./refit3d.js";
+import { diveFailureDetail } from "../sim/diveTelemetry.js";
+import { KIT_LABEL } from "../sim/refit.js";
 
 export const progress = new Progress(browserStorage());
 
@@ -482,8 +484,8 @@ export class Screens {
       <div class="grade"><div class="g-num ${g.score >= 80 ? "good" : g.score === 0 ? "bad" : ""}">${g.score}<small>/100</small></div>
       <table class="score-table"><tr><td>Thermal margin ${(Math.abs(r.minMargin) < 0.05 ? 0 : r.minMargin).toFixed(1)} °C <span class="muted">(full points at 15 °C)</span></td><td>${g.thermal.toFixed(1)}/50</td></tr>
       <tr><td>Battery left ${(r.soc * 100).toFixed(0)} % <span class="muted">(0 at 20 %, full at 50 %)</span></td><td>${g.reserve.toFixed(1)}/30</td></tr>
-      <tr><td>Fan energy saved vs fans always on</td><td>${g.cooling.toFixed(1)}/20</td></tr></table></div>
-      <p class="muted">Same formula as the website's Flight Test page. Any broken limit, or a flight that didn't finish, scores zero.${r.relay ? ` It grades the drone's whole flight: the earlier ${Math.round(r.relay.seconds / 60)}-minute leg is included in the battery and fan energy.` : ""}</p>`;
+      ${g.cooling === null ? `<tr class="na"><td>Cooling energy <span class="muted">(no fans fitted)</span></td><td class="muted">not scored</td></tr>` : `<tr><td>Fan energy saved vs fans always on</td><td>${g.cooling.toFixed(1)}/20</td></tr>`}</table></div>
+      <p class="muted">${g.cooling === null ? `No fans, so no cooling points: ${r.completed && r.feasible ? `the score is the ${(g.thermal + g.reserve).toFixed(1)} of 80 points that apply, out of 100.` : "it is scored on the 80 points that apply, out of 100."}` : "Same formula as the website's Flight Test page."} Any broken limit, or a flight that didn't finish, scores zero.${r.relay ? ` It grades the drone's whole flight: the earlier ${Math.round(r.relay.seconds / 60)}-minute leg is included in the battery and fan energy.` : ""}</p>`;
     const race = m.rivals.length ? `<h3>Race</h3><table class="board">${r.racers.map((x, i) => `<tr class="${x.isPlayer ? "me" : ""}"><td>${x.time !== null ? i + 1 : "–"}</td><td>${x.name}</td><td>${STRATEGY_INFO[x.strategy]?.short ?? x.strategy}</td>
       <td class="n">${x.time !== null ? fmtClock(x.time) : x.failure ? cutoutTitle(x.failure) : x.status}</td><td class="n">motor ${x.peakMotor.toFixed(1)} °C</td></tr>`).join("")}</table>` : "";
     // (Dinner Rush's order board; a gate level's one parcel needs no table)
@@ -510,8 +512,10 @@ export class Screens {
           <p class="verdict ${r.delivered || (m.free && r.feasible) ? "" : "bad"}">${verdict}</p>
           ${r.stars.length ? `<div>${starsHtml(earned, r.stars.length)}</div><ul class="star-list">${r.stars.map((s) => `<li class="${s.earned ? "earned" : ""}">${s.label}</li>`).join("")}</ul>` : ""}
           <h3>Temperatures</h3>
-          <canvas class="flight-chart" style="width:100%;height:170px"></canvas>
-          <table class="score-table">${margins}<tr><td>Fan energy used${r.relay ? " (whole flight)" : ""}</td><td>${mwh(r.coolingWh)} mWh <span class="muted">(fans always on: ${mwh(r.alwaysOnWh)} mWh)</span></td></tr>${r.charge ? `<tr><td>Cooling charge left</td><td>${mwh(r.charge.leftWh)} of ${mwh(r.charge.wh)} mWh${r.charge.emptyAt !== null ? ` <span class="muted">(empty at ${fmtClock(r.charge.emptyAt)})</span>` : ""}</td></tr>` : ""}</table>
+          ${r.dive ? `<div class="chart-legend"><span class="lg-air">Air</span><span class="lg-surface">Surface</span><span class="lg-water">Under water</span><span class="lg-sea">Sea ${r.dive.seaTemp.toFixed(0)} °C</span></div>` : ""}
+          <canvas class="flight-chart" style="width:100%;height:${r.dive ? 200 : 170}px"></canvas>
+          <table class="score-table">${margins}${r.fansFitted === false ? "" : `<tr><td>Fan energy used${r.relay ? " (whole flight)" : ""}</td><td>${mwh(r.coolingWh)} mWh <span class="muted">(fans always on: ${mwh(r.alwaysOnWh)} mWh)</span></td></tr>`}${r.charge ? `<tr><td>Cooling charge left</td><td>${mwh(r.charge.leftWh)} of ${mwh(r.charge.wh)} mWh${r.charge.emptyAt !== null ? ` <span class="muted">(empty at ${fmtClock(r.charge.emptyAt)})</span>` : ""}</td></tr>` : ""}</table>
+          ${diveSummary(r)}
           ${gradeHtml}
           ${race}${orders}
         </div>
@@ -550,7 +554,8 @@ export class Screens {
     if (saveBtn) {
       saveBtn.addEventListener("click", () => {
         const name = el.querySelector(".save-row input").value.trim() || "Pilot";
-        const entry = { name, total: r.total, time: r.time, stars: earned, strategy: r.strategy, grade: r.grade.score, date: new Date().toISOString().slice(0, 10) };
+        // the water level: the refit kit flown; a drone with no fans cooled passively
+        const entry = { name, total: r.total, time: r.time, stars: earned, strategy: r.fansFitted === false ? "Passive" : r.strategy, grade: r.grade.score, date: new Date().toISOString().slice(0, 10), ...(r.dive ? { kit: r.dive.refit } : {}) };
         const list = progress.addToBoard(m.id, entry);
         mine = entry;
         classboard.submit(m.id, entry);
@@ -620,8 +625,28 @@ const RUN_COLORS = ["#b59cff", "#5fd3f3", "#7fdc9a", "#f2c14e", "#f98e09", "#ff4
 
 function boardHtml(list, mine = null) {
   if (!list.length) return `<p class="muted">No saved scores yet. Save yours to start the board.</p>`;
-  return `<table class="board"><tr><th>#</th><th>Pilot</th><th>Time</th><th>Cooling</th><th class="n">Eng.</th><th class="n">Score</th></tr>${list.map((e, i) =>
-    `<tr class="${e === mine || (mine && e.name === mine.name && e.total === mine.total && e.date === mine.date) ? "me" : ""}"><td>${i + 1}</td><td>${esc(e.name)}</td><td>${fmtClock(e.time)}</td><td>${esc(e.strategy)}</td><td class="n">${e.grade ?? "–"}</td><td class="n">${e.total}</td></tr>`).join("")}</table>`;
+  return `<table class="board"><tr><th>#</th><th>Pilot</th><th>Time</th><th>${list.some((e) => e.kit) ? "Refit" : "Cooling"}</th><th class="n">Eng.</th><th class="n">Score</th></tr>${list.map((e, i) =>
+    `<tr class="${e === mine || (mine && e.name === mine.name && e.total === mine.total && e.date === mine.date) ? "me" : ""}"><td>${i + 1}</td><td>${esc(e.name)}</td><td>${fmtClock(e.time)}</td><td>${esc(e.kit ? KIT_LABEL[e.kit] ?? e.kit : e.strategy)}</td><td class="n">${e.grade ?? "–"}</td><td class="n">${e.total}</td></tr>`).join("")}</table>`;
+}
+
+// The water level's dive, in six tiles: how deep and how long, the
+// entries and exits, the pod hand-over (its net force in water before ->
+// after) and the swim's peaks (thrust per motor, phase current).
+function diveSummary(r) {
+  const d = r.dive;
+  if (!d) return "";
+  const n = (x) => `${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(1)}`;
+  const tile = (v, u, label, title = "") => `<div class="bf-tile"${title ? ` title="${title}"` : ""}><b>${v}${u ? `<small>${u}</small>` : ""}</b><span>${label}</span></div>`;
+  const hard = d.entries.filter((e) => e.hard).length;
+  return `<h3>Dive <span class="muted">${KIT_LABEL[d.refit] ?? d.refit}</span></h3>
+    <div class="bf-tiles dive-sum">
+      ${tile(d.maxDepth.toFixed(1), "m", "Deepest")}
+      ${tile(fmtClock(d.waterTime), "", "Under water")}
+      ${tile(`${d.entries.length} / ${d.breaches.length}`, "", `Entries / exits${hard ? ` · ${hard} hard` : ""}`, d.breaches.map((b) => `${b.kind} at ${fmtClock(b.t)}`).join(", "))}
+      ${tile(d.podNet ? `${n(d.podNet.before)}→${n(d.podNet.after)}` : "–", d.podNet ? "N" : "", d.podNet ? "Pod hand-over" : "Pod not handed over", d.podNet ? `Net force in water before and after the hand-over, at ${fmtClock(d.podNet.t)}` : "")}
+      ${tile(d.peakThrustN.toFixed(1), "N", "Peak thrust per motor")}
+      ${tile(d.peakCurrentA.toFixed(1), "A", "Peak current, of 30")}
+    </div>`;
 }
 
 // Plain-language account of a failure, from the model state at that moment.
@@ -633,6 +658,9 @@ function whatHappened(session) {
   if (f.kind === "battery") return `Battery cut-off at the ${Math.round(f.limit * 100)} % reserve, ${fmtClock(f.t)} into the flight: the power was cut${fell}.`;
   const what = f.component === "Battery" ? "the battery management cut the power" : "the motors stopped";
   const base = `${cutoutTitle(f)} at ${f.limit} °C, ${fmtClock(f.t)} into the flight: ${what}${fell}.`;
+  // the water level: current, potting and the sea, not throttle and fans (src/sim/diveTelemetry.js)
+  const wet = session.diver ? diveFailureDetail(p) : null;
+  if (wet) return `${base} ${wet}`;
   if (f.component === "Motor") {
     const v = f.vel;
     const speed = Math.hypot(v.x, v.z);
@@ -680,38 +708,85 @@ function tempAxes(g, W, H, lo, hi, T, box) {
   return { X, Y };
 }
 
+// The water level's medium shading (the drone's history marks where it was)
+const MEDIUM_FILL = { water: "rgba(63,169,245,0.16)", surface: "rgba(127,220,230,0.10)" };
+
 function drawFlightChart(cv, session) {
   const { g, W, H } = prep(cv);
   const p = session.player;
   const h = p.history;
+  const dive = session.result?.dive ?? null;
   const T = Math.max(10, p.t);
-  const lo = Math.floor(Math.min(...h.map((x) => Math.min(...x.temps.slice(0, 3))), session.ambient, p.ambient) / 10) * 10;
+  const seaT = dive ? dive.seaTemp : null;
+  const lo = Math.floor(Math.min(...h.map((x) => Math.min(...x.temps.slice(0, dive ? 4 : 3))), session.ambient, p.ambient, seaT ?? Infinity) / 10) * 10;
   const hi = 100;
-  const box = { l: 46, r: 62, t: 8, b: 20 };
+  const box = { l: 46, r: 62, t: dive ? 18 : 8, b: 20 };
+  // the water level: where the drone was, shaded behind everything (air left clear)
+  if (dive) {
+    const X0 = (t) => box.l + (t / T) * (W - box.l - box.r);
+    // one rectangle per stretch in the same medium (edges halfway between samples)
+    for (let k = 0; k < h.length;) {
+      let j = k;
+      while (j + 1 < h.length && h[j + 1].medium === h[k].medium) j++;
+      const fill = MEDIUM_FILL[h[k].medium];
+      if (fill) {
+        const t0 = k ? (h[k - 1].t + h[k].t) / 2 : 0, t1 = j < h.length - 1 ? (h[j].t + h[j + 1].t) / 2 : T;
+        g.fillStyle = fill; g.fillRect(Math.round(X0(t0)), box.t, Math.round(X0(t1)) - Math.round(X0(t0)), H - box.t - box.b);
+      }
+      k = j + 1;
+    }
+  }
   const { X, Y } = tempAxes(g, W, H, lo, hi, T, box);
-  // payload changes (pickups / drops / lab) as faint markers
+  // a dashed event line; its label above the plot unless it would overlap the last one
+  const marks = [];
+  const vmark = (t, label, color) => {
+    const px = X(t);
+    g.strokeStyle = color; g.globalAlpha = 0.75; g.setLineDash([3, 4]); g.lineWidth = 1;
+    g.beginPath(); g.moveTo(px, box.t - 2); g.lineTo(px, H - box.b); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+    const w = g.measureText(label).width;
+    if (marks.some((m) => Math.abs(m - px) < w / 2 + 22)) return;
+    marks.push(px);
+    g.fillStyle = color; g.textAlign = "center"; g.textBaseline = "alphabetic"; g.fillText(label, Math.max(box.l + w / 2, px), box.t - 5); g.textAlign = "left";
+  };
+  // payload changes (pickups / drops / lab; the water level's pod) as faint markers
   let lastLoad = h[0]?.payload, lastLabelX = -Infinity;
   for (const x of h) {
     if (x.payload === lastLoad) continue;
     const dm = x.payload - lastLoad, px = X(x.t);
     lastLoad = x.payload;
+    if (dive) { vmark(x.t, "pod", "#f2c14e"); continue; }
     g.strokeStyle = "rgba(242,193,78,0.7)"; g.setLineDash([3, 4]); g.lineWidth = 1;
     g.beginPath(); g.moveTo(px, box.t + 12); g.lineTo(px, H - box.b); g.stroke(); g.setLineDash([]);
     if (px - lastLabelX > 44) { g.fillStyle = "#f2c14e"; g.textAlign = "center"; g.fillText(`${dm > 0 ? "+" : "−"}${Math.abs(dm).toFixed(1)} kg`, px, box.t + 9); g.textAlign = "left"; lastLabelX = px; }
   }
+  if (dive) {
+    // every entry ("dive") and exit ("breach", or "lift-off" from floating)
+    for (const e of dive.entries) vmark(e.t, e.hard ? "slam" : "dive", "#5fd3f3");
+    for (const b of dive.breaches) vmark(b.t, b.kind === "breach" ? "breach" : "lift-off", "#eef3f6");
+    // the sea's temperature, dashed
+    g.strokeStyle = "#3fa9f5"; g.globalAlpha = 0.8; g.setLineDash([2, 4]); g.lineWidth = 1.4;
+    g.beginPath(); g.moveTo(box.l, Y(seaT)); g.lineTo(W - box.r, Y(seaT)); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+  }
   const series = [[2, tempToCss(85), p.P.motor.temp_limit, "Motor"], [1, "#5fd3f3", p.P.esc.temp_limit, "ESC"], [0, "#b59cff", p.P.battery.temp_limit, "Battery"]];
+  if (dive) series.push([3, "#c7d0d9", null, "Sink"]);
   for (const [i, c, lim] of series) {
-    if (lim <= hi) { g.strokeStyle = c; g.globalAlpha = 0.55; g.setLineDash([6, 5]); g.lineWidth = 1.2; g.beginPath(); g.moveTo(box.l, Y(lim)); g.lineTo(W - box.r, Y(lim)); g.stroke(); }
-    g.setLineDash([]); g.globalAlpha = 1; g.lineWidth = 2.2;
+    if (lim !== null && lim <= hi) { g.strokeStyle = c; g.globalAlpha = 0.55; g.setLineDash([6, 5]); g.lineWidth = 1.2; g.beginPath(); g.moveTo(box.l, Y(lim)); g.lineTo(W - box.r, Y(lim)); g.stroke(); }
+    g.setLineDash([]); g.globalAlpha = 1; g.lineWidth = i === 3 ? 1.6 : 2.2;
     g.beginPath(); h.forEach((x, k) => (k ? g.lineTo(X(x.t), Y(x.temps[i])) : g.moveTo(X(x.t), Y(x.temps[i])))); g.stroke();
   }
-  // End labels in the right margin, spread so they never overlap
+  // End labels in the right margin, spread 14 px apart and kept inside the
+  // plot (pushed down from the top, then back up from the bottom), so they
+  // never overlap even when the lines end together
   const last = h[h.length - 1];
   if (last) {
-    const labels = series.map(([i, c, , name]) => ({ c, name, y: Y(last.temps[i]) })).sort((a, b) => a.y - b.y);
-    for (let k = 1; k < labels.length; k++) labels[k].y = Math.max(labels[k].y, labels[k - 1].y + 14);
-    g.textBaseline = "middle";
-    for (const l of labels) { g.fillStyle = l.c; g.fillText(l.name, W - box.r + 6, Math.min(H - box.b, l.y)); }
+    const labels = series.map(([i, c, , name]) => ({ c, name, y: Y(last.temps[i]) }));
+    if (dive) labels.push({ c: "#3fa9f5", name: "Sea", y: Y(seaT) });
+    labels.sort((a, b) => a.y - b.y);
+    const top = box.t + 6, bottom = H - box.b - 6, gap = 14;
+    for (let k = 0; k < labels.length; k++) labels[k].y = Math.max(labels[k].y, k ? labels[k - 1].y + gap : top);
+    for (let k = labels.length - 1; k >= 0; k--) labels[k].y = Math.min(labels[k].y, k < labels.length - 1 ? labels[k + 1].y - gap : bottom);
+    g.textBaseline = "middle"; g.textAlign = "left";
+    for (const l of labels) { g.fillStyle = l.c; g.fillText(l.name, W - box.r + 6, l.y); }
     g.textBaseline = "alphabetic";
   }
 }

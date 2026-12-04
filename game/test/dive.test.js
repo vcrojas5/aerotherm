@@ -1,7 +1,8 @@
-// The water level, "Atlantis Rescue" (deep-dive on the Dubai map): its
-// route against the map's solids, the session's jobs (dive, gates, pod,
-// escort, landing), the diver, the keyboard pilots, its quiz, cards and
-// coaching, and that every other level is untouched by it.
+// The water level, "Atlantis Rescue" (deep-dive on the Atlantis map): its
+// route against the map's solids, the session's jobs (dive, gates, the pod
+// to the diver in the air pocket, landing), the keyboard pilots, the
+// fast-forward on autopilot, its quiz, cards and coaching, and that every
+// other level is untouched by it.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -10,14 +11,18 @@ import { Session, DT } from "../src/sim/session.js";
 import { DroneSim, STATUS } from "../src/sim/droneSim.js";
 import { HybridDroneSim } from "../src/sim/hybridDrone.js";
 import { kbRun, autoFly } from "./support/kbpilot.js";
+import { polylineDist3 } from "../src/sim/sea.js";
 import { diveFly } from "../src/sim/divePilot.js";
 import { buildQuestions, waterFacts, WATER_QUIZ_IDS } from "../src/sim/quiz.js";
 import { didYouKnow } from "../src/sim/didyouknow.js";
 import { howTo } from "../src/sim/howto.js";
 import { diveCoach } from "../src/ui/coach.js";
 import { RING_RADIUS, DRONE_RADIUS } from "../src/sim/world.js";
-import { CAVE, PAD, YACHT, BREACH, DIVE } from "../src/locations/dubai.js";
-import { fastForwardState, playFrame, FF_RATE } from "../src/sim/warp.js";
+import { CAVE, PAD, BOAT, BREACH, DIVE, LANDING, inAirPocket } from "../src/locations/atlantis.js";
+import { fastForwardState, playFrame, FF_RATE, FastForward, quizZone, toGatePlane, FF_RELEASE } from "../src/sim/warp.js";
+import { quizLead, QUIZ_CUE } from "../src/ui/quizCue.js";
+import { slowWaterCard, slowWaterFacts } from "../src/sim/didyouknow.js";
+import { makeSwim, SWIM } from "../src/physics/swim.js";
 import { DivePilot } from "../src/sim/divePilot.js";
 import { REFITS, DUBAI, refitMass, seaRho, makeAquaticModel, dubaiParams, simulateHybrid, hoverThrottle } from "../src/physics/aquatic.js";
 import { makeParams } from "../src/physics/params.js";
@@ -50,34 +55,42 @@ test("the route: every ring, every swim leg and the cave are clear of rock, ruin
     const a = pts[i], b = pts[i + 1], L = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
     for (let d = 0; d <= L; d += 0.5) { const k = d / L; assert.ok(!solid(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.z + (b.z - a.z) * k, 1.0), `swim leg ${i} at ${d.toFixed(1)} m`); }
   }
-  // the cave's line, with the map's promised clearance round it
-  for (let i = 0; i < CAVE.line.length - 1; i++) {
-    const a = CAVE.line[i], b = CAVE.line[i + 1], L = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
-    for (let d = 0; d <= L; d += 0.5) { const k = d / L; assert.ok(!solid(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.z + (b.z - a.z) * k, 2.0), `cave leg ${i}`); }
+  // the cave's line and the sea door's, with room for the drone all along (the squeeze: just)
+  for (const [name, line, pad] of [["cave", CAVE.line, DRONE_RADIUS + 0.2], ["door", CAVE.door, 1.2]]) for (let i = 0; i < line.length - 1; i++) {
+    const a = line[i], b = line[i + 1], L = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+    for (let d = 0; d <= L; d += 0.5) { const k = d / L; assert.ok(!solid(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.z + (b.z - a.z) * k, pad), `${name} leg ${i}`); }
   }
-  // the air legs at the pilot's 22 m cruise: the pad on the crescent out to the dive point,
-  // and the blue hole to the yacht; both short (the map is compact)
+  // the air legs at the pilot's 22 m cruise: the island's pad out to the dive point,
+  // and the blue hole to the boat; both short (the map is compact: 30-40 m)
   for (const [a, b] of [[PAD, dive], [BREACH, W.finish]]) {
-    assert.ok(Math.hypot(b.x - a.x, b.z - a.z) < 80, "a short hop");
+    assert.ok(Math.hypot(b.x - a.x, b.z - a.z) <= 40, "a short hop");
     for (let k = 0; k <= 1; k += 0.005) assert.ok(!solid(a.x + (b.x - a.x) * k, 22, a.z + (b.z - a.z) * k, DRONE_RADIUS + 1), `air leg at ${k}`);
   }
-  // the finish is the yacht's helideck, landable, open above
-  assert.equal(W.finish.roof, YACHT.heli.top);
+  // the finish is the research boat's landing deck, landable, open above
+  assert.equal(W.finish.roof, BOAT.pad.top);
+  assert.deepEqual({ x: W.finish.x, z: W.finish.z }, { x: LANDING.x, z: LANDING.z });
   assert.ok(Math.abs(W.groundHeight(W.finish.x, W.finish.z, W.finish.roof + 3) - W.finish.roof) < 1e-9);
   for (let y = W.finish.roof + 0.5; y <= W.finish.roof + 14; y += 0.5) assert.ok(!solid(W.finish.x, y, W.finish.z, 0.45));
   // the dive point is open water, deep
   assert.ok(W.floorAt(dive.x, dive.z) < -30);
+  // the first quiz ring right after the drop: a short swim, but long enough to read its question at top speed
+  const g0 = W.gates[0], first = Math.hypot(g0.center.x - dive.x, g0.center.y, g0.center.z - dive.z);
+  const vTop = makeSwim({ P: dubaiParams(), refit: REFITS.filled }).maxSpeed;
+  assert.ok(first < 30 && first / vTop >= quizLead(session0.questions[0]), `${first.toFixed(1)} m to the first ring`);
+  // the trident's gate faces straight down the ruins' axis (its rings between the prongs)
+  assert.deepEqual([W.gates[1].normal.x, W.gates[1].normal.z], [-1, 0]);
 });
 
 // ---------------------------------------------------------------- the session
 
-test("the jobs run in order: dive, three quiz gates, the pod, the escort, then the yacht", () => {
+test("the jobs run in order: dive, three quiz gates, the pod to the diver, then the boat", () => {
   const s = new Session(M);
   assert.ok(s.player instanceof HybridDroneSim);
   assert.equal(s.refit, "filled", "the standard kit when the hangar passed none");
   assert.equal(new Session(M, { refit: "aluminium" }).player.refitName, "aluminium");
   assert.throws(() => new Session(M, { refit: "none" }), /refit/i);
-  assert.deepEqual(s.tasks.map((t) => t.kind), ["dive", "pod", "escort"]);
+  assert.deepEqual(s.tasks.map((t) => t.kind), ["dive", "pod"]);
+  assert.ok(s.diver.seated && !s.diver.safe);
   assert.deepEqual(s.world.gates.map((g) => g.leg), [1, 1, 1]);
   assert.ok(s.world.gates.every((g) => g.quiz !== undefined), "every gate is a quiz gate");
   assert.equal(s.objective().kind, "stop");
@@ -115,78 +128,82 @@ test("a full run: what each job does to the drone, the diver and the clock", () 
   assert.equal(ev("quiz").length, 3);
   assert.equal(ev("pod-delivered").length, 1);
   assert.equal(ev("diver-safe").length, 1);
-  // the order of things
-  const t = (type) => ev(type)[0].t;
-  assert.ok(t("dived") < ev("quiz")[0].t && ev("quiz")[2].t < t("pod-delivered") && t("pod-delivered") < t("diver-safe") && t("diver-safe") < t("breach"));
+  // the order of things: up into the air pocket (a breach), the hand-over there, back into the
+  // pool (a second splash), out by the sea door (the last breach)
+  const t = (type) => ev(type)[0].t, last = (type) => ev(type).at(-1).t;
+  assert.ok(t("dived") < ev("quiz")[0].t && ev("quiz")[2].t < t("breach") && t("breach") < t("pod-delivered") && t("pod-delivered") === t("diver-safe"));
+  assert.ok(ev("splash").length === 2 && t("pod-delivered") < last("splash") && last("splash") < last("breach"));
   // the pod: 2.0 kg off in the air, and the drone 0.43 kg heavier in the water (§5.2)
   const pod = ev("pod-delivered")[0];
   assert.ok(Math.abs((pod.before - pod.after) / 9.81 - waterFacts().heavier) < 1e-6, `${pod.before} -> ${pod.after} N`);
   assert.equal(s.player.podAboard, false);
-  // the diver stays on the cave's line and ends at the foot of the shaft (or above it, on the stop)
+  // the diver sits on the ledge, safe
   assert.ok(s.diver.safe);
-  assert.ok(s.diver.s >= s.diver.sEnd);
-  // it ended landed on the yacht's helideck
+  assert.deepEqual(s.diver.pos, CAVE.pocket.seat);
+  // it ended landed on the boat's deck
   assert.equal(s.player.status, STATUS.DELIVERED);
   assert.ok(Math.hypot(s.player.flight.pos.x - s.world.finish.x, s.player.flight.pos.z - s.world.finish.z) < 7);
-  // the dive cooled the motors: the air leg is the hot part, the sea brings them down
+  // the sea holds the motors: swimming flat out (30 A) they settle near RC-4's 56 °C,
+  // where the short hop left them (in the hot air they would climb on to the limit)
   const h = s.player.history;
   const atDive = h.find((x) => x.t >= t("dived")).temps[2], later = h.find((x) => x.t >= t("dived") + 30).temps[2];
-  assert.ok(later < atDive, `motor ${atDive} -> ${later}`);
-  assert.ok(r.dive.maxDepth > 30 && r.dive.maxDepth < 36, `deepest ${r.dive.maxDepth} m (the cave's sump is at 33 m)`);
+  assert.ok(later < 60 && Math.abs(later - atDive) < 4, `motor ${atDive} -> ${later}`);
+  assert.ok(r.dive.maxDepth > 29 && r.dive.maxDepth < 36, `deepest ${r.dive.maxDepth} m (the tunnel runs at 30-32 m)`);
   // the First Law holds over the whole flight, latent heat included
   assert.ok(Math.abs(s.player.energyResidual) < 1e-3, `${s.player.energyResidual} J`);
 });
 
-test("you can't skip the rescue: landing on the yacht before the escort ends nothing", () => {
+test("you can't skip the rescue: landing on the boat before the hand-over ends nothing", () => {
   const s = new Session(M);
   const p = s.player, f = p.flight;
-  // put the drone on the helideck, landed, with the jobs not done
+  // put the drone on the deck, landed, with the jobs not done
   f.pos = { x: s.world.finish.x, y: s.world.finish.roof, z: s.world.finish.z }; f.airborne = false; p.status = STATUS.LANDED;
   for (let i = 0; i < 120; i++) s.step({});
   assert.notEqual(p.status, STATUS.DELIVERED);
   assert.equal(s.done, false);
 });
 
-test("the pod is handed over only beside the diver, slow, for 3 s", () => {
+test("the pod is handed over only beside the diver, slow, for 3 s (landed on the ledge or hovering)", () => {
   const s = new Session(M);
   const p = s.player, f = p.flight, dv = s.diver;
   s.playerRacer.taskIndex = 1; s.playerRacer.nextGate = 3;
-  p.mode = "water"; f.airborne = true; p.status = STATUS.FLYING;
-  // 6 m away: nothing
-  f.pos = { x: dv.pos.x + 6, y: dv.pos.y, z: dv.pos.z };
-  for (let i = 0; i < 4 / DT; i++) s.step({});
+  p.mode = "air"; f.airborne = true; p.status = STATUS.FLYING;
+  // in the pocket, 6 m away over the pool: nothing
+  f.pos = { x: dv.pos.x, y: dv.pos.y + 1, z: dv.pos.z + 6 }; f.vel = { x: 0, y: 0, z: 0 };
+  for (let i = 0; i < 4 / DT; i++) { f.pos = { x: dv.pos.x, y: dv.pos.y + 1, z: dv.pos.z + 6 }; f.vel = { x: 0, y: 0, z: 0 }; s.step({}); }
   assert.equal(s.playerRacer.taskIndex, 1);
-  // beside the diver, still: after 3 s
-  f.pos = { x: dv.pos.x + 2, y: dv.pos.y, z: dv.pos.z }; f.vel = { x: 0, y: 0, z: 0 };
+  // landed on the ledge beside the diver: after 3 s
+  f.pos = { x: dv.pos.x - 1.8, y: CAVE.pocket.ledge + 0.02, z: dv.pos.z + 1.6 }; f.vel = { x: 0, y: 0, z: 0 };
   let k = 0;
   for (; k < 5 / DT && s.playerRacer.taskIndex === 1; k++) s.step({});
   assert.equal(s.playerRacer.taskIndex, 2);
   assert.ok(Math.abs(k * DT - M.dive.hold) < 0.1, `${k * DT} s`);
-  assert.equal(dv.state, "following");
+  assert.equal(p.flight.airborne, false, "it stood on the ledge");
+  assert.ok(dv.safe && s.dive.safeAt !== null);
 });
 
-test("the diver follows along the line, never faster than the scooter, and waits for the drone", () => {
-  const s = new Session(M);
-  const p = s.player, f = p.flight, dv = s.diver;
-  s.playerRacer.taskIndex = 2; s.playerRacer.nextGate = 3; dv.rescue();
-  p.mode = "water"; f.airborne = true; p.status = STATUS.FLYING;
-  const s0 = dv.s;
-  // the drone jumps 30 m ahead along the line: the diver follows at most `speed` m/s
-  const ahead = dv.pointAt(s0 + 30);
-  f.pos = { ...ahead }; f.vel = { x: 0, y: 0, z: 0 };
-  s.step({});
-  assert.ok(p.swimCap === M.dive.speed, "too far ahead: the drone is held to the diver's speed");
-  for (let i = 0; i < 60; i++) s.step({});
-  assert.ok(Math.abs(dv.s - s0 - M.dive.speed * 61 * DT) < 0.05, `${dv.s - s0}`);
-  // every point the diver is at lies on the cave's line
-  for (let i = 0; i < 600; i++) { s.step({}); }
-  assert.ok(dv.s <= s0 + 30 - M.dive.follow + 1e-9, "never past the drone's light");
-  // the drone goes back toward the chamber: the diver stays where it is
-  const at = dv.s;
-  f.pos = { ...dv.pointAt(s0) };
-  for (let i = 0; i < 120; i++) s.step({});
-  assert.equal(dv.s, at);
-  assert.equal(p.swimCap, Infinity);
+test("the air pocket: the drone surfaces in it, its air is the cave's (33 °C, saturated: no evaporation), hovering there heats the motors", () => {
+  const { session: s } = diveFly(M, { ...STYLES.quick, seed: SEEDS[0] });
+  const pk = s.player.history.filter((h) => h.medium === "air" && h.t > s.dive.divedAt + 1);
+  // the samples in the cave's air: its 33 °C, saturated (the rates' own record)
+  const cave = s.player.history.filter((h) => h.t > s.events.find((e) => e.type === "breach").t && h.t < s.dive.podAt);
+  assert.ok(cave.length >= 3 && pk.length >= 3);
+  // the model's rates in the pocket (re-derived): its air at the sea's 33 °C and RH 100 %
+  const d = new HybridDroneSim({ refit: "filled", ambient: M.ambient, payload: M.payload });
+  const W = s.world, P = CAVE.pocket;
+  d.flight.pos = { x: P.x, y: 2, z: P.z }; d.flight.airborne = true; d.status = STATUS.FLYING;
+  for (let i = 0; i < 60; i++) d.step({}, DT, W);
+  d.flushThermal();
+  assert.ok(d.inCave && inAirPocket(d.flight.pos));
+  assert.equal(d.lastRates.motor_environment_C, 33);
+  assert.equal(d.lastRates.air_relative_humidity, 1);
+  assert.equal(d.lastRates.motor_latent_W, 0, "a wet motor at the air's temperature or under it cannot evaporate into saturated air");
+  // in the open air over the sea, the same drone: the hot air of the level
+  const o = new HybridDroneSim({ refit: "filled", ambient: M.ambient, payload: M.payload });
+  o.flight.pos = { x: BREACH.x, y: 4, z: BREACH.z }; o.flight.airborne = true; o.status = STATUS.FLYING;
+  for (let i = 0; i < 60; i++) o.step({}, DT, W);
+  o.flushThermal();
+  assert.ok(!o.inCave && Math.abs(o.lastRates.motor_environment_C - M.ambient) < 1e-9);
 });
 
 // ---------------------------------------------------------------- the pilots (measured)
@@ -196,33 +213,33 @@ test("keyboard pilots: quick and sloppy rescue the diver on every seed; the quic
     const r = kbRun(M, { ...style, seed });
     assert.equal(r.status, "delivered", `${name}/${seed}: ${JSON.stringify(r.failure)}`);
     assert.equal(r.quizCorrect, 3);
-    if (name === "quick") assert.equal(r.bumps, 0, `${name}/${seed}`);
-    else assert.ok(r.bumps <= 2, `${name}/${seed} bumps ${r.bumps}`);
-    // measured (2026-12-03, the compact map, the drone pitching over to swim: physics/swim.js SW2-SW7):
-    // quick 211.1-212.1 s, sloppy 215.1-220.2 s of sim time (before the honest attitude, swimming
-    // level at 2.5 m/s: quick 171.5-171.9 s, sloppy 174.9-181.7 s)
-    assert.ok(r.time > 195 && r.time < 235, `${name}/${seed}: ${r.time} s`);
-    // and on the wall clock, with the fast-forward after the last gate: quick 152-153 s, sloppy 156-161 s
-    assert.ok(r.wall > 130 && r.wall < 175 && r.wall < r.time - 40, `${name}/${seed}: wall ${r.wall} s`);
-    // the time star (par 3:36) is the quick pilot's; a sloppy one may miss it
+    // (a knock: the rock of the squeeze or the pocket, or a hard entry into its pool)
+    if (name === "quick") assert.ok(r.bumps <= 1, `${name}/${seed} bumps ${r.bumps}`);
+    else assert.ok(r.bumps <= 6, `${name}/${seed} bumps ${r.bumps}`);
+    // measured (2026-12-03, Atlantis, the air pocket, the autopilot fast-forward at x6):
+    // quick 188-189 s, sloppy 200-204 s of sim time
+    assert.ok(r.time > 175 && r.time < 230, `${name}/${seed}: ${r.time} s`);
+    // and on the wall clock (the slow-water card aside): quick 126-128 s, sloppy 139-141 s
+    assert.ok(r.wall > 110 && r.wall < 165 && r.wall < r.time - 50, `${name}/${seed}: wall ${r.wall} s`);
+    // the time star (par 3:15) is the quick pilot's; a sloppy one may miss it
     if (name === "quick") assert.ok(r.stars[2].earned, `${name}/${seed}: ${r.time} s over the par`);
-    // the motors run hottest on the short air leg: 57-58 °C at the dive
+    // the motors run hottest swimming flat out: 56 °C
     assert.ok(peak(r, "Motor") > 52 && peak(r, "Motor") < 62, `${name}/${seed}: motor ${peak(r, "Motor")}`);
     assert.ok(r.stars[0].earned && r.stars[1].earned, `${name}/${seed}`);
   }
 });
 
-test("Dubai air is the danger: loitering before the dive cooks the sealed motors", () => {
-  // flown straight out, the short hop keeps the motor star (57-58 °C);
-  // 40 s of hovering first costs it (they reach 73.5 °C; 30 s: 70.8 °C)
-  const r40 = kbRun(M, { ...STYLES.quick, seed: SEEDS[0], loiter: 40 });
-  assert.equal(r40.status, "delivered");
-  assert.ok(!r40.stars[1].earned && peak(r40, "Motor") > 72, `motor ${peak(r40, "Motor")}`);
-  // a minute and a quarter: the motors cut out over the sea, before the dive (at 1:31)
-  const r75 = kbRun(M, { ...STYLES.quick, seed: SEEDS[0], loiter: 75 });
-  assert.equal(r75.status, "overheated");
-  assert.equal(r75.failure.component, "Motor");
-  assert.ok(r75.failure.t > 80 && r75.failure.t < 100 && r75.dive.divedAt === null, `${r75.failure.t}`);
+test("the hot air is the danger: loitering before the dive cooks the sealed motors", () => {
+  // flown straight out, the short hop keeps the motor star (56 °C, swimming);
+  // 50 s of hovering first costs it (they reach 71 °C; 40 s: 68 °C)
+  const r50 = kbRun(M, { ...STYLES.quick, seed: SEEDS[0], loiter: 50 });
+  assert.equal(r50.status, "delivered");
+  assert.ok(!r50.stars[1].earned && peak(r50, "Motor") > 70.5, `motor ${peak(r50, "Motor")}`);
+  // a minute and 40 s: the motors cut out over the sea, before the dive (at 1:48)
+  const r100 = kbRun(M, { ...STYLES.quick, seed: SEEDS[0], loiter: 100 });
+  assert.equal(r100.status, "overheated");
+  assert.equal(r100.failure.component, "Motor");
+  assert.ok(r100.failure.t > 95 && r100.failure.t < 120 && r100.dive.divedAt === null, `${r100.failure.t}`);
   // and straight up from the pad, hovering: 80 °C in about the 98 s of the spec (RC-7), a little later with the climb
   const s = new Session(M);
   while (!s.done && s.time < 300) s.step({ climb: s.player.flight.pos.y < 20 ? 1 : 0 });
@@ -244,7 +261,7 @@ test("the refit kits: aluminium and fans finish; unfilled potting can't swim fla
   // a pilot who eases off when the motors near their limit gets there, slowly
   const eased = kbRun(M, { ...STYLES.quick, seed: SEEDS[0], refit: "unfilled" });
   assert.equal(eased.status, "delivered");
-  // (measured 6:13; the standard kit takes 3:32)
+  // (measured 4:55; the standard kit takes 3:10)
   assert.ok(eased.time > 240 && eased.time < M.timeLimit, `${eased.time} s`);
 });
 
@@ -258,36 +275,53 @@ test("a hard water entry is a knock; a slow one is not", () => {
   assert.ok(s.events.some((e) => e.type === "splash" && e.hard));
 });
 
-// ---------------------------------------------------------------- fast-forward (sim/warp.js)
+// ---------------------------------------------------------------- fast-forward on autopilot (sim/warp.js)
 
-test("fast-forward: off until the last gate; on for the long swims; off for the hand-over, the breach and the landing", () => {
-  const s = new Session(M), pilot = new DivePilot({ ...STYLES.quick, seed: SEEDS[0] });
+// The keyboard pilot's run with the fast-forward left on: every step,
+// whether it played fast (the autopilot flying) and where things were.
+function ffRun(seed = SEEDS[0]) {
+  const s = new Session(M), pilot = new DivePilot({ ...STYLES.quick, seed }), auto = new DivePilot({ react: 0.15, yawTol: 5, seed: 1, assist: true });
   const log = [];
   while (!s.done && s.time < 400) {
-    const st = fastForwardState(s), o = s.objective();
-    log.push({ t: s.time, on: st.on, reason: st.reason, job: o.kind === "stop" ? o.task.kind : o.kind, mode: s.player.mode, depth: -s.player.flight.pos.y, gate: s.playerRacer.nextGate });
-    s.step(pilot.input(s));
+    const st = fastForwardState(s), o = s.objective(), p = s.player;
+    const g = o.kind === "gate" ? o.gate : null;
+    const a = auto.input(s), b = pilot.input(s);
+    log.push({ t: s.time, on: st.on, reason: st.reason, segment: st.segment, job: o.kind === "stop" ? o.task.kind : o.kind, mode: p.mode, depth: -p.flight.pos.y, gate: s.playerRacer.nextGate, plane: g ? toGatePlane(g, p.flight.pos) : null, pos: { ...p.flight.pos } });
+    s.step(st.on ? a : b);
   }
+  return { s, log };
+}
+
+test("fast-forward: real time until the first gate is passed and in the air; on autopilot for the long swims; real time before every quiz ring, for the hand-over and the breach", () => {
+  const { s, log } = ffRun();
   assert.equal(s.result.status, "delivered");
-  const lastGate = s.events.filter((e) => e.type === "quiz")[2].t, pod = s.events.find((e) => e.type === "pod-delivered").t;
-  const breach = s.events.find((e) => e.type === "breach").t, safe = s.events.find((e) => e.type === "diver-safe").t;
-  // never before the last gate is behind the drone, never in the air
-  assert.ok(log.every((x) => !x.on || (x.t >= lastGate - 1e-9 && x.mode === "water")));
-  assert.ok(log.filter((x) => x.gate < 3).every((x) => x.reason === "gates" || x.reason === "level" || x.reason === "air"));
-  // on soon after the last gate, on the swim to the diver
-  assert.ok(log.find((x) => x.t > lastGate + 0.5)?.on, "on after the last gate");
-  // real time for the hand-over: within 15 m of the diver, until the pod is handed over
-  const hand = log.filter((x) => x.t > pod - 3 && x.t < pod);
-  assert.ok(hand.length > 100 && hand.every((x) => !x.on && x.reason === "hand-over"));
-  // on again for the escort and the shaft, off for the breach (the last 10 m) and the landing
-  assert.ok(log.filter((x) => x.t > pod + 1 && x.t < safe).every((x) => x.on));
-  assert.ok(log.filter((x) => x.job === "finish" && x.mode === "water" && x.depth < 10).every((x) => !x.on));
+  const quiz = s.events.filter((e) => e.type === "quiz").map((e) => e.t), pod = s.events.find((e) => e.type === "pod-delivered").t;
+  const breach = s.events.filter((e) => e.type === "breach").at(-1).t;
+  // never before the first gate is passed, never in the air
+  assert.ok(log.every((x) => !x.on || (x.t >= quiz[0] - 1e-9 && x.mode === "water")));
+  assert.ok(log.filter((x) => x.t < quiz[0]).every((x) => !x.on));
+  // on soon after the first gate, on the swim to the second
+  assert.ok(log.find((x) => x.t > quiz[0] + 0.5)?.on, "on after the first gate");
+  // before each later quiz ring: real time from its reading distance on (top speed x the question's reading time)
+  for (const k of [1, 2]) {
+    const q = s.questions[k], zone = makeSwim({ P: dubaiParams(), refit: REFITS.filled }).maxSpeed * quizLead(q);
+    const near = log.filter((x) => x.gate === k && x.plane !== null && x.plane < zone);
+    assert.ok(near.length > 100 && near.every((x) => !x.on && x.reason === "quiz"), `gate ${k}`);
+  }
+  // real time through the squeeze, up into the pocket, the hand-over and everything after it
+  const sq = M.dive.squeeze;
+  const inSq = log.filter((x) => x.job === "pod" && x.mode === "water" && (() => { const q = polylineDist3(x.pos.x, x.pos.y, x.pos.z, M.dive.line); return q.d < 3 && q.s > sq.s0 && q.s < sq.s1; })());
+  assert.ok(inSq.length > 60 && inSq.every((x) => !x.on && x.reason === "squeeze"), `${inSq.length} steps in the squeeze`);
+  assert.ok(log.filter((x) => x.job === "pod" && x.mode === "water" && x.depth < 8).every((x) => !x.on));
+  assert.ok(log.filter((x) => x.t > pod - 5).every((x) => !x.on), "the pocket, the pool, the sea door, the breach and the landing: real time");
   assert.ok(log.filter((x) => x.t > breach).every((x) => !x.on));
+  // the stretches it names
+  assert.deepEqual([...new Set(log.filter((x) => x.on).map((x) => x.segment))], ["gate-1", "gate-2", "pod"]);
   // hot motors: real time, whatever the job
   const h = new Session(M);
-  h.playerRacer.nextGate = 3; h.playerRacer.taskIndex = 2; h.diver.rescue();
+  h.playerRacer.nextGate = 3; h.playerRacer.taskIndex = 1;
   const p = h.player; p.mode = "water"; p.flight.airborne = true; p.status = STATUS.FLYING;
-  Object.assign(p.flight.pos, h.diver.pointAt(h.diver.s + 6));
+  Object.assign(p.flight.pos, CAVE.line[1]);           // at the cave's portal
   assert.ok(fastForwardState(h).on);
   const lim = p.margins().find((m) => m.label === "Motor");
   p.y[lim.index] += lim.margin - 3;                   // 3 °C under the limit
@@ -296,8 +330,56 @@ test("fast-forward: off until the last gate; on for the long swims; off for the 
   for (const m of MISSIONS.filter((x) => !x.aquatic)) assert.equal(fastForwardState(new Session(m)).on, false);
 });
 
+test("the autopilot never picks an answer: no step it flies crosses a quiz gate, and it hands back with the question's full reading time", () => {
+  for (const seed of SEEDS) {
+    const { s, log } = ffRun(seed);
+    assert.equal(s.result.status, "delivered");
+    for (let i = 1; i < log.length; i++) if (log[i - 1].on) assert.equal(log[i].gate, log[i - 1].gate, `seed ${seed}: a gate passed on autopilot at ${log[i].t}`);
+    // and it stays short of every ring: at hand-over the drone is the gate's reading distance from its plane, or more
+    for (const k of [1, 2]) {
+      const last = log.filter((x) => x.on && x.gate === k).pop();
+      assert.ok(last && last.plane > quizZone(s, s.world.gates[k]) - 0.1, `seed ${seed} gate ${k}: ${last?.plane}`);
+      // from there to the ring at real time: at least the question's reading time on the wall clock
+      const passed = s.events.filter((e) => e.type === "quiz")[k].t;
+      assert.ok(passed - last.t >= quizLead(s.questions[k]), `seed ${seed} gate ${k}: ${(passed - last.t).toFixed(1)} s to read`);
+    }
+    // the drone never swims faster than the top speed the zone assumes
+    const vTop = s.player.swim.maxSpeed;
+    assert.ok(s.player.stats.maxSpeed === undefined || log.length > 0);
+    for (let i = 1; i < log.length; i++) if (log[i].mode === "water" && log[i].depth > 1) { const a = log[i - 1].pos, b = log[i].pos; assert.ok(Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) / DT <= vTop + 0.05, `${seed}: ${(Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) / DT).toFixed(2)} m/s at ${log[i].t}`); }
+  }
+});
+
+test("steering hands back: any stick at fast-forward plays real time, for the rest of that stretch; the next re-arms once the sticks are let go; Z toggles", () => {
+  const { s, log } = ffRun();
+  // a session paused in the middle of the autopilot's swim to the second gate
+  const t = log.find((x) => x.on && x.segment === "gate-1").t + 2;
+  const h = new Session(M), pilot = new DivePilot({ ...STYLES.quick, seed: SEEDS[0] }), auto = new DivePilot({ react: 0.15, yawTol: 5, seed: 1, assist: true });
+  while (h.time < t - 1e-9) { const st = fastForwardState(h), a = auto.input(h), b = pilot.input(h); h.step(st.on ? a : b); }
+  const ff = new FastForward();
+  assert.equal(ff.update(h, {}, 1 / 60).on, false, "not armed: the slow-water card comes first");
+  ff.armed = true;
+  assert.equal(ff.update(h, {}, 1 / 60).on, true);
+  // a touch of the stick: real time at once, and it stays the player's for this stretch
+  assert.equal(ff.update(h, { yaw: 0.3 }, 1 / 60).on, false);
+  for (let i = 0; i < 180; i++) assert.equal(ff.update(h, {}, 1 / 60).on, false, "held off for the stretch");
+  // the next stretch (past the second gate): the autopilot again, after the sticks rest FF_RELEASE s
+  h.playerRacer.nextGate = 2;
+  const g2 = h.world.gates[2];
+  Object.assign(h.player.flight.pos, { x: g2.center.x - g2.normal.x * 40, y: g2.center.y, z: g2.center.z - g2.normal.z * 40 });
+  assert.equal(fastForwardState(h).segment, "gate-2");
+  ff.still = 0;
+  assert.equal(ff.update(h, {}, FF_RELEASE / 2).on, false, "sticks only just let go");
+  assert.equal(ff.update(h, {}, FF_RELEASE).on, true);
+  // Z: off, and off it stays; Z again: on
+  ff.toggle();
+  assert.equal(ff.update(h, {}, 1).on, false);
+  ff.toggle();
+  assert.equal(ff.update(h, {}, 1).on, true);
+});
+
 test("fast-forward changes only the playback: the same steps give the same flight, and the clock is sim time", () => {
-  // the same pilot played back at 1x and at 4x, one rendered frame at a time (60 fps)
+  // the same pilot played back at 1x and at FF_RATE, one rendered frame at a time (60 fps)
   const fly = (rate) => {
     const s = new Session(M), pilot = new DivePilot({ ...STYLES.quick, seed: SEEDS[0] });
     let acc = 0, frames = 0;
@@ -311,11 +393,30 @@ test("fast-forward changes only the playback: the same steps give the same fligh
   assert.deepEqual(b.s.events.map((e) => [e.type, e.t]), a.s.events.map((e) => [e.type, e.t]));
   assert.equal(b.s.player.energyResidual, a.s.player.energyResidual);
   assert.ok(Math.abs(a.frames / b.frames - FF_RATE) < 0.01, `${a.frames} / ${b.frames} frames`);
-  // the result's time is the sim time, not the wall clock
-  const { result: r } = diveFly(M, { ...STYLES.quick, seed: SEEDS[0] });
+  // with the autopilot flying the fast stretches: the same physics (the First Law holds, thrust along
+  // the rotor axis), the result's time is the sim time, and the wall clock is shorter
+  const { session, result: r } = diveFly(M, { ...STYLES.quick, seed: SEEDS[0] });
   const { result: r0 } = diveFly(M, { ...STYLES.quick, seed: SEEDS[0], ff: false });
-  assert.equal(r.time, r0.time);
-  assert.ok(Math.abs(r0.wall - r0.time) < 0.05 && r.wall < r.time - 40, `${r.wall} of ${r.time} s`);
+  assert.equal(r.status, "delivered"); assert.equal(r0.status, "delivered");
+  assert.ok(Math.abs(session.player.energyResidual) < 1e-3);
+  assert.equal(r.time, session.time);
+  assert.ok(Math.abs(r0.wall - r0.time) < 0.05 && r.wall < r.time - 50, `${r.wall} of ${r.time} s`);
+  assert.ok(r.ffTime > 50, `${r.ffTime} s of sim time on autopilot`);
+});
+
+test("the slow-water card: its numbers are the swim model's (top speed, drag = all four motors' 30 A thrust, density ratio)", () => {
+  const f = slowWaterFacts(), sw = makeSwim({ P: dubaiParams(), refit: REFITS.filled });
+  // re-derived: drag at the top speed along the rotor axis equals all the thrust there is
+  assert.ok(Math.abs(f.v - sw.maxSpeed) < 1e-12 && Math.abs(f.v - 1.80) < 0.01);
+  assert.ok(Math.abs(0.5 * seaRho(DUBAI) * SWIM.cdAVertical * f.v ** 2 - 4 * sw.Tmax) < 1e-9);
+  assert.ok(Math.abs(f.dragWater - 165.86) < 0.01 && Math.abs(f.thrust - f.dragWater) < 1e-9);
+  assert.ok(Math.abs(f.ratio - seaRho(DUBAI) / makeParams().system.air_density) < 1e-12 && Math.round(f.ratio) === 865);
+  assert.ok(Math.abs(f.dragDouble / f.dragWater - 4) < 1e-12 && Math.abs(f.powerDouble / f.powerWater - 8) < 1e-12);
+  assert.equal(f.amps, 30);
+  const c = slowWaterCard({ rate: FF_RATE });
+  assert.equal(c.stat.value, "166"); assert.equal(c.stat.unit, "N");
+  assert.match(c.body, /865× denser/); assert.match(c.body, /1\.8 m\/s/); assert.match(c.body, /30 A/); assert.match(c.body, new RegExp(`×${FF_RATE}`));
+  assert.deepEqual(c.fig.rows.map((r) => Math.round(r.value)), [0, 166, 663]);
 });
 
 // ---------------------------------------------------------------- the quiz, the cards, the coaching
@@ -347,15 +448,16 @@ test("the water quiz: every answer re-derived from the spec's numbers (§11.3)",
   }
 });
 
-test("the cards: the refit's 98 s to 80 °C in Dubai air (RC-7), 45 s from 80 to 45 °C in the sea (RC-5)", () => {
+test("the cards: the refit's 112 s to 80 °C in the 41.9 °C air (RC-7), 51 s from 80 to 45 °C in the sea (RC-5)", () => {
   const cards = didYouKnow(M);
   assert.deepEqual(cards.map((c) => c.key), ["sealed", "sea-sink", "same-current"]);
   const sealed = cards[0].nums, sea = cards[1].nums;
-  assert.ok(Math.abs(sealed.tHit - 98) < 1, `${sealed.tHit}`);
-  assert.ok(Math.abs(sea.t45 - 44.6) < 0.6, `${sea.t45}`);
+  // (the potted motor node carries the epoxy's 11 J/K, spec W18)
+  assert.ok(Math.abs(sealed.tHit - 112.2) < 1, `${sealed.tHit}`);
+  assert.ok(Math.abs(sea.t45 - 51.1) < 0.6, `${sea.t45}`);
   assert.ok(sealed.herEnd < 80, "her open drone never reaches the limit hovering");
   assert.ok(sea.airEnd > 75, "in still air it barely cools in two minutes");
-  // re-derived by another route: the refit hovering, the spec's own closed form is 98 s
+  // re-derived by another route: the refit hovering, the spec's own closed form is 112 s
   const cfg = makeAquaticModel({ P: dubaiParams(), refit: REFITS.filled });
   const rows = simulateHybrid([["air", 120, hoverThrottle(refitMass(REFITS.filled))]], cfg, { dt: 0.1, outputStep: 0.1 });
   const hit = rows.find((r) => r.y[2] >= 80).t;
@@ -366,7 +468,7 @@ test("the cards: the refit's 98 s to 80 °C in Dubai air (RC-7), 45 s from 80 to
 });
 
 test("the coaching: each water situation gets its line, and only then", () => {
-  const base = { phase: "water", job: "gate", motorMargin: 20, motorT: 60, motorLim: 80, overSea: true, alt: 10, sink: 0, entryG: 0, floating: false, ballast: "blow", fill: 0, tankKg: 0, net: 2, netBlown: 2, depth: 15, diverGap: 0, leadMax: 10, wet: false };
+  const base = { phase: "water", job: "gate", motorMargin: 20, motorT: 60, motorLim: 80, overSea: true, alt: 10, sink: 0, entryG: 0, floating: false, ballast: "blow", fill: 0, tankKg: 0, net: 2, netBlown: 2, depth: 15, pocket: false, landed: false, wet: false };
   assert.equal(diveCoach(base), null);
   assert.equal(diveCoach({ ...base, phase: "air", job: "dive", alt: 4, sink: 3.5, entryG: 9 })?.id, "entry-fast");
   assert.equal(diveCoach({ ...base, phase: "air", job: "dive", alt: 4, sink: 1.5 }), null);
@@ -378,8 +480,11 @@ test("the coaching: each water situation gets its line, and only then", () => {
   assert.equal(diveCoach({ ...base, job: "out", depth: 10 })?.id, "breach");
   assert.match(diveCoach({ ...base, job: "out", depth: 10, netBlown: -2 }).why, /Too heavy to float/);
   assert.equal(diveCoach({ ...base, job: "out", ballast: "flood", fill: 0.5, tankKg: 0.2 })?.id, "blow-before-breach");
-  assert.equal(diveCoach({ ...base, job: "escort", diverGap: 12 }), null, "held to the diver's speed: no line");
-  assert.equal(diveCoach({ ...base, job: "escort", diverGap: 16 })?.id, "diver-behind");
+  assert.notEqual(diveCoach({ ...base, job: "out", ballast: "flood", fill: 0.5, tankKg: 0.2, doorOut: false })?.id, "blow-before-breach", "under the stack it stays flooded to get down to the door");
+  // the air pocket: hovering there heats the motors (land on the ledge); landed, nothing; no wet-exit line in its saturated air
+  assert.equal(diveCoach({ ...base, phase: "air", job: "pod", pocket: true, landed: false })?.id, "pocket-land");
+  assert.equal(diveCoach({ ...base, phase: "air", job: "pod", pocket: true, landed: true }), null);
+  assert.equal(diveCoach({ ...base, phase: "air", job: "out", pocket: true, wet: true }), null);
   assert.equal(diveCoach({ ...base, net: -4, ballast: "flood" })?.id, "heavy");
   assert.equal(diveCoach({ ...base, phase: "air", job: "land", wet: true })?.id, "wet-exit");
 });

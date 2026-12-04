@@ -1,10 +1,11 @@
 // ============================================================
 // The water level's own pieces, drawn (render only):
 //  - the dive marker: an orange buoy ring floating on the surface
-//  - the lost cave diver (sim/diver.js moves them): a diver in a black
+//  - the lost cave diver (sim/diver.js places them): a diver in a black
 //    drysuit with twin tanks, fins and a scooter, a light (its beam seen
-//    in the water), bubbles
-//  - the foot of the shaft: a column of light up to the blue hole
+//    in the water), bubbles; seated on the air pocket's ledge, upright,
+//    the lamp lighting the dome, no bubbles in the air
+//  - (shaftBeam: a column of light up a shaft; unused on the current map)
 //  - the quiz rings' bubbles: each underwater ring breathes a thin
 //    stream of bubbles up to the surface, so it reads from afar
 // ============================================================
@@ -90,12 +91,24 @@ export function createDiver() {
   const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
   const bub = new THREE.Points(geo, new THREE.PointsMaterial({ map: bubbleTex(), size: 0.09, transparent: true, depthWrite: false, color: 0xe8fbff }));
   bub.frustumCulled = false;
-  return { group: g, legs, light, bubbles: { points: bub, pos, age, n }, t: 0 };
+  return { group: g, legs, light, dpv, bubbles: { points: bub, pos, age, n }, t: 0 };
 }
 
 export function updateDiver(d, diver, dt, still) {
   d.t += dt;
   const g = d.group, p = diver.pos;
+  if (diver.seated) {
+    // in the air pocket: sitting up on the ledge's edge, legs over the pool,
+    // breathing slowly (no bubbles in air); the scooter's lamp lights the dome
+    g.position.set(p.x, p.y + 0.55, p.z);
+    g.rotation.set(-1.05 + 0.03 * Math.sin(d.t * 0.8), diver.heading(), 0);
+    d.legs.forEach((l, i) => { l.rotation.x = 1.0 + 0.06 * Math.sin(d.t * 0.9 + i); });
+    d.bubbles.points.visible = false;
+    const beam = g.getObjectByName("diver-beam"); if (beam) beam.visible = false;
+    if (d.dpv) d.dpv.visible = false;                               // (the scooter is laid down on the ledge)
+    if (d.light) { d.light.intensity = 16; d.light.distance = 16; }
+    return;
+  }
   g.position.set(p.x, p.y + 0.12 * Math.sin(d.t * 1.1), p.z);
   // lost: drifting upright-ish, slow kicks; following: flat, kicking
   const yaw = diver.heading();

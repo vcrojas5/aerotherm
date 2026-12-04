@@ -1,6 +1,6 @@
 # AeroTherm Aquatic Extension: Physics Specification
 
-**Status:** implemented in `aerotherm_model/aquatic.py` (Python, reference) and `game/src/physics/aquatic.js` (game port), tested by `tests/test_aquatic.py` and `game/test/aquatic.test.js`; no change to the validated model. Every number marked *computed* below is reproduced by `python -m analysis.aquatic_reference_cases` (§10.4) using Victoria's `parameters.py` and `model.py` unchanged. Corrections made while implementing are listed in §13.
+**Status:** implemented in `aerotherm_model/aquatic.py` (Python, reference) and `game/src/physics/aquatic.js` (game port), tested by `tests/test_aquatic.py`, `tests/test_aquatic_investigations.py`, `game/test/aquatic.test.js` and `game/test/diveParity.test.js` (the game's own recorded dives against the Python, §10.5); no change to the validated model. Every number marked *computed* below is reproduced by `python -m analysis.aquatic_reference_cases` (§10.4) using Victoria's `parameters.py` and `model.py` unchanged. Corrections made while implementing are listed in §13.
 **Scope owner:** Victoria Rojas, AME 310 (Prof. Anita Penkova), Fall 2026.
 **Units:** SI and °C, as in `parameters.py`.
 
@@ -43,7 +43,7 @@ From the 12/2 conversation (Prof. Penkova):
 - **Propulsion in air:** `propulsion(throttle)` interpolates the S1 table (no extrapolation). The flight assumptions F1–F8 (`game/src/physics/flight.js`) are unchanged.
 - **Heat generation in air:** Q_b = I²R_pack, Q_e = p(1−η_e), Q_m = p·η_e(1−η_m) with η_m = 0.75 and η_e = 0.97.
 - **Convection in air:** Saemi–Whitson–Benedict rotating-motor correlation [S19] and the heat-sink SSSF / ε-NTU model [S17]. With the fans removed, `heatsink_cooling` takes its existing passive branch (g = h_nat·A).
-- **Air properties:** her 25 °C set (ρ = 1.184 kg/m³ and so on), even in Dubai. The cost of keeping them is quantified in assumption W14.
+- **Air properties:** her 25 °C set (ρ = 1.184 kg/m³ and so on), even at the level's 41.9 °C. The cost of keeping them is quantified in assumption W14.
 - **First Law check:** the residual of the integrated balance (depleted = shaft + cooling + rejected + stored) must still close.
 
 ### 1.2 What is new
@@ -54,12 +54,14 @@ From the 12/2 conversation (Prof. Penkova):
 4. **Water-side convection** for each node (§3), plus a series sealing resistance (potting) on the motor and the hull path for the battery.
 5. **Evaporation states:** two extra state variables, the film mass on the motors and on the heat sinks, active after a wet exit (§6).
 6. **Hydrostatics:** buoyancy, ballast, depth and drag in water, for the swim dynamics (§5). This is not thermal, but it sets the thrust demand.
+7. **Per-step inputs beyond her throttle** (added 2026-12-03, §14): the motors **stopped in the air** (`MOTORS_STOPPED`, throttle exactly 0, the game's parked or bobbing drone; `model.propulsion` refuses 0, so `her_rates` builds the same equations from her component functions, checked key by key against `model.rates`), the **air around the drone for one step** (temperature and relative humidity, `AirInput` / `SurfaceInput`; a cave's air pocket is `cave_air()`: the sea's temperature, RH 100 %, W3), the **ballast pump's running fraction** (W17), and the **potting's heat capacity** in the motor node (W18).
 
 ### 1.3 Code layout (implemented)
 
 ```
 aerotherm_model/aquatic.py            imports parameters.py and model.py read-only
-    SeaParameters, MotorCircuitParameters, RefitParameters, WaterInput   dataclasses
+    SeaParameters, MotorCircuitParameters, RefitParameters, WaterInput, AirInput, SurfaceInput   dataclasses
+        MOTORS_STOPPED, cave_air(), her_rates (model.rates incl. stopped), potting_capacitance, capacitances(refit)
         DUBAI, DUBAI_FEBRUARY; CIRCUIT; REFIT, REFIT_UNFILLED, REFIT_FANS, REFIT_ALUMINIUM, NONE
     dubai_system()                          her SystemParameters at 41.9 C, heat-soaked
     seawater(t, S), psat_water, hfg_water   Sharqawy et al. 2010 [A8], ASHRAE [A9]
@@ -76,6 +78,11 @@ tests/test_aquatic.py                 §10.3
 analysis/aquatic_reference_cases.py   every computed number in this document (§10.4)
 game/test/make_aquatic_reference.py   writes aquatic_reference.json from aquatic.py
 game/test/aquatic.test.js             JS vs Python parity, like flightTest.test.js
+game/test/record_dives.mjs            records the game's own dives (4 kits) -> dive_inputs.json
+game/test/make_dive_reference.py      replays them through simulate_hybrid -> dive_reference.json
+game/test/diveParity.test.js          the game's stepping vs the Python, every second (§10.5)
+analysis/aquatic_investigations.py    AV3-AV13, AI4, AI8, AI9 -> results/aquatic_investigations/ (§10.6)
+tests/test_aquatic_investigations.py  the numbers those figures rely on
 ```
 
 The underwater point-mass dynamics (W9–W12) are `game/src/physics/swim.js`; `aquatic.js` provides their inputs (net buoyancy, drag, added mass, terminal speed, the current-limited thrust), and `game/src/sim/hybridDrone.js` switches the drone between `flight.js` in the air and `swim.js` under water and steps `stepHybrid` in the medium the drone is in (every 0.1 s, the step the port is validated at, with the inputs in between averaged). Seven game assumptions are added there, not in the thermal model (§5.7 gives the research and numbers behind SW2 and SW5–SW7): **SW1** the sticks command a velocity through the same first-order autopilot as F6 (τ = 0.6 s); **SW2** thrust acts only along the body's rotor axis, either way (fixed-pitch props, reversible with the 3D-mode ESCs W7 already assumes), so to swim the drone pitches its rotor axis over toward horizontal, as the Loon Copter swims [A1]; drag is quadratic in body axes (W10: C_dA,v = 0.10 m² along the rotor axis, 0.05 m² across it), so flat out, with the props and arms flat on to the flow, it swims at 1.8 m/s, not the 2.5 m/s of §5.4's level body; the thrust is limited by the 30 A rating (4 × 41.5 N, less the SW7 trim); **SW3** geometry from the gear bottom: buoyancy, added mass and water drag grow linearly over the 0.24 m wetted span and the props sit 0.31 m up (top-mounted), so the motors are cut 0.05 m above the water on a descent and restart once the props are R = 0.19 m deep (W8); **SW4** the piston-tank pump moves 20 ml/s (estimate) and only with its inlet wet; **SW5** the attitude follows the force the autopilot asks for at most 45 °/s, the props reversing to brake and to sink but not to swim, and eases to level under about 1 N of demand; **SW6** next to the surface it stays level and dives before it pitches over, so no prop is tilted into the ventilation zone; **SW7** the hydrostatic moment from the parts' centres of mass and buoyancy (the drone is top-heavy by about 2 cm), held by a differential thrust that is taken off the 30 A limit. Tests: `game/test/swim.test.js` (terminal speed, neutral hold, current limit, energy, entry, breach, mass, and the attitude: thrust along the axis, level holding depth, tan(pitch) = horizontal/vertical force, the rate limit, the centres and trim, the surface), `game/test/dive.test.js` (the level) and `game/test-browser/swimtilt.test.js` (the drawn attitude in Chrome).
@@ -86,9 +93,11 @@ The state vector keeps y[0..7] exactly as in `model.simulate`, with y[8] = film 
 
 ---
 
-## 2. Environment: Dubai air and Arabian (Persian) Gulf seawater
+## 2. Environment: the level's reference warm sea (Persian Gulf summer values)
 
-### 2.1 Air (level start: Palm Jumeirah, August afternoon)
+The water level is set at a fictional drowned Atlantis (the game's map, `game/src/locations/atlantis.js`). Its air and water are not a real place's: they are the level's reference conditions, the summer values of the Persian (Arabian) Gulf, the warmest, saltiest open sea, chosen to stress the refit (hot air for the sealed motors, warm water for the heat sinks). The sources below are the Dubai station records and Gulf surveys those values come from. In the game's cave air pocket (a dry chamber at sea level) the air is taken at the sea's temperature and saturated (`caveAir`, W3).
+
+### 2.1 Air (reference: Dubai, August afternoon)
 
 | Quantity | Value | Basis |
 |---|---|---|
@@ -445,14 +454,14 @@ Here h is the node's air-side h from her model: Saemi for the motor, the passive
 
 ### 6.2 Numbers (computed)
 
-- **Wet-bulb temperature of Dubai August air (41.9 °C, dew point 27.2 °C): 30.2 °C.** A wet part can cool **below** the air temperature until it dries.
-- **Motor** (h = 288 W/(m²K) at refit hover): at T_s = 45 °C, h_m = 0.270 m/s, m″ = 10.6 g/(m²s), q″_evap = 25.3 kW/m² (123 W on A_lat) against 0.89 kW/m² sensible. Locally, a 0.1 mm film **lasts 9.5 s at 45 °C and 3.6 s at 60 °C**. The whole motor holds 0.80 g (0.1 mm over its 80 cm² surface; 1.91 kJ, a 25 K drop at most), which evaporates through the 48 cm² A_lat conductance at the can temperature, so in the lumped model it lasts longer: **about 43 s** after the RC-8 exit.
+- **Wet-bulb temperature of the level's air (41.9 °C, dew point 27.2 °C, Dubai's August): 30.2 °C.** A wet part can cool **below** the air temperature until it dries.
+- **Motor** (h = 288 W/(m²K) at refit hover): at T_s = 45 °C, h_m = 0.270 m/s, m″ = 10.6 g/(m²s), q″_evap = 25.3 kW/m² (123 W on A_lat) against 0.89 kW/m² sensible. Locally, a 0.1 mm film **lasts 9.5 s at 45 °C and 3.6 s at 60 °C**. The whole motor holds 0.80 g (0.1 mm over its 80 cm² surface; 1.91 kJ, a 22 K drop at most of the 86 J/K potted node), which evaporates through the 48 cm² A_lat conductance at the can temperature, so in the lumped model it lasts longer: **about 44 s** after the RC-8 exit.
 - **Heat sink** (passive h = 5 W/(m²K), fans removed): at 50 °C, q″_evap = 628 W/m² against 41 W/m² sensible, **15×**. Because h is low, the sink's film evaporates slowly. A 0.1 mm film (1.19 g) lasts minutes and carries the ESC heat while it lasts.
 - **Retained water** (estimate): 0.05–0.2 mm on about 0.6 m² of wetted area gives **30–120 g (0.4–1.7 % of the mass)** and a hover-throttle change of +0.002 to +0.009. The weight effect is negligible. Capillary bridging between fins (s = 4.6 mm, a little under 2× the 2.7 mm capillary length of water) could hold more on the sinks (W16).
 
 ### 6.3 Effect on a mission (`simulate_hybrid`, §10.1 RC-8)
 
-After a 120 s swim, the motor limit (80 °C) in the second air leg arrives **137 s after exit with the film and 108 s without it, about 27 % more air time**. At 420 s the ESC is 47.4 °C with the film against 57.2 °C without (the sinks are still wet: 0.99 of their 1.19 g remain). Salt residue is left on the parts (not modelled).
+After a 120 s swim, the motor limit (80 °C) in the second air leg arrives **152 s after exit with the film and 124 s without it, about 23 % more air time** (the second leg run to 300 s; within RC-8's 150 s leg the wet motor peaks at 79.8 °C and never reaches the limit). At 420 s the ESC is 47.4 °C with the film against 57.2 °C without (the sinks are still wet: 0.99 of their 1.19 g remain). Salt residue is left on the parts (not modelled).
 
 ---
 
@@ -478,15 +487,15 @@ Note on the aluminium-and-pad option: a pad on the large face pulls heat **throu
 
 ## 8. The waterproof refit: components and honest trade-offs
 
-| # | Swap | Δmass | Thermal effect in air (Dubai, 0.694 throttle) | Thermal effect in water | Other trade-offs | Basis |
+| # | Swap | Δmass | Thermal effect in air (41.9 °C, 0.694 throttle) | Thermal effect in water | Other trade-offs | Basis |
 |---|---|---|---|---|---|---|
-| R1a | **Pot motors, filled epoxy** (k 1.0, 0.5 mm) | +40 g | R_seal 0.166 K/W: G_m 1.394 → 1.132 W/K; steady motor **82.0 → 91.3 °C**; time to 80 °C **161 → 98 s** | G_m 2.1–4.5 W/K; 80→45 °C in **45 s** | Required for seawater; potted stators are industry practice [A16] | computed; k cited [A18] |
-| R1b | Pot motors, unfilled epoxy (k 0.2) | +40 g | R_seal 0.83 K/W: steady motor **128 °C**; 80 °C in **67 s** | G_m ≈ 1.1 W/K | Cheaper but runs much hotter in air | computed; k cited [A19] |
+| R1a | **Pot motors, filled epoxy** (k 1.0, 0.5 mm) | +40 g | R_seal 0.166 K/W: G_m 1.394 → 1.132 W/K; steady motor **82.0 → 91.3 °C**; time to 80 °C **161 → 112 s** (with the potting's 11 J/K, W18) | G_m 2.1–4.5 W/K; 80→45 °C in **51 s** | Required for seawater; potted stators are industry practice [A16] | computed; k cited [A18] |
+| R1b | Pot motors, unfilled epoxy (k 0.2) | +40 g | R_seal 0.83 K/W: steady motor **128 °C**; 80 °C in **77 s** | G_m ≈ 1.1 W/K | Cheaper but runs much hotter in air | computed; k cited [A19] |
 | R2 | **Sealed ESC dry box** in the hull; fans removed; sinks through the end cap, fins wet | −80 g fans (box is the hull) | Her passive branch: G_sink **0.142 → 0.0596 W/K**; ESC reaches 85 °C at **328 s** (with fans: **550 s**) | G_sink 4.3–17 W/K; ESC 85→45 °C in **25 s** | Saves up to 1.9 W of fan power; no fan to corrode | her engine, computed |
 | R2b | Keep IP68-rated fans (not Noctua) | ≈0 (estimate) | Keeps her forced-air path | Fans must be stopped (an air fan in water stalls or overloads) | Corrosion, seals; no sourced IP68 fan data in her files | estimate |
 | R3a | **Acrylic hull 4″ × 300 mm** | +1110 g incl. flanges and caps | Battery G 0.258 → 0.174 W/K | Battery G 0.238 W/K (τ 105 min) | Light, see-through; rated 70–140 m | [A17], [A20] |
 | R3b | Aluminium hull 4″ × 298 mm | +260 g more than R3a | Same internal-air limit | Same, unless the battery is side-padded (§7) | Rated 400 m; heavier: hover throttle +≈0.020 (computed from the S1 thrust slope) | [A17], [A21] |
-| R4 | **Ballast piston tank 400 ml + pump** | +250 g | +≈0.020 hover throttle (already in the 0.6943) | 6 W while pumping (Loon [A1]); allows hover at zero rpm | Silent zero-rpm hover (no silt-out in caves); positive buoyancy as a failsafe; float-and-fly exit. **Power saving is small for this large-prop drone:** holding depth on thrust alone, without hull or tank, costs only **16.6 W** (§10.1 RC-3) | computed |
+| R4 | **Ballast piston tank 400 ml + pump** | +250 g | +≈0.020 hover throttle (already in the 0.6943) | 6 W while pumping (Loon [A1]; in the energy balance, W17: 120 J per full flood or blow); allows hover at zero rpm | Silent zero-rpm hover (no silt-out in caves); positive buoyancy as a failsafe; float-and-fly exit. **Power saving is small for this large-prop drone:** holding depth on thrust alone, without hull or tank, costs only **16.6 W** (§10.1 RC-3) | computed |
 | R5 | Keep 15×5 props (one set) | 0 | none | 56–290 rpm; needs a sensored/FOC ESC | Simplest (Loon, Naviator approach [A1, A2]) | §4.6 |
 | R5b | Dedicated small water props (second set or gearbox) | + a motor set or gearbox (not estimated) | Extra weight → hotter | Halves the current; rpm ×3.5–6 | Complexity; Naviator's dual layers also help the breach [A2] | §4.6 |
 | R6 | Prop guards (cave) | +≈200 g (estimate) | Hover throttle +≈0.016 | Protects props and line; more drag | Safety near the diver and the guideline | estimate |
@@ -497,7 +506,7 @@ Overall **the refit makes the drone worse in air and much better in water**: in 
 
 ---
 
-## 9. Assumptions W1–W16
+## 9. Assumptions W1–W18
 
 Each assumption gives a justification and its expected error or effect. F1–F8 from `flight.js` still apply in air.
 
@@ -505,7 +514,7 @@ Each assumption gives a justification and its expected error or effect. F1–F8 
 |---|---|---|---|
 | **W1** | Her air model (model.py, S1 table, η_m = 0.75, η_e = 0.97, air properties at 25 °C) is used unchanged in every air leg; the refit only changes masses, the fan count (passive) and adds R_seal and the hull path. | Engine of record; parity with the website. | Inherits her documented uncertainties; the refit terms are additive and testable. |
 | **W2** | Seawater properties from Sharqawy et al. Eq. 8, 9, 13, 22–23, 37, 54 at S = 40 g/kg; practical and absolute salinity treated as equal. | Recommended correlations [A8]. | ±0.1–3 % per property; S_A = 1.0047 S_P changes ρ by < 0.02 %. |
-| **W3** | Sea temperature is uniform with depth (33 °C), and the cave is in thermal equilibrium with the open water. | August Gulf water is well mixed to 28 m [A24]; the cave is fictional. | Design range 30–36 °C. Every water-side ΔT scales with (T_part − T_sea), so a ±3 K sea change moves the steady part temperatures by ±3 K. |
+| **W3** | Sea temperature is uniform with depth (33 °C), and the cave is in thermal equilibrium with the open water. A cave's air pocket is at the sea's temperature and saturated (RH 100 %, `cave_air()`), so a wet part there does not evaporate below the air temperature (wet-bulb = dry-bulb, 33.00 °C), and, with every part at or above 33 °C, nothing condenses. | August Gulf water is well mixed to 28 m [A24]; the cave is fictional. | Design range 30–36 °C. Every water-side ΔT scales with (T_part − T_sea), so a ±3 K sea change moves the steady part temperatures by ±3 K. |
 | **W4** | Prop C_T and C_Q are the same in water as in air (Reynolds similarity), with an uncertainty factor k_CT ∈ [0.73, 1]. | Blade Re 1.2×10⁵ vs 1.8×10⁵ (§4.1); Loon measured a 0.73 ratio [A1]. | Current per newton is uncertain by up to ~27–37 %; copper heat up to ×1.9 at worst. |
 | **W5** | Motor and ESC losses in water use the circuit model with k_cal = 1.643 and R_esc = 39.7 mΩ, calibrated for continuity at her hover point; I₀ is taken as constant with speed. | Constant efficiency is physically wrong when shaft power → 0 at finite torque. | k_cal ∈ [1, 1.643]: water motor heat −39 % to 0 %. The I₀ speed dependence is negligible below 300 rpm (iron loss < 0.5 W). |
 | **W6** | Motor water h = max(Becker rotation, Churchill–Bernstein crossflow at the induced velocity, Churchill–Chu natural at the can temperature) on her lateral area; Becker's Re taken as ωD²/(2ν). The swim speed's crossflow over the can is not added. | Becker was measured in water [A13]; her non-additive convention. | The Re definition changes h_rot by 1.6×, but G_m by only 10–23 % (10 % at the 30 A limit, 23 % at 0.5 m/s), because R_seal dominates. Becker's range is Pr 2.2–6.4: the February check (21 °C, Pr 7.0) is a mild extrapolation, which the model flags (`motor_correlation_in_range`). Ignoring the swim speed over the can is conservative (at 0.5 m/s it would raise G_m by about 40 %). |
@@ -516,9 +525,11 @@ Each assumption gives a justification and its expected error or effect. F1–F8 
 | **W11** | Added mass m_a = 0.5 ρ_w V ≈ 3.5 kg. | Sphere value; Berkeley's discrepancy note [A3]. | Affects acceleration only, not steady states. |
 | **W12** | Potting is a single 0.5 mm layer over the stator; the flooded gap's own resistance is neglected. | Industry practice [A16]; layer thickness is an estimate. | R_seal ∝ t; 0.25–1.0 mm gives 0.08–0.33 K/W with filled epoxy. |
 | **W13** | ESC heat in water is ∝ I_m² (conduction-dominated). | Calibrated to her 3 % at hover. | If switching (∝ I) dominates, water ESC heat is up to about 2× higher at 2–6 A, still < 3 W. |
-| **W14** | Air properties stay at her 25 °C values in Dubai. | Parity with the validated engine. | Real ρ at 41.9 °C is 1.105 (−6.7 %), so the true hover power is about +3.5 % (P ∝ ρ^{−1/2}) and the real air legs run slightly hotter than modelled. |
+| **W14** | Air properties stay at her 25 °C values in the level's 41.9 °C air. | Parity with the validated engine. | Real ρ at 41.9 °C is 1.105 (−6.7 %), so the true hover power is about +3.5 % (P ∝ ρ^{−1/2}) and the real air legs run slightly hotter than modelled. |
 | **W15** | No solar radiation and no avionics or hotel load (same as her model). | Model scope. | Under water the hotel load (lights, sonar, computer) **dominates** endurance, because propulsion takes only 5–28 W. A parked drone in the Dubai sun starts hotter than 41.9 °C. |
-| **W16** | Wet exit: a 0.1 mm film (nominal 1000 kg/m³) on the whole motor and sink surfaces (range 0.05–0.2 mm), set when a part leaves the water and cleared when it goes under; it evaporates through her convective conductance at the surface temperature (§6.1); no salt crust and no rise in film salinity; prop wash does not shed the motor film. | Order-of-magnitude film thickness; no published HAUV data. | The film delays the motor limit by +29 s (RC-8); it scales roughly linearly with film thickness. Upper bound for the motor (spin-off), possibly a lower bound for the sink (capillary bridging). |
+| **W16** | Wet exit: a 0.1 mm film (nominal 1000 kg/m³) on the whole motor and sink surfaces (range 0.05–0.2 mm), set when a part leaves the water and cleared when it goes under; it evaporates through her convective conductance at the surface temperature (§6.1); no salt crust and no rise in film salinity; prop wash does not shed the motor film. | Order-of-magnitude film thickness; no published HAUV data. | The film delays the motor limit by +28 s (RC-8, 124 → 152 s after exit; AV12: +30 / −15 s at 0.2 / 0.05 mm); it scales roughly linearly with film thickness. Upper bound for the motor (spin-off), possibly a lower bound for the sink (capillary bridging). |
+| **W17** | Ballast pump: **6 W while it runs** (Loon's pump [A1]), the fraction of each step it runs given by the game (SW4: 20 ml/s, inlet wet). It draws from the battery (raising the current and the pack's I²R); the pump sits in the flooded tank outside the hull, so its whole draw, motor heat and hydraulic work (≤ p·V̇ = 2.1 W at 10.5 m), leaves to the sea at once and is counted in the rejected heat: no node is heated. | Loon's measured pump power; the tank is outside the hull (§5.2 budgets its mass as an outside solid). | Thermally negligible: a full 400 ml flood or blow is 20 s and 120 J; the battery's I²R rises from 0.7 to 3.2 mW at a 0.5 m/s swim. Energetically not: while it runs it doubles a 0.5 m/s swim's draw (5.4 → 11.4 W). |
+| **W18** | Potting heat capacity: the **10 g of epoxy per motor** (§5.1) at **c_p = 1100 J/(kg K)** adds **11 J/K (+14.7 %)** to the motor node (her 75 J/K). It is lumped with the stator: the layer's own time constant R_seal·C_pot = 0.166 × 11 = 1.8 s is far below the potted motor's 76 s in air. | Cited epoxy potting compounds span 907–1400 J/(kg K) [A35, A36]; 1100 is mid-range (estimate). | Refit motor to 80 °C in 41.9 °C air: 98 → 112 s (110–116 s over the cited c_p range, AV12); water cool-down 80 → 45 °C: 44.6 → 51.1 s. |
 
 ---
 
@@ -551,40 +562,41 @@ Worked example (swim at 1 m/s): drag ½·1024.7·0.05·1.0² = 25.6 N, so 6.40 N
 **Even at the current limit, a part sustained at full current stays below its limit in water.**
 
 **RC-5 Cool-down after a dive** (props stopped, natural convection only, filled potting; `simulate_hybrid` from motor 80 °C, ESC 85 °C, sink 81 °C).
-- Motor 80 °C → 60 / 45 / 40 / 35 °C in **16.6 / 44.6 / 65.9 / 126 s**. At the start the can is at 59.3 °C, 21 K below the stator, so natural convection runs at h = 979 W/(m²K), not the 1190 it would have at 80 °C (§3.4). The prototype's 14.6 / 39.7 / 59.2 / 115 s evaluated h at the stator temperature.
+- Motor 80 °C → 60 / 45 / 40 / 35 °C in **19.1 / 51.1 / 75.6 / 144.5 s** (the potted motor node holds 86 J/K, her 75 J/K plus 11 J/K of epoxy, W18; without the epoxy's heat capacity it was 16.6 / 44.6 / 65.9 / 126 s, §13 row 18). AV3 (§10.6) reproduces these by quadrature of the same rejection to 2×10⁻⁵ s. At the start the can is at 59.3 °C, 21 K below the stator, so natural convection runs at h = 979 W/(m²K), not the 1190 it would have at 80 °C (§3.4). The prototype's 14.6 / 39.7 / 59.2 / 115 s evaluated h at the stator temperature.
 - Air comparison: her h_natural = 8 gives τ = 75/(8 × 0.00798) = 1174 s, so 80 → 45 °C at 41.9 °C ambient takes **2946 s (49 min)**.
 - ESC (from 85 °C, sink at 81 °C) → 60 / 45 / 35 °C in **11.8 / 24.7 / 56.6 s**. Her passive air ESC-plus-sink time constant is 740 s.
 
-**RC-6 Dubai air leg with her unchanged engine** (`model.simulate`, ambient and initial 41.9 °C).
+**RC-6 hot-air leg (41.9 °C) with her unchanged engine** (`model.simulate`, ambient and initial 41.9 °C).
 - Her mission profile (baseline drone): **passive fails** (ESC peak 98.7 °C); continuous fans pass (ESC 80.0 °C, motor 78.8 °C, only 1.2 K of motor margin); optimized passes (ESC 81.5 °C).
 - Refit at 0.6943 throttle, passive: **ESC reaches 85 °C at 328 s**; with fans at 550 s. The motor in her model (no potting) reaches 80 °C at **161 s** (closed form; 162 s in the once-a-second log) and settles at 82.0 °C. `simulate_hybrid` with the refit, potting removed, gives the same 328 / 550 / 162 s.
 
-**RC-7 Motor time-to-limit in air vs ambient** (her motor node + R_seal; closed form t = τ ln((T_ss − T₀)/(T_ss − 80))).
+**RC-7 Motor time-to-limit in air vs ambient** (her motor node + R_seal, plus the potting's 11 J/K when potted, W18; closed form t = τ ln((T_ss − T₀)/(T_ss − 80)), τ = C/G). Before W18 the potted column read 161 / 126 / 98 / 82 s (§13 row 18); the filled refit at 41.9 °C is 112.2 s (simulate_hybrid: first logged second 113), unfilled 77 s.
 
 | Ambient | Pod + filled potting | Pod, no potting | No pod + filled | ESC passive → 85 °C |
 |---|---|---|---|---|
 | 30 °C | never | never | never | 454 s |
-| 35 °C | 161 s | never | never | 399 s |
-| 38 °C | 126 s | never | never | 367 s |
-| **41.9 °C** | **98 s** | 161 s | never (74.6 °C steady) | **328 s** |
-| 45 °C | 82 s | 111 s | never | 298 s |
+| 35 °C | 184 s | never | never | 399 s |
+| 38 °C | 144 s | never | never | 367 s |
+| **41.9 °C** | **112 s** | 161 s | never (74.6 °C steady) | **328 s** |
+| 45 °C | 94 s | 111 s | never | 298 s |
 
 **RC-8 Air → water → air cycle** (`simulate_hybrid`; 150 s air at 0.6943 → 120 s swim at 0.5 m/s → 150 s air; filled potting, acrylic hull, sealed ESCs without fans).
 
 | t [s] | Phase | Battery | ESC | Motor | Sink |
 |---|---|---|---|---|---|
 | 0 | air | 41.9 | 41.9 | 41.9 | 41.9 |
-| 150 | air (end) | 44.0 | 64.5 | **86.1** | 62.4 |
-| 160 | water | 43.9 | 47.9 | 68.6 | 34.7 |
-| 210 | water | 43.9 | 33.3 | 38.0 | 33.0 |
-| 270 | water (end) | 43.8 | 33.1 | 33.7 | 33.0 |
-| 330 | air, wet | 44.6 | 41.4 | 55.8 | 38.9 |
-| 420 | air | 45.8 | 47.4 | 82.1 | 44.4 |
+| 150 | air (end) | 44.0 | 64.5 | **84.4** | 62.4 |
+| 160 | water | 43.9 | 47.9 | 69.2 | 34.7 |
+| 210 | water | 43.9 | 33.3 | 39.5 | 33.0 |
+| 270 | water (end) | 43.8 | 33.1 | 34.1 | 33.0 |
+| 330 | air, wet | 44.6 | 41.4 | 53.8 | 38.9 |
+| 420 | air | 45.8 | 47.4 | 79.8 | 44.4 |
 
-- The motor limit in the second leg is reached **137 s after exit with the film and 108 s without**. The motor film is gone 43 s after exit; the sink film (h = 5) is still 0.99 g of 1.19 g at 420 s.
-- If the pod is delivered under water (lighter exit at 0.5085 throttle), the motor reaches only 63.9 °C at 420 s.
+- The motor limit in the second leg is reached **152 s after exit with the film and 124 s without** (second leg run to 300 s; in the 150 s leg the wet motor peaks at 79.8 °C). The motor film is gone 44 s after exit; the sink film (h = 5) is still 0.99 g of 1.19 g at 420 s.
+- If the pod is delivered under water (lighter exit at 0.5085 throttle), the motor reaches only 62.1 °C at 420 s.
 - The battery barely moves: +3.9 K over 7 min.
 - The First Law residual stays below 1e-9 J (latent heat included in the rejected heat).
+- Before W18 (the potting's heat capacity, §13 row 18) this table's motor column read 86.1 / 68.6 / 38.0 / 33.7 / 55.8 / 82.1 °C and the second-leg limit 137 s (wet) / 108 s (dry); the battery, ESC and sink columns are unchanged.
 - Differences from the prototype integrator, whose figures were 86.2 / 68.5 / 53.9 / 81.7 °C and 140 s: it used R_seal rounded to 0.166 K/W (now 0.16579, the formula's value) and evaporated the motor film at the stator temperature rather than at the can behind the potting (§3.4, §6.1). The swim-phase values agree.
 
 **RC-9 Evaporation and wet-bulb.** Wet-bulb 30.15 °C (bisection on h(T∞ − T_w) = h_fg h_m (ρ_v,s − ρ_v,∞)). Motor at 45 °C: q″ = 2.394×10⁶ × 0.2697 × (0.06404 − 0.02482) = **25.3 kW/m²**.
@@ -617,12 +629,21 @@ Worked example (swim at 1 m/s): drag ½·1024.7·0.05·1.0² = 25.6 N, so 6.40 N
 7. **First Law:** the residual (depleted − shaft − cooling − rejected (including latent) − stored) stays below 1e-4 J over RC-8.
 8. **Physical monotonicity:** h_water > h_air for every node; T_m decreases with potting k; the film mass never goes negative; evaporation stops at zero film.
 9. **Parameter checks** in the style of `verify_parameters()`: neutral-buoyancy closure (|ΣV ρ_w − m| < tank capacity), hull internal volume ≥ contents, ballast range ≥ the seasonal Δ.
+10. **Motors stopped in the air:** `rates_hybrid(..., MOTORS_STOPPED, refit=NONE)` equals `model.rates` with a zero propulsion substituted, key for key and bit for bit (her own `propulsion(0)` still raises).
+11. **Cave air:** saturated air gives wet-bulb = dry-bulb and no evaporation of a film at (or 0.3 K above) the air temperature; `rh=None` keeps the dew-point path bit for bit; the First Law closes through a dive into the pocket.
+12. **Pump (W17):** +6 W of terminal power and of rejected heat, the battery current and I²R recomputed, no node's heat changed; 20 s of pumping draws 120 J plus the pack's I²R; refused without a ballast tank or outside 0–1.
+13. **Potting heat capacity (W18):** 11 J/K in the motor node, none for her drone; the stored energy uses it, so the First Law still closes.
+
+**Python (`tests/test_aquatic_investigations.py`):** the numbers of §10.6: the analytical cool-downs, the fourth-order convergence of the game's RK4, the exact equilibria, the sensitivity baseline, the correlation ranges, the envelope's trends, the Second Law (every mechanism ≥ 0, and S_gen = ΣQ_loss/T_sea at a steady swim), and the RC-8 limit times.
 
 **JavaScript (`game/test/aquatic.test.js`):**
 1. Property and algebraic functions against Python JSON to 1e-9 relative.
 2. `rates_hybrid` key by key to 1e-9 relative.
 3. RC-6 and RC-8 trajectories: RK4 at Δt = 0.1 s against `solve_ivp`, **within 0.02 °C** at every logged second, the same tolerance as flightTest.test.js. Limit-crossing times within ±1 s.
 4. The game's existing `parity.test.js` and `flightTest.test.js` stay green, proving the air model was untouched.
+5. The new inputs key by key (motors stopped, cave air, another air and humidity, the pump in every medium), the humidity functions, the potting capacitance, and two more trajectories (a cave dive with the pocket, pumping and the motors stopped; unfilled potting pumping at the surface then stopped in the air).
+
+**The game's own dives:** `game/test/diveParity.test.js` replays the game's recorded dives against the Python, within 0.02 °C every second (§10.5).
 
 ### 10.4 Where the arithmetic lives
 
@@ -630,6 +651,37 @@ Worked example (swim at 1 m/s): drag ½·1024.7·0.05·1.0² = 25.6 N, so 6.40 N
 - `analysis/aquatic_reference_cases.py`: every computed number in this document, adapted from the prototype `refcases.py`. Run from the repo root: `python -m analysis.aquatic_reference_cases`.
 - `results/aquatic_reference_cases/reference_cases.txt`: its output.
 - `game/test/make_aquatic_reference.py` → `game/test/aquatic_reference.json`: the Python values the JavaScript port is tested against.
+- `game/test/record_dives.mjs` → `dive_inputs.json`, `game/test/make_dive_reference.py` → `dive_reference.json`: the game's own dives and their Python replay (§10.5).
+- `analysis/aquatic_investigations.py` → `results/aquatic_investigations/`: §10.6.
+
+### 10.5 The game's own dives against the Python (the air model's flightTest parity, for water)
+
+`aquatic.test.js` checks the port on hand-built profiles. This checks **the game itself**, as `flightTest.test.js` checks the website's Flight Test against `live_engine.py`:
+
+1. `record_dives.mjs` flies the water level ("Atlantis Rescue", `missions.js` deep-dive) with its keyboard test pilot (`divePilot.js`, seed 7919) once per refit kit (filled, unfilled, aluminium, fans), and records every `stepHybrid` call the drone makes (`hybridDrone.js` steps the thermal model every 0.1 s with the inputs in between averaged): the medium, the step and the exact input, i.e. the throttle or `MOTORS_STOPPED`, the thrust, swim speed and depth, the pump's running fraction, the cave pocket's air. It also records the drone's state once a second. All four kits deliver; the recording holds 8470 steps (1853–2867 per kit) with every medium, the motors stopped in the air (bobbing up in the pocket), the cave's saturated air (16–20 s per dive) and the pump (filled and unfilled kits: 103 J and 142 J).
+2. `make_dive_reference.py` replays each kit's steps through `simulate_hybrid` (solve_ivp, one segment per game step, rtol 1e-7), taking about 10–17 s per kit.
+3. `diveParity.test.js` replays the same steps through `stepHybrid` and checks:
+   - **The replay is the game:** it reproduces the game's recorded states to 5×10⁻¹¹ °C (the inputs are stored to 12 digits).
+   - **Game vs Python every second, all four nodes: worst 3.1×10⁻⁶ °C** against the 0.02 °C tolerance. Films agree to 5×10⁻¹¹ g, and battery energy and rejected heat (latent heat and pump included) to under 1 mJ. Shaft and fan energy, the peaks and the limit crossings also agree.
+   - **The First Law closes** in both models (below 1e-4 J; the Python's worst is 6×10⁻¹⁰ J).
+
+   At a medium change both are compared after that step's transition (the film set or cleared), as `simulate_hybrid` logs it.
+4. Regenerate after a level or model change: `node test/record_dives.mjs && python3 test/make_dive_reference.py`.
+
+### 10.6 Investigations and validation of the water model (`analysis/aquatic_investigations.py`)
+
+Numbered after her own validation (V#) and investigations (I#), with an A for aquatic. The PNG and CSV files are in `results/aquatic_investigations/` and the numbers are tested in `tests/test_aquatic_investigations.py`. A summary is in `aquatic_validation_summary.csv`.
+
+| ID | What | Result |
+|---|---|---|
+| **AV3** | Analytical vs numerical cool-down in water. (a) Props stopped (RC-5): the motor node is decoupled, so t(T) = ∫ C/q(T′) dT′ exactly, with q the model's own nonlinear potting + natural-convection rejection. (b) Swim at 1 m/s: Becker and flat-plate h are at bulk properties, so every node is linear (copper R linear in T); closed-form exponentials and a 2×2 matrix exponential for ESC + sink | (a) max error 1.1×10⁻¹⁰ °C; 80→45 °C in 51.040 s both ways. (b) ESC, motor and sink within 2×10⁻⁹ °C; battery 2.4×10⁻⁴ °C (its I²R follows the motor's copper resistance, which the closed form holds constant) |
+| **AV4** | Time-step convergence on RC-8: solve_ivp max_step 4 → 0.25 s against rtol 1e-10; the game's fixed-step RK4 in Python, dt 1 → 0.05 s (dry exit, no film event) | solve_ivp 2×10⁻⁶ °C at every max_step (the tolerance controls). RK4 observed order 4.5 / 4.3 / 4.1 / 4.05; **at the game's 0.1 s: 4.1×10⁻⁶ °C** |
+| **AV5** | Equal-temperature, no-load cases | Air at 41.9 °C motors stopped; sea at 33 °C zero thrust; floating with cave air; wet parts in the saturated cave pocket: every rate **exactly 0**. Counter-example: wet parts at 41.9 °C in the 44 % RH open air cool at 0.17 °C/s (evaporation), as they should |
+| **AV12** | Sensitivity tornado of the estimated parameters on three outputs | Steady motor at a 1.5 m/s swim (36.8 °C): C_dA +3.7/−2.4 K, sea ±3.0 K, potting t and k +2.6/−1.3 K, k_CT 0.73 +2.6 K, k_cal 1 −1.5 K. Refit motor to 80 °C in air (113 s): potting t/k ±18–19 s, c_p +4/−3 s. RC-8 after the exit (152 s): film 0.2/0.05 mm +30/−15 s, potting ±21–24 s, sea 30/36 °C +3/−4 s |
+| **AV13** | Correlation validity, sea 21–36 °C, swim 0–1.75 m/s, 30 A, props stopped | Becker Re 2856–39 860 (range 1000–46 000) ✓; Churchill–Chu Ra ≤ 1.9×10⁷ ✓; flat plate Re_L ≤ 9.3×10⁴, laminar ✓; **Becker Pr outside only at 21 °C (Pr 7.0 > 6.4)**, flagged by the model (W6). Churchill–Bernstein never governs (rotation dominates) |
+| **AI4** | Operating envelope: air time before the dive (30–150 s) × swim speed (0.25–1.75 m/s) × sea (30/33/36 °C), then a 120 s swim and a 150 s wet exit; minimum thermal margin | The motor limits everywhere. A first air leg over ~112 s fails whatever the sea. The 150 s wet exit is right at the limit: margin +0.7 K from a 30 °C sea, +0.1 K at 33 °C, −0.4 K at 36 °C (36 of 63, 24 of 63 and 0 of 63 cases feasible). Sprinting at 1.75 m/s (170 W) leaves the motor 36 °C, costing about 1 K |
+| **AI8** | Second Law, her I8 accounting by medium. Electrical work carries no entropy; dissipation Q/T; heat transfer Q(1/T_env − 1/T), with the motor's through the potting then from the can. Evaporation into unsaturated air: m[c_pv(ln(T∞/T_s) − (T∞−T_s)/T∞) + R_v ln(p_v,s/p_v,∞)] ≥ 0. The pump: P/T_sea | Mean S_gen: air legs 0.84–0.88 W/K (dissipation-dominated); **swim 0.061 W/K (14× less)**, nearly all from dumping the air leg's stored heat across ΔT; swim while pumping 0.19 W/K; cave pocket 0.88 W/K. Every mechanism ≥ 0 at every instant. **Steady swim: S_gen = ΣQ_loss/T_sea to 2×10⁻⁸** (her accounting's steady-state identity) |
+| **AI9** | RC-8 air → water → air, with phase shading, films and latent heat | Motor to 80 °C after the exit: 152 s wet, 124 s dry; motor film gone in 44 s; residual 8.5×10⁻¹⁰ J |
 
 ---
 
@@ -637,11 +689,11 @@ Worked example (swim at 1 m/s): drag ½·1024.7·0.05·1.0² = 25.6 N, so 6.40 N
 
 ### 11.1 Effects large enough to matter in play, ranked
 
-1. **Dive to cool, for motors and ESCs only.** Motor 80 → 45 °C in about 45 s in the sea against about 49 min in still air; ESC 85 → 45 °C in 25 s. (Battery: no; τ = 105 min.)
-2. **The refit overheats in Dubai air.** At 41.9 °C with the pod, the motors reach 80 °C in **98 s** and the passive ESCs reach 85 °C in **328 s**. Air legs must be short, which sets the pacing of the level.
+1. **Dive to cool, for motors and ESCs only.** Motor 80 → 45 °C in about 51 s in the sea against about 49 min in still air; ESC 85 → 45 °C in 25 s. (Battery: no; τ = 105 min.)
+2. **The refit overheats in the level's 41.9 °C air.** At 41.9 °C with the pod, the motors reach 80 °C in **112 s** and the passive ESCs reach 85 °C in **328 s**. Air legs must be short, which sets the pacing of the level.
 3. **Underwater propulsion is almost free:** 5–28 W against 922 W for hover. Even holding depth with no buoyancy aid costs about 17 W. Under water the danger is navigation, buoyancy and the cave, not heat.
 4. **Same push, same current.** Water thrust needs the same motor current, so the same copper heat, at 1/29 of the rpm and power. A spec-sheet-level insight players can learn.
-5. **The wet exit gives free cooling:** wet-bulb 30 °C; about +27 % air time before the motor limit (108 → 137 s).
+5. **The wet exit gives free cooling:** wet-bulb 30 °C; about +23 % air time before the motor limit (124 → 152 s).
 6. **Potting choice:** filled vs unfilled epoxy changes the steady motor temperature in air from 91 °C to 128 °C.
 7. **Delivering the pod makes the drone 0.43 kg heavy in water but 2 kg lighter in air.** The flight home then never overheats (motor steady 74.6 °C).
 8. **Entry speed:** ≤ 2 m/s with the motors cut; at 5 m/s a flat entry is 5–20 g.
@@ -649,7 +701,7 @@ Worked example (swim at 1 m/s): drag ½·1024.7·0.05·1.0² = 25.6 N, so 6.40 N
 
 ### 11.2 Suggested level tension (all numbers from the model)
 
-1. **Hangar refit:** choose potting (filled or unfilled), hull (acrylic or aluminium), tank size and props. The HUD shows the computed air time to limit for the chosen build, e.g. 98 s vs 67 s.
+1. **Hangar refit:** choose potting (filled or unfilled), hull (acrylic or aluminium), tank size and props. The HUD shows the computed air time to limit for the chosen build, e.g. 112 s vs 77 s.
 2. **Burj → Palm air leg (≤ 90 s):** heat-soaked start at 41.9 °C; the motor gauges climb about 30 K per minute.
 3. **Entry gate:** slow to ≤ 2 m/s and cut the motors, or take an impact penalty or ESC desync.
 4. **Sea:** the gauges fall within 30–60 s (the "relief" beat). Trim ballast to neutral and use the quiet zero-rpm hover in the silty cave.
@@ -664,7 +716,7 @@ Worked example (swim at 1 m/s): drag ½·1024.7·0.05·1.0² = 25.6 N, so 6.40 N
 3. *And the motor current for that thrust?* **The same, about 11 A.** Torque per newton is (C_Q/C_T)·D in both media, so copper heating does not drop.
 4. *What volume must the 7.085 kg refit drone displace to be neutrally buoyant in 33 °C Gulf water?* **6.91 L** (7.085/1024.7).
 5. *Pressure at the Palm Jumeirah seabed (10.5 m)?* **About 106 kPa gauge, 2.07 bar absolute.**
-6. *Why do the refit's ESCs overheat in Dubai air?* **The fans are gone:** sink conductance falls from 0.142 to 0.060 W/K and the ESC reaches 85 °C after 328 s at 41.9 °C (550 s with fans).
+6. *Why do the refit's ESCs overheat in 42 °C air?* **The fans are gone:** sink conductance falls from 0.142 to 0.060 W/K and the ESC reaches 85 °C after 328 s at 41.9 °C (550 s with fans).
 7. *How much larger is the heat-transfer coefficient on the heat-sink fins in still seawater than in still air?* **About 125×** (≈630 vs 5 W/(m²K)).
 8. *A wet drone climbs out into 41.9 °C air with a 27.2 °C dew point. How cold can a wet surface get?* **About 30 °C, the wet-bulb temperature**, below the air temperature, until it dries.
 9. *The drone releases a 2.0 kg, 2.37 L sealed pod under water. Does it get heavier or lighter in the water?* **Heavier by 0.43 kg**: it loses 2.43 kg of buoyancy and only 2.0 kg of mass.
@@ -687,7 +739,7 @@ Worked example (swim at 1 m/s): drag ½·1024.7·0.05·1.0² = 25.6 N, so 6.40 N
 
 ### 11.5 The level as built (compact map, measured 2026-12-03)
 
-The water level ("Atlantis Rescue", `game/src/sim/missions.js`) puts everything within 0.4 km of the take-off pad, which now stands on the Palm's crescent: a 67 m air hop to the dive point, about 110 m of swimming down through three quiz gates over the temple to the cave's portal, 41 m into the cave to the diver, 41 m leading the diver (at the scooter's 1.5 m/s) to the foot of the shaft, 27 m up the shaft, and a 65 m wet hop to the dive yacht's helideck. The keyboard test pilot (`game/src/sim/divePilot.js`, three seeds) finishes in 3:31–3:32 of sim time (quick) and 3:35–3:40 (sloppy); with the fast-forward that is about 2:32–2:41 of play (with the old free-attitude swim, §5.7, it was 2:51–3:02 and 2:02–2:12). The short hop is 21 s in the air, so the sealed motors reach only 57–58 °C before the dive; the heat danger of item 2 (§11.1) now shows when the player hovers: 40 s of hovering before the dive takes them to 73.5 °C, and 70 s or more cuts them out over the sea (75 s: at 1:31). The §11.2 "Burj → Palm air leg (≤ 90 s)" is no longer flown; its numbers stay as the reference for that pacing.
+The water level ("Atlantis Rescue", `game/src/sim/missions.js`) puts everything within 0.4 km of the take-off pad, which now stands on the Palm's crescent: a 67 m air hop to the dive point, about 110 m of swimming down through three quiz gates over the temple to the cave's portal, 41 m into the cave to the diver, 41 m leading the diver (at the scooter's 1.5 m/s) to the foot of the shaft, 27 m up the shaft, and a 65 m wet hop to the dive yacht's helideck. The keyboard test pilot (`game/src/sim/divePilot.js`, three seeds) finishes in 3:31–3:32 of sim time (quick) and 3:35–3:40 (sloppy); with the fast-forward that is about 2:32–2:41 of play (with the old free-attitude swim, §5.7, it was 2:51–3:02 and 2:02–2:12). The short hop is 21 s in the air, so the sealed motors reach only 57–58 °C before the dive; the heat danger of item 2 (§11.1) now shows when the player hovers: 40 s of hovering before the dive takes them to 73.5 °C, and 70 s or more cuts them out over the sea (75 s: at 1:31). The §11.2 "Burj → Palm air leg (≤ 90 s)" is no longer flown; its numbers stay as the reference for that pacing. (These timings were measured before W18 and before the level's later rebuild with the cave's air pocket; the potted motors now heat about 13 % more slowly. The level as now built is recorded by `game/test/record_dives.mjs`: with the pilot's seed 7919 the four kits deliver in 185–286 s of sim time, the motors peaking at 55.8 °C (filled potting) and 74.2 °C (unfilled), §10.5.)
 
 ## 12. References
 
@@ -727,6 +779,8 @@ Victoria's existing sources S1–S19 are in the project workbook (sheet "Referen
 - **[A32]** Mellinger, D., Kumar, V. (2011). Minimum snap trajectory generation and control for quadrotors. *IEEE ICRA 2011*, 2520–2525 (the collective thrust is the desired force projected on the body z axis).
 - **[A33]** Fossen, T.I. (2011). *Handbook of Marine Craft Hydrodynamics and Motion Control*, Wiley (diagonal quadratic damping in body axes; control allocation by weighted least squares).
 - **[A34]** Wang, Y., Shang, J. (2025). Modeling and control of a low-cost multirotor hybrid aerial underwater vehicle. arXiv:2507.03869 (thrust along body z; near-vertical attitude through the transition, within ±5°; buoyancy and cascade PID underwater). https://arxiv.org/abs/2507.03869
+- **[A35]** MG Chemicals 832TC thermally conductive epoxy potting compound, technical data sheet: specific heat capacity 1.4 J/(g K) at 25 °C, k 0.7 W/(m K) (an earlier revision gives 1.9 MJ/(m³ K) at 1.73 g/mL, ≈ 1.1 J/(g K)). https://www.mouser.com/datasheet/3/293/1/tds_832tc_2parts.pdf
+- **[A36]** MG Chemicals 8329TCM thermally conductive epoxy adhesive, data sheet: specific heat 0.907 J/(g K) at 25 °C. https://res.cloudinary.com/iwh/image/upload/q_auto,g_center/assets/1/26/MG_Chemicals_8329TCM_Medium_Cure_Thermally_Conductive_Adhesive_Data_Sheet.pdf
 
 ---
 
@@ -754,4 +808,15 @@ The implementation reproduces every reference case. Where it does not match the 
 | 16 | prototype script | Mass budget labelled the tank "300 ml"; a second no-hull deficit of 1.68 kg | 400 ml; one deficit, 1.81 kg | Labels only; numbers unchanged |
 | 17 | §1.3, §5.4, game SW2 | Under water the attitude is free: the whole thrust vector points anywhere while the body stays level; 2.5 m/s top swim | Thrust only along the rotor axis; the body pitches to swim (rotor axis horizontal flat out, as Loon); 1.8 m/s top swim; SW5–SW7 added (§5.7) | A fixed-pitch quadrotor can only push along its rotor axis |
 
+| 18 | W18 (new), RC-5, RC-7, RC-8, §6, §8, §11, game cards | The motor node's heat capacity was her 75 J/K although each potted motor carries 10 g of epoxy (§5.1 mass only) | 75 + 10 g × 1100 J/(kg K) = 86 J/K for a potted motor | Mass without heat capacity is inconsistent. **Old → new:** refit motor to 80 °C at 41.9 °C 98 → 112 s (unfilled 67 → 77 s; RC-7 35/38/45 °C: 161/126/82 → 184/144/94 s); RC-5 80→45 °C 44.6 → 51.1 s; RC-8 motor at 150 s 86.1 → 84.4 °C, at 420 s 82.1 → 79.8 °C, second-leg limit 137/108 → 152/124 s (wet/dry); pod exit 63.9 → 62.1 °C. Battery, ESC and sink unchanged |
+| 19 | §6.1, `aquatic.js` | JS: a film reaching zero inside a step was located by linear interpolation of the RK4 end point, whose late stages ran with evaporation already off | The zero located on the RK4 sub-step itself (Illinois regula falsi, 1e-12 kg) | The linear guess left a few mg of film unevaporated, up to 5.8 J of latent heat (1e-4 of the rejected heat) and 0.017 °C. Now the worst trajectory parity is 3×10⁻³ °C |
+| 20 | W17 (new), R4 | The 6 W ballast pump was mentioned but not in the energy balance | Drawn from the battery while it runs, rejected straight to the sea | Thermally negligible, energetically comparable to a slow swim (§9 W17) |
+
 Not changed (negligible): the copper coefficient 0.00393 K⁻¹ is quoted at 20 °C [A31] and applied from a 25 °C reference resistance, which is about 0.3 % on R at 58 °C.
+
+## 14. Change log
+
+| Date | Change |
+|---|---|
+| 2026-12-03 | Implementation of this specification (`aquatic.py`, `aquatic.js`, tests, reference cases). |
+| 2026-12-03 | Motors stopped in the air (`MOTORS_STOPPED`, `her_rates`), per-step air temperature and humidity (`AirInput`, `SurfaceInput`, `cave_air`: the cave's saturated air pocket, W3), the ballast pump in the energy balance (W17), the potting's heat capacity in the motor node (W18), JS film-event location (§13 rows 18–20); Python and JS identical, the reference JSON regenerated. The game's own dives against the Python (§10.5). The investigation suite (§10.6). The level renamed Atlantis: its air and sea are the reference warm sea, Persian Gulf summer values (code names `DUBAI` kept). |

@@ -7,7 +7,7 @@
 // Physics: docs/aquatic_model.md §8 (refit components and trade-offs)
 // and src/physics/aquatic.js, read only. Every number shown to the
 // player is computed here from that model, at the level's air
-// temperature (41.9 °C Dubai, §2.1), never typed in.
+// temperature (41.9 °C, the reference warm sea's, §2.1), never typed in.
 //
 // The kits are the model's own presets (REFITS): the standard refit and
 // three single changes from it, the same one-change-at-a-time
@@ -19,13 +19,15 @@
 
 import {
   REFITS, DUBAI_AIR_TEMP, DUBAI, makeAquaticModel, dubaiParams, simulateHybrid, refitMass, hoverThrottle,
-  thrustToWeight, netBuoyancy, sealResistance, seaRho,
+  thrustToWeight, netBuoyancy, sealResistance, seaRho, steadyWater, maxWaterThrust,
 } from "../physics/aquatic.js";
 import { makeParams, aircraftMass } from "../physics/params.js";
 
 export const DEFAULT_REFIT = "filled";
 // the kits, standard first; each other kit changes one thing from it
 export const REFIT_KITS = ["filled", "unfilled", "fans", "aluminium"];
+// short names (the results screen, the leaderboard)
+export const KIT_LABEL = { filled: "Sealed, filled potting", unfilled: "Sealed, unfilled potting", fans: "IP68 fans kept", aluminium: "Aluminium hull" };
 
 // Does this mission start with the waterproof refit? The water level
 // sets `refit: true` (or `aquatic: true`); a stub with either works.
@@ -71,13 +73,24 @@ function crossing(rows, i, limit) {
   return rows.length && rows[0].y[i] >= limit ? 0 : null;
 }
 
+// A motor flat out under water: the thrust at the 30 A continuous limit
+// and where the motor settles there (steady state in the sea)
+function water30A(cfg) {
+  const thrustN = maxWaterThrust(cfg.P, cfg.circuit);
+  return { thrustN, motorC: steadyWater({ thrust: thrustN }, cfg).motor_C, seaC: cfg.sea.sea_temp };
+}
+export const waterFlatOut = (kit, { ambient = DUBAI_AIR_TEMP } = {}) => water30A(makeAquaticModel({ P: dubaiParams({}, ambient), refit: refitPreset(kit) }));
+
 const factsCache = new Map();
 // Everything the workshop shows about a kit, from the model:
 //   mass, hover throttle and power, T/W (her S1 table, §5.1)
-//   motor and ESC: seconds to their limits in Dubai air at hover, the
+//   motor and ESC: seconds to their limits in the hot air at hover, the
 //     700 s temperatures (steady for the motor), §8 R1/R2
 //   battery: conductance to the air through the hull (§7)
-//   water: net force at half tank and with the tank blown (§5.2)
+//   water: net force at half tank and with the tank blown (§5.2); where a
+//     motor settles flat out under water, at the 30 A continuous limit, in
+//     the 33 °C sea (RC-4: aquatic.js steadyWater, the same rates the
+//     flight runs; potting sets it: filled 57.9 °C, unfilled 172.5 °C)
 export function kitFacts(kit, { ambient = DUBAI_AIR_TEMP, seconds = 700 } = {}) {
   const key = `${kit}|${ambient}|${seconds}`;
   if (factsCache.has(key)) return factsCache.get(key);
@@ -112,6 +125,7 @@ export function kitFacts(kit, { ambient = DUBAI_AIR_TEMP, seconds = 700 } = {}) 
     netBlownN: netBuoyancy(refit, 0.0),
     netFloodedN: netBuoyancy(refit, 1.0),
     depthRating: refit.hull === "aluminium" ? "400 m" : "70–140 m",
+    water30A: water30A(cfg),
   };
   factsCache.set(key, f);
   return f;
@@ -131,7 +145,8 @@ export function podFacts(refit = REFITS[DEFAULT_REFIT], P = makeParams()) {
 }
 
 // ------------------------------------------------------------ the kits on screen
-// One short line per kit and the numbers it shows, all from kitFacts.
+// One short line per kit and the numbers it shows, all from kitFacts:
+// its air-side headline numbers and (water) the water-side one.
 export function kitCard(kit, opts) {
   const f = kitFacts(kit, opts), base = kitFacts(DEFAULT_REFIT, opts);
   const s = (x) => (x === null ? "never" : `${Math.round(x)} s`);
@@ -159,7 +174,9 @@ export function kitCard(kit, opts) {
       line: `Sinks even with the tank blown: climbing out of the water needs thrust.`,
     },
   };
-  return { kit, facts: f, mass: kg(f.mass), ...cards[kit] };
+  // the water side, the same for every kit's card: where a motor settles flat out (30 A) in the sea
+  const water = ["Motor flat out in the sea", `${f.water30A.motorC.toFixed(1)} °C`];
+  return { kit, facts: f, mass: kg(f.mass), water, ...cards[kit] };
 }
 
 // ------------------------------------------------------------ the build
@@ -205,8 +222,24 @@ export function refitSteps(kit = DEFAULT_REFIT, P = makeParams(), opts = {}) {
       ask: "Fit a potted motor on each arm.",
       short: `Potted stators run flooded, like underwater thrusters. The seal adds ${f.sealKW.toFixed(2)} K/W between coil and water.`,
       stats: [[`+${g(potting)}`, "potting"], [`${f.sealKW.toFixed(2)} K/W`, "seal, each"], [f.motorLimitS === null ? "never" : `${Math.round(f.motorLimitS)} s`, "to 80 °C in air"]],
+      // the potting's water-side trade-off, in one line: flat out (30 A) under water
+      fact: (() => {
+        const fl = waterFlatOut("filled", opts), un = waterFlatOut("unfilled", opts);
+        return { filledC: fl.motorC, unfilledC: un.motorC, text: `Flat out in the sea (30 A), a motor settles at ${fl.motorC.toFixed(1)} °C; with unfilled epoxy, ${un.motorC.toFixed(1)} °C.` };
+      })(),
       piles: [{ type: "potted", potting: refit.potting, label: `Potted motor, ${potName}`, spec: `MN4014 + ${g(refit.potting_mass_per_motor)} epoxy`, n: P.system.n_motors, mass: refit.potting_mass_per_motor }],
       slots: ["a", "b", "c", "d"].map((k) => ({ id: `motor-${k}`, accepts: "potted", corner: k })),
+      // her props go back on: why not water propellers? (computed, not typed:
+      // T = C_T rho n^2 D^4, so the same thrust needs n / sqrt(rho_sea / rho_air),
+      // and the torque, so the current, is the same; spec section 4)
+      note: (() => {
+        const dens = seaRho(DUBAI) / P.system.air_density;
+        return {
+          q: "Why not water propellers?",
+          a: `A hybrid has to fly too. The Loon Copter (Oakland University, 2018) swims on its stock air props: seawater is ${Math.round(dens)}× denser, so the same prop makes the same thrust turning ${Math.sqrt(dens).toFixed(0)}× slower, at the same motor current. Small ducted underwater thrusters can't lift a drone in air.`,
+          dens, slower: Math.sqrt(dens),
+        };
+      })(),
     },
     {
       id: "ballast", kind: "install", title: "Ballast tank",

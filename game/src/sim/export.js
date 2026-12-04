@@ -12,23 +12,55 @@ export const CSV_COLUMNS = [
   "altitude_m", "speed_m_s", "energy_residual_J",
 ];
 
+// The water level adds its own columns (the hybrid drone, aquatic.js):
+//   medium           air / water / surface: the medium of the row's rates
+//   depth_m          below the surface (0 out of the water)
+//   sea_temp_C       the sea (W3)
+//   thrust_N         thrust per motor (the air table's at that throttle, or
+//                    the swim's demand under water)
+//   phase_current_A  motor phase current (water only: blank in the air,
+//                    where her model has no circuit)
+//   rpm              prop speed
+//   film_g           seawater film on each motor (W16)
+//   tank_ml          water in the ballast tank
+//   net_buoyancy_N   buoyancy minus weight in water (+ floats up)
+//   latent_W         heat taken by the film's evaporation, whole drone
+// and in water or floating, where her throttle table does not apply,
+// throttle is blank (not 0), and ambient_C is the sea's temperature.
+// A drone with no fans (the sealed refit) leaves fan_speed blank.
+export const DIVE_CSV_COLUMNS = [
+  ...CSV_COLUMNS,
+  "medium", "depth_m", "sea_temp_C", "thrust_N", "phase_current_A", "rpm",
+  "film_g", "tank_ml", "net_buoyancy_N", "latent_W",
+];
+
 const num = (x, d) => (Number.isFinite(x) ? x.toFixed(d) : "");
 
 export function flightCsv(drone, { mission = "", strategy = "" } = {}) {
+  const dive = !!drone.sea;
   const lines = [
-    `# AeroTherm flight export: ${mission}, cooling ${strategy}, start ${drone.T0} C. One row per second; *_J columns are cumulative.`,
-    CSV_COLUMNS.join(","),
+    `# AeroTherm flight export: ${mission}, ${dive ? `refit ${drone.refitName}${drone.fansFitted ? `, fans ${strategy}` : " (no fans)"}, sea ${drone.sea.sea_temp} C` : `cooling ${strategy}`}, start ${drone.T0} C. One row per second; *_J columns are cumulative.`,
+    (dive ? DIVE_CSV_COLUMNS : CSV_COLUMNS).join(","),
   ];
   for (const h of drone.history) {
     const y = h.y ?? [...h.temps, 0, 0, 0, 0];
     const r = h.rates ?? {};
-    lines.push([
+    const w = dive ? h.dive ?? {} : null;
+    const wet = dive && (w.medium ?? h.medium) !== "air";
+    const row = [
       num(h.t, 2), num(y[0], 4), num(y[1], 4), num(y[2], 4), num(y[3], 4),
       num(y[4], 1), num(y[5], 1), num(y[6], 3), num(y[7], 1),
-      num(h.throttle, 4), num(h.fan, 4), num(h.soc * 100, 3), num(h.power, 2), num(r.current, 3),
-      num(r.motorHeat, 3), num(r.escHeat, 3), num(r.batteryHeat, 3), num(h.payload, 2), num(h.ambient, 1),
+      wet ? "" : num(h.throttle, 4), dive && !drone.fansFitted ? "" : num(h.fan, 4), num(h.soc * 100, 3), num(h.power, 2), num(r.current, 3),
+      num(r.motorHeat, 3), num(r.escHeat, 3), num(r.batteryHeat, 3), num(h.payload, 2), num(wet ? drone.sea.sea_temp : h.ambient, 1),
       num(h.alt, 2), num(h.speed, 2), num(h.residual, 6),
-    ].join(","));
+    ];
+    if (dive) {
+      row.push(
+        w.medium ?? h.medium ?? "", num(h.depth, 2), num(drone.sea.sea_temp, 1), num(w.thrust, 3), (w.medium ?? h.medium) === "water" ? num(w.phaseI, 3) : "", num(w.rpm, 1),
+        num((y[8] ?? 0) * 1000, 4), num((h.fill ?? 0) * drone.refit.tank_volume * 1e6, 1), num(w.net, 3), num(w.latent, 3),
+      );
+    }
+    lines.push(row.join(","));
   }
   return lines.join("\n") + "\n";
 }

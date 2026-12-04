@@ -222,11 +222,12 @@ def test_rc4_steady_temperatures_in_33C_water(wi, rpm, I, Qm, G, Tm, Qe, Te, P):
 
 
 def test_rc5_cool_down_after_a_dive():
-    df = simulate_hybrid([("water", 140.0, WaterInput(0.0))], initial=[33.0, 85.0, 80.0, 81.0], output_step=0.1)
+    df = simulate_hybrid([("water", 160.0, WaterInput(0.0))], initial=[33.0, 85.0, 80.0, 81.0], output_step=0.1)
 
     def reach(col, x):
         return float(df.time_s[df[col] <= x].iloc[0])
-    for x, t in ((60, 16.6), (45, 44.6), (40, 65.9), (35, 126.1)):
+    # the potted motor node carries the epoxy's heat capacity (W18)
+    for x, t in ((60, 19.1), (45, 51.1), (40, 75.6), (35, 144.5)):
         near(reach("motor_C", x), t, 0.5)
     for x, t in ((60, 11.8), (45, 24.7), (35, 56.6)):
         near(reach("esc_C", x), t, 0.5)
@@ -253,7 +254,8 @@ def _time_to_80(thr, R, Ta):
     p, T, rpm = model.propulsion(thr)
     G = 1 / (1 / model.rotating_motor_convection(T, rpm)["conductance"] + R)
     Tss = Ta + p * ESC.efficiency * (1 - MOTOR.efficiency) / G
-    return Tss, (MOTOR.thermal_capacitance / G * math.log((Tss - Ta) / (Tss - 80)) if Tss > 80 else None)
+    C = MOTOR.thermal_capacitance + (aq.potting_capacitance(REFIT) if R > 0 else 0.0)   # W18
+    return Tss, (C / G * math.log((Tss - Ta) / (Tss - 80)) if Tss > 80 else None)
 
 
 def test_rc7_motor_time_to_limit_in_air_and_the_model_agrees():
@@ -261,7 +263,7 @@ def test_rc7_motor_time_to_limit_in_air_and_the_model_agrees():
     near(Rf, 0.166, 5e-4)
     near(Ru, 0.829, 5e-4)
     thr_np = hover_throttle(refit_mass(REFIT) - 2.0)
-    for Ta, filled, bare in ((35.0, 161, None), (38.0, 126, None), (41.9, 98, 161), (45.0, 82, 111)):
+    for Ta, filled, bare in ((35.0, 184, None), (38.0, 144, None), (41.9, 112, 161), (45.0, 94, 111)):
         near(_time_to_80(THR_REFIT, Rf, Ta)[1], filled, 0.5)
         t = _time_to_80(THR_REFIT, 0.0, Ta)[1]
         assert (t is None) if bare is None else abs(t - bare) <= 0.5
@@ -269,24 +271,29 @@ def test_rc7_motor_time_to_limit_in_air_and_the_model_agrees():
     assert _time_to_80(THR_REFIT, Rf, 30.0)[1] is None
     near(_time_to_80(THR_REFIT, Rf, 41.9)[0], 91.3, 0.05)
     near(_time_to_80(THR_REFIT, Ru, 41.9)[0], 128.3, 0.05)
-    near(_time_to_80(THR_REFIT, Ru, 41.9)[1], 67, 0.5)
+    near(_time_to_80(THR_REFIT, Ru, 41.9)[1], 77, 0.5)
     near(_time_to_80(thr_np, Rf, 41.9)[0], 74.6, 0.05)
-    # the integrator agrees with the closed form (98 s)
-    df = simulate_hybrid([("air", 120.0, THR_REFIT)], system=SYS_D)
-    assert first_crossing(df, "motor_C", 80.0) == 98.0
+    # the integrator agrees with the closed form (112.2 s: first logged second 113)
+    df = simulate_hybrid([("air", 130.0, THR_REFIT)], system=SYS_D)
+    assert first_crossing(df, "motor_C", 80.0) == 113.0
 
 
 def test_rc8_air_water_air_cycle(cycle):
     film, dry, pod = cycle["film"], cycle["dry"], cycle["pod"]
-    table = {150: (44.0, 64.5, 86.1, 62.4), 160: (43.9, 47.9, 68.6, 34.7), 210: (43.9, 33.3, 38.0, 33.0),
-             270: (43.8, 33.1, 33.7, 33.0), 330: (44.6, 41.4, 55.8, 38.9), 420: (45.8, 47.4, 82.1, 44.4)}
+    table = {150: (44.0, 64.5, 84.4, 62.4), 160: (43.9, 47.9, 69.2, 34.7), 210: (43.9, 33.3, 39.5, 33.0),
+             270: (43.8, 33.1, 34.1, 33.0), 330: (44.6, 41.4, 53.8, 38.9), 420: (45.8, 47.4, 79.8, 44.4)}
     for t, values in table.items():
         for col, v in zip(("battery_C", "esc_C", "motor_C", "sink_C"), values):
             near(at(film, t, col), v, 0.05 + 1e-9)
-    assert first_crossing(film, "motor_C", 80.0, after=270.0) - 270 == 137.0
-    assert first_crossing(dry, "motor_C", 80.0, after=270.0) - 270 == 108.0
+    # with the film the motor is still under 80 C when the 150 s leg ends; 300 s legs find both crossings
+    assert first_crossing(film, "motor_C", 80.0, after=270.0) is None
+    assert first_crossing(dry, "motor_C", 80.0, after=270.0) - 270 == 124.0
+    long = cycle["seg"][:2] + [("Air 2", "air", 300.0, THR_REFIT)]
+    assert first_crossing(simulate_hybrid(long, system=SYS_D), "motor_C", 80.0, after=270.0) - 270 == 152.0
+    assert first_crossing(simulate_hybrid(long, refit=replace(REFIT, film_thickness=0.0), system=SYS_D),
+                          "motor_C", 80.0, after=270.0) - 270 == 124.0
     near(at(dry, 420, "esc_C"), 57.2, 0.05)
-    near(at(pod, 420, "motor_C"), 63.9, 0.05)
+    near(at(pod, 420, "motor_C"), 62.1, 0.05)
     assert first_crossing(pod, "motor_C", 80.0, after=270.0) is None
     near(at(film, 420, "battery_C") - 41.9, 3.9, 0.05)
     assert first_crossing(film, "esc_C", 85.0) is None
@@ -366,7 +373,7 @@ def test_films_never_negative_and_evaporation_stops_at_zero(cycle):
     wet = df[(df.time_s > 270) & (df.motor_film_g > 0)]
     assert (wet.motor_latent_W > 0).all()
     # the wet can sits below the dry one: free cooling while it lasts
-    assert at(df, 300, "motor_C") < at(cycle["dry"], 300, "motor_C") - 10
+    assert at(df, 300, "motor_C") < at(cycle["dry"], 300, "motor_C") - 9
     # films only after leaving the water, cleared when going under
     assert (df[df.time_s < 270].motor_film_g == 0).all()
 
@@ -444,3 +451,112 @@ def test_surface_float_motors_clear_hull_wet():
     assert y2[8] == aq.wet_film_mass("motor") and y2[9] == 0.0
     y3 = aq.apply_transition(y2, "surface", "air")
     assert y3[8] == y2[8] and y3[9] == aq.wet_film_mass("sink")
+
+
+# ============================================================ 10. motors stopped, cave air, pump, potting (W3, W17, W18)
+
+@pytest.mark.parametrize("control", CONTROLS, ids=lambda c: f"{c.mode}-{c.speed}")
+def test_motors_stopped_in_air_is_her_model_with_zero_propulsion(control, monkeypatch):
+    """MOTORS_STOPPED is model.rates with zero branch power, thrust and rpm, key for key (model.py untouched:
+    the zero propulsion is substituted here only, to check the hand-built rates against her code)."""
+    for system in (SYSTEM, SYS_D):
+        for T in ([25.0] * 4, [40.0, 70.0, 80.0, 60.0], [30.0, 90.0, 50.0, 85.0]):
+            mine = rates_hybrid(np.r_[T, np.zeros(6)], "air", aq.MOTORS_STOPPED, control, refit=NONE, system=system)
+            with monkeypatch.context() as m:
+                real = model.propulsion
+                m.setattr(model, "propulsion", lambda thr, system=SYSTEM: (0.0, 0.0, 0.0) if thr == 0 else real(thr, system))
+                her = model.rates(T, 0.0, control, system)
+            for k, v in her.items():
+                if isinstance(v, float) and math.isnan(v):
+                    assert math.isnan(mine[k]), k
+                else:
+                    assert mine[k] == v, (k, mine[k], v)
+    with pytest.raises(ValueError):
+        model.propulsion(0.0)                                     # her own rule is unchanged
+
+
+def test_motors_stopped_natural_convection_only_and_first_law():
+    y = np.r_[[45.0, 60.0, 70.0, 55.0], np.zeros(6)]
+    r = rates_hybrid(y, "air", aq.MOTORS_STOPPED, system=SYS_D)
+    assert r["terminal_power_W"] == 0.0 and r["rpm"] == 0.0 and r["motor_h_W_m2K"] == MOTOR.h_natural
+    df = simulate_hybrid([("Hover", "air", 60.0, THR_REFIT), ("Parked", "air", 120.0, aq.MOTORS_STOPPED)], system=SYS_D)
+    assert df.energy_residual_J.abs().max() < 1e-4
+    assert df.motor_C.iloc[-1] < df.motor_C[df.time_s == 60.0].iloc[0]     # it cools, slowly
+    assert df.battery_energy_used_J.iloc[-1] == df.battery_energy_used_J[df.time_s == 60.0].iloc[0]
+
+
+def test_cave_air_pocket_saturated_no_wet_bulb_depression():
+    cave = aq.cave_air(DUBAI)
+    assert cave == dict(air_temp=33.0, rh=1.0)
+    sys_c = replace(SYS_D, ambient_temp=33.0)
+    near(aq.wet_bulb(DUBAI, sys_c, 1.0), 33.0, 1e-9)               # RH 100 %: wet-bulb = dry-bulb
+    near(aq.relative_humidity(DUBAI, SYS_D), 0.442, 5e-4)          # the open air, from its dew point (§2.1)
+    near(aq.relative_humidity(DUBAI, sys_c, 1.0), 1.0, 1e-12)
+    # a film at the air temperature does not evaporate (even 0.36 K above: seawater's 0.98 lowering)
+    assert aq.evaporation_flux(33.0, 288.0, DUBAI, sys_c, 1.0)[0] == 0.0
+    assert aq.evaporation_flux(33.3, 288.0, DUBAI, sys_c, 1.0)[0] == 0.0
+    assert aq.evaporation_flux(34.0, 288.0, DUBAI, sys_c, 1.0)[0] > 0.0    # a hotter part still dries
+    # rh=None keeps the dew-point path bit for bit; an explicit rh equal to it agrees
+    rh = aq.relative_humidity(DUBAI, SYS_D)
+    assert aq.evaporation_flux(45.0, 288.0, DUBAI, SYS_D)[0] == pytest.approx(
+        aq.evaporation_flux(45.0, 288.0, DUBAI, SYS_D, rh)[0], rel=1e-12)
+    # per step: the cave air replaces the ambient for the air path only
+    y = np.r_[[45.0, 60.0, 70.0, 55.0], np.zeros(4), aq.wet_film_mass("motor"), aq.wet_film_mass("sink")]
+    r = rates_hybrid(y, "air", aq.AirInput(THR_REFIT, **cave), system=SYS_D)
+    ref = rates_hybrid(y, "air", THR_REFIT, system=replace(SYS_D, ambient_temp=33.0))
+    assert r["motor_environment_C"] == 33.0 and r["air_relative_humidity"] == 1.0
+    assert r["motor_latent_W"] < ref["motor_latent_W"]                    # wetter air, less evaporation
+    assert r["battery_rejection_W"] == ref["battery_rejection_W"]
+    s = rates_hybrid(y, "surface", aq.SurfaceInput(0.0, **cave), system=SYS_D)
+    assert s["motor_environment_C"] == 33.0 and s["sink_environment_C"] == DUBAI.sea_temp
+    with pytest.raises(ValueError, match="Relative humidity"):
+        rates_hybrid(y, "air", aq.AirInput(THR_REFIT, 33.0, 1.2), system=SYS_D)
+    # an AirInput with no override is the plain throttle, bit for bit
+    a, b = rates_hybrid(y, "air", aq.AirInput(THR_REFIT), system=SYS_D), rates_hybrid(y, "air", THR_REFIT, system=SYS_D)
+    assert all((a[k] == b[k]) or (isinstance(a[k], float) and math.isnan(a[k])) for k in b)
+    # a dive into the pocket closes the First Law and dries the motors more slowly than the open air
+    seg = [("Air", "air", 60.0, THR_REFIT), ("Swim", "water", 60.0, swim(0.5))]
+    cav = simulate_hybrid(seg + [("Pocket", "air", 60.0, aq.AirInput(THR_REFIT, **cave))], system=SYS_D)
+    opn = simulate_hybrid(seg + [("Open", "air", 60.0, THR_REFIT)], system=SYS_D)
+    assert cav.energy_residual_J.abs().max() < 1e-4
+    assert at(cav, 150, "motor_film_g") > at(opn, 150, "motor_film_g")
+    assert at(cav, 180, "motor_C") < at(opn, 180, "motor_C")              # but the 33 C air keeps it cooler
+
+
+def test_ballast_pump_power_w17():
+    y = np.r_[[44.0, 33.5, 33.5, 33.1], np.zeros(6)]
+    base = rates_hybrid(y, "water", swim(0.5), system=SYS_D)
+    wi = swim(0.5)
+    pumping = rates_hybrid(y, "water", WaterInput(wi.thrust, wi.speed, wi.depth, 1.0), system=SYS_D)
+    near(pumping["pump_power_W"], 6.0, 1e-12)
+    near(pumping["terminal_power_W"] - base["terminal_power_W"], 6.0, 1e-12)
+    near(pumping["battery_current_A"], pumping["terminal_power_W"] / BATTERY.voltage, 1e-12)
+    near(pumping["battery_heat_W"], pumping["battery_current_A"]**2 * BATTERY.resistance, 1e-15)
+    near(pumping["ambient_rejection_W"] - base["ambient_rejection_W"], 6.0, 1e-12)   # straight to the sea
+    for k in ("motor_heat_W", "esc_heat_W", "motor_rejection_W", "sink_rejection_W"):
+        assert pumping[k] == base[k]                                      # no node is heated by the pump
+    half = rates_hybrid(y, "surface", aq.SurfaceInput(0.5), system=SYS_D)
+    near(half["pump_power_W"], 3.0, 1e-12)
+    # a full tank (400 ml at 20 ml/s, SW4): 20 s, 120 J, First Law closed, the battery barely notices
+    df = simulate_hybrid([("Pump", "water", 20.0, WaterInput(0.0, 0.0, 0.2, 1.0))], system=SYS_D,
+                         initial=[44.0, 33.0, 33.0, 33.0])
+    qb = (6.0 / BATTERY.voltage)**2 * BATTERY.resistance                    # the pack's own I^2 R
+    near(df.battery_energy_used_J.iloc[-1], 20.0 * (6.0 + qb), 1e-6)
+    assert df.energy_residual_J.abs().max() < 1e-4
+    assert df.battery_heat_W.max() < 0.005
+    with pytest.raises(ValueError, match="ballast"):
+        rates_hybrid(y, "water", WaterInput(1.0, 0.5, 0.2, 1.0), refit=replace(REFIT, ballast=False))
+    with pytest.raises(ValueError, match="between 0 and 1"):
+        rates_hybrid(y, "water", WaterInput(1.0, 0.5, 0.2, 1.5))
+
+
+def test_potting_heat_capacity_w18():
+    near(aq.potting_capacitance(REFIT), 11.0, 1e-12)
+    assert aq.potting_capacitance(NONE) == 0.0 and aq.potting_capacitance(replace(REFIT, potting="none")) == 0.0
+    caps = aq.capacitances(refit=REFIT)
+    near(caps[2], MOTOR.thermal_capacitance + 11.0, 1e-12)
+    assert (aq.capacitances() == aq.capacitances(refit=NONE)).all()      # her drone: her nodes
+    near(aq.seal_resistance(REFIT) * aq.potting_capacitance(REFIT), 1.82, 0.005)   # lumps with the stator
+    # the stored energy uses it, so the First Law still closes
+    df = simulate_hybrid([("air", 60.0, THR_REFIT)], system=SYS_D)
+    assert df.energy_residual_J.abs().max() < 1e-4

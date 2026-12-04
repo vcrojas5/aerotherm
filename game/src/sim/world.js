@@ -214,7 +214,8 @@ export function buildWorld(course, { map = null, corridor = course.corridor ?? (
     const g = item.gate, i = course.gates.indexOf(g);
     const dx = g.x - prev.x, dz = g.z - prev.z;
     const L = Math.hypot(dx, dz);
-    const normal = { x: dx / L, y: 0, z: dz / L };          // direction of travel
+    // (a route may fix a gate's facing: g.facing, a unit {x, z}; the water level's trident gate)
+    const normal = g.facing ? { x: g.facing.x, y: 0, z: g.facing.z } : { x: dx / L, y: 0, z: dz / L };          // direction of travel
     const side = { x: -normal.z, y: 0, z: normal.x };        // left-right axis
     const rings = g.quiz === undefined
       ? [{ x: g.x, y: g.y, z: g.z, label: null }]

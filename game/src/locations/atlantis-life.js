@@ -1,5 +1,5 @@
 // ============================================================
-// Drowned Atlantis's sea life (browser only; called from dubai-scene.js).
+// Drowned Atlantis's sea life (browser only; called from atlantis-scene.js).
 // Cheap on purpose:
 //  - fish schools: every fish is placed, turned and its tail beaten in
 //    the vertex shader from a few numbers of its own and the time (no
@@ -20,9 +20,9 @@
 // ============================================================
 
 import * as THREE from "three";
-import { seeded, merge, tint, std, mesh, canvasTex } from "./dubai-scene.js";
-import { patch } from "./atlantis.js";
-import { TRIDENT, TEMPLE, CLAM, CAVE_LINE, WRECK, BREACH, ROTUNDA, AVENUE, TRENCH_FLOOR } from "./dubai.js";
+import { seeded, merge, tint, std, mesh, canvasTex } from "./atlantis-scene.js";
+import { patch } from "./atlantis-props.js";
+import { TRIDENT, TEMPLE, CLAM, CAVE_LINE, WRECK, BREACH, ROTUNDA, AVENUE, TRENCH_FLOOR } from "./atlantis.js";
 
 const T = THREE;
 const _v = new T.Vector3();
@@ -203,13 +203,13 @@ export function drawAtlantisLife({ deep, world, updaters, time, renderer }) {
     { name: "fusiliers", kind: "stream", x: 54, y: -9, z: -284, R: 12, band: 5, thick: 4, v: 2.6, n: 150, species: [SP.fusilier], wander: 2 },
     // blue chromis over the temple's west gable
     { name: "chromis", kind: "reef", x: 12, y: -17, z: -318, R: 5, n: 70, species: [SP.chromis] },
-    // reef fish over the coral: the temple's steps, the crescent, the clam, the wreck
+    // reef fish over the coral: the temple's steps, the trident, the clam, the wreck
     { name: "reef1", kind: "reef", x: 62, y: -35.5, z: -284, R: 4, n: 26, species: [SP.butterfly, SP.tang, SP.parrot] },
     { name: "reef2", kind: "reef", x: Tr.x + 1.5, y: -27, z: Tr.z + 6, R: 3.5, n: 22, species: [SP.butterfly, SP.tang] },
     { name: "reef3", kind: "reef", x: CLAM.x + 3, y: -37, z: CLAM.z + 2, R: 4, n: 24, species: [SP.clown, SP.butterfly, SP.parrot] },
     { name: "reef4", kind: "reef", x: WRECK.x - 4, y: -35, z: WRECK.z, R: 6, n: 30, species: [SP.snapper, SP.tang, SP.butterfly] },
     { name: "reef5", kind: "reef", x: 24, y: -36, z: -330, R: 5, n: 24, species: [SP.parrot, SP.butterfly, SP.clown] },
-    // a second ball before the cave's portal, a few in the blue hole's shaft
+    // a second ball before the cave's portal, a few by the sea door
     { name: "baitball2", kind: "ball", x: -46, y: -19, z: -328, R: 6, n: 150, species: [SP.sardine2], wander: 2, dir: -1 },
     { name: "shaft", kind: "ball", x: BREACH.x, y: -9, z: BREACH.z, R: 4.5, n: 60, species: [SP.chromis, SP.sardine], wander: 0.6 },
     // snappers over the avenue, out by the gateway
@@ -221,7 +221,13 @@ export function drawAtlantisLife({ deep, world, updaters, time, renderer }) {
   // ---- big animals: CPU paths, matrices per frame
   const M = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(0, 0, 0, "YXZ"), S = new T.Vector3(), P = new T.Vector3();
   const animals = [];
-  const glide = (im, list) => animals.push({ im, list });
+  // (each starts on its circle, not at the origin: the update moves it on from there)
+  const glide = (im, list) => {
+    const M0 = new T.Matrix4(), V0 = new T.Vector3();
+    list.forEach((o, i) => { if (o.c) im.setMatrixAt(i, M0.makeScale(o.s ?? 1, o.s ?? 1, o.s ?? 1).setPosition(V0.set(o.c[0] + (o.R ?? 0), o.c[1], o.c[2]))); });
+    im.instanceMatrix.needsUpdate = true;
+    animals.push({ im, list });
+  };
   // turtles: a domed shell with a scute pattern, a head, paddling flippers
   {
     const g = turtleGeo();

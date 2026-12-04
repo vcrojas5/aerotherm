@@ -51,10 +51,10 @@ const HOWTO = {
     tip: "Without fans only less power cools the ESCs: don't hover or climb more than you must.",
   }),
   "deep-dive": (m) => ({
-    situation: `${Math.round(m.ambient)} °C air, ${Math.round(GULF.sea_temp)} °C sea. Dive at the ${pickup(m).toLowerCase()}, swim ${m.route.gates.length} quiz gates into the cave, give the diver the pod, lead them out.`,
+    situation: `${Math.round(m.ambient)} °C air, ${Math.round(GULF.sea_temp)} °C sea. Drop in at the ${pickup(m).toLowerCase()}, swim ${m.route.gates.length} quiz gates into the cave, through the squeeze, up to the diver in the air pocket.`,
     keys: [["Shift", "Down onto the water: dive"], ["B", "Ballast: flood / blow"], ["Space", "Up: hold it to breach"]],
-    lose: "Motors over 80 °C cut out. In Dubai air the sealed motors heat fast.",
-    tip: "Keep the air legs short: the sea cools the motors. Enter the water slowly, under 2 m/s.",
+    lose: "Motors over 80 °C cut out. In this hot air the sealed motors heat fast.",
+    tip: "Keep the air legs short: the sea cools the motors. Enter the water slowly, under 2 m/s. In the pocket, land to hand over.",
   }),
 };
 

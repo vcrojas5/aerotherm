@@ -12,8 +12,9 @@
 //    gets a copy of the parameters whose payload makes that mass);
 //    physics/swim.js under water.
 //  - The surface (W8, §5.5, §5.6): descending onto open water, the motors
-//    are cut 0.15 m above it (props must not touch the water spinning,
-//    §4.4) and the drone drops in; once the props are a radius deep they
+//    are cut with the gear 0.05 m above it (SWIM.cutHeight; the props are
+//    still 0.26 m clear: they must not touch the water spinning, §4.4)
+//    and the drone drops in; once the props are a radius deep they
 //    restart in water. Coming up with the climb held, the props reach the
 //    ventilation zone and the air model takes over: the breach. A drone
 //    that floats with its props clear takes off from the water like
@@ -27,9 +28,16 @@ import { MOTORS_STOPPED } from "../physics/thermal.js";
 import { stepFlight } from "../physics/flight.js";
 import {
   REFITS, DUBAI as GULF, makeAquaticModel, initialHybridState, stepHybrid, ratesHybrid, seaRho, energyResidual as hybridResidual,
-  steadyWater,
+  steadyWater, airInput, caveAir,
 } from "../physics/aquatic.js";
 import { SWIM, makeSwim, swimBody, stepSwim, submergedFraction, propDepth, motorsCanSwimTilted, entryShock } from "../physics/swim.js";
+
+// The ballast pump's running fraction added to a thermal input (W17)
+function withPump(input, medium, pump) {
+  if (medium === "air") return typeof input === "number" ? airInput({ throttle: input, pump }) : { ...input, pump };
+  if (medium === "water") return { ...input, pump };
+  return { ...(input ?? {}), pump };
+}
 
 export const MEDIUM_LABEL = { air: "Air", water: "Water", surface: "Surface" };
 export const THERMAL_DT = 0.1;   // s: the thermal step (see HybridDroneSim.thermal)
@@ -52,7 +60,7 @@ export class HybridDroneSim extends DroneSim {
     this.medium = "air";          // where the thermal model is: air / water / surface
     this.fill = 0;                // ballast tank, 0 blown .. 1 full (take off blown: no water to lift)
     this.ballast = "blow";        // pump target: "blow" (empty) or "flood" (full)
-    this.swimCap = Infinity;      // a speed cap the session may set (escorting the diver)
+    this.swimCap = Infinity;      // a speed cap the session may set (none on the level now)
     this.entries = [];            // every water entry: { t, speed, g, hard }
     this.breaches = [];           // every exit: { t, kind: "breach" | "float" }
     this.pending = [];            // events for the session to emit
@@ -115,9 +123,12 @@ export class HybridDroneSim extends DroneSim {
     const f = this.flight, prev = { ...f.pos }, yPrev = f.pos.y;
     let medium, hInput, swimOut = null;
 
-    // the pump (SW4): only with its inlet (low on the hull) under water
+    // the pump (SW4): only with its inlet (low on the hull) under water.
+    // pumpOn: the fraction of this step it ran, for its 6 W draw (W17)
+    this.pumpOn = 0;
     if (this.refit.ballast && submergedFraction(f.pos.y, level) >= 0.5) {
       const target = this.ballast === "flood" ? 1 : 0, k = (SWIM.pumpRate / this.refit.tank_volume) * dt;
+      this.pumpOn = k > 0 ? Math.min(1, Math.abs(target - this.fill) / k) : 0;
       this.fill = Math.abs(target - this.fill) <= k ? target : this.fill + Math.sign(target - this.fill) * k;
     }
 
@@ -185,6 +196,10 @@ export class HybridDroneSim extends DroneSim {
       }
     }
     this.lastSwim = swimOut;
+    // in a cave's air pocket the air is the cave's (aquatic.js caveAir: at
+    // the sea's temperature, saturated, so a wet part cannot evaporate)
+    this.inCave = medium === "air" && !!world?.sea?.desc?.airPocket?.(f.pos);
+    if (this.inCave) hInput = airInput({ throttle: hInput, ...caveAir(this.sea) });
 
     // Before the first take-off a cold drone sits at ambient: nothing changes
     if (this.status === STATUS.PARKED && medium === "air" && hInput === MOTORS_STOPPED && !this.prewarm) {
@@ -216,6 +231,12 @@ export class HybridDroneSim extends DroneSim {
         heat: this.P.system.n_motors * (r.motor_heat_W + r.esc_heat_W) + r.battery_heat_W,
         y: this.y.slice(), rates: { current: r.battery_current_A, motorHeat: r.motor_heat_W, escHeat: r.esc_heat_W, batteryHeat: r.battery_heat_W },
         speed: Math.hypot(f.vel.x, f.vel.y, f.vel.z), residual: this.energyResidual, depth: this.depth, fill: this.fill,
+        // the water side, from the same rates (src/sim/export.js): the rates' own medium,
+        // thrust per motor, phase current, rpm, net force in water, latent heat (whole drone)
+        dive: {
+          medium: r.medium, thrust: r.thrust_N, phaseI: r.phase_current_A, rpm: r.rpm, net: this.body.net,
+          latent: this.P.system.n_motors * (r.motor_latent_W ?? 0) + this.P.system.n_heatsinks * (r.sink_latent_W ?? 0),
+        },
       });
       this.nextSample += 1;
     }
@@ -232,20 +253,27 @@ export class HybridDroneSim extends DroneSim {
   // motors starting or stopping in the air, closes the interval first,
   // so no average ever mixes media or reaches below the 0.50 data point.
   thermal(medium, input, dt) {
-    const kind = medium === "air" ? (input === MOTORS_STOPPED ? "air-stopped" : "air") : medium;
+    // (a cave's air, an airInput, is kept apart from the open air's: "cave-air")
+    const cave = medium === "air" && input !== null && typeof input === "object";
+    const thr = cave ? input.throttle : input;
+    const kind = medium === "air" ? (cave ? "cave-" : "") + (thr === MOTORS_STOPPED ? "air-stopped" : "air") : medium;
     const acc = this.acc;
     if (acc && acc.kind !== kind) this.flushThermal();
     const a = this.acc ??= { kind, medium, dt: 0, thr: 0, thrust: 0, speed: 0, depth: 0 };
     a.dt += dt;
-    if (kind === "air") a.thr += input * dt;
+    a.pump = (a.pump ?? 0) + (this.pumpOn ?? 0) * dt;
+    if (kind === "air" || kind === "cave-air") a.thr += thr * dt;
     else if (kind === "water") { a.thrust += input.thrust * dt; a.speed += input.speed * dt; a.depth += input.depth * dt; }
     if (a.dt >= THERMAL_DT - 1e-9) this.flushThermal();
   }
   flushThermal() {
     const a = this.acc;
     if (!a || a.dt <= 0) { this.acc = null; return; }
-    const input = a.kind === "air" ? a.thr / a.dt : a.kind === "air-stopped" ? MOTORS_STOPPED
+    let input = a.kind === "air" ? a.thr / a.dt : a.kind === "air-stopped" ? MOTORS_STOPPED
+      : a.kind === "cave-air" ? airInput({ throttle: a.thr / a.dt, ...caveAir(this.sea) })
+      : a.kind === "cave-air-stopped" ? airInput({ throttle: MOTORS_STOPPED, ...caveAir(this.sea) })
       : a.kind === "water" ? { thrust: a.thrust / a.dt, speed: a.speed / a.dt, depth: a.depth / a.dt } : null;
+    if (a.pump > 0) input = withPump(input, a.medium, Math.min(1, a.pump / a.dt));
     this.h = stepHybrid(this.h, input, a.dt, a.medium, this.cfg);
     this.y = this.h.y;
     this.hInput = input;

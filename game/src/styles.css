@@ -160,7 +160,8 @@ button { font: inherit; color: inherit; }
    (ui/quizCue.js). The answers stand side by side, A to C left to right,
    as the rings do; a lighter glass than the other panels lets the
    street show through. */
-.quiz { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); width: min(600px, max(360px, calc(100vw - 560px))); padding: 8px 14px 10px; background: rgba(13, 23, 36, 0.66); border-top: 3px solid var(--air); }
+/* (100vw - 660px: on a narrow screen the card stays clear of the drone panel, 16 + 302 px wide, on the left) */
+.quiz { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); width: min(600px, max(360px, calc(100vw - 660px))); padding: 8px 14px 10px; background: rgba(13, 23, 36, 0.66); border-top: 3px solid var(--air); }
 /* the rings are behind it at the top (climbing to a gate): the lower spot, above the prompt banner and the bottom bar */
 .quiz.low { top: auto; bottom: 260px; }
 .quiz.in { animation: quizin 0.28s cubic-bezier(.2,.7,.2,1); }
@@ -1629,3 +1630,34 @@ h2 .ft-tag { margin: 0 0 0 10px; font-size: 13px; }
 .ff-tag { position: absolute; left: 50%; top: 92px; transform: translateX(-50%); padding: 6px 14px; border-radius: 999px; background: rgba(10, 30, 48, 0.78); border: 1px solid rgba(120, 210, 255, 0.55); color: var(--paper); font-size: 15px; white-space: nowrap; pointer-events: none; letter-spacing: 0.01em; }
 .ff-tag b { color: #8fdcff; font-weight: 700; }
 .ff-tag.off { opacity: 0.7; border-color: rgba(255, 255, 255, 0.25); font-size: 13px; }
+
+/* refit: a short "why" note (e.g. why the air props work under water) */
+.rf-note { margin: 2px 0 4px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--slate-line); background: rgba(95,211,243,0.07); }
+.rf-note b { display: block; font-size: 15px; margin-bottom: 4px; color: #bfeefc; }
+.rf-note p { margin: 0; font-size: 14px; line-height: 1.4; color: var(--muted, #b9c6d4); }
+
+/* results: the water level's chart legend (medium shading, sea line) and dive tiles */
+.chart-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: -2px 0 6px; font-size: 13px; color: var(--muted); }
+.chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.chart-legend span::before { content: ""; width: 14px; height: 10px; border-radius: 2px; border: 1px solid var(--slate-line); }
+.chart-legend .lg-air::before { background: transparent; }
+.chart-legend .lg-surface::before { background: rgba(127,220,230,0.22); }
+.chart-legend .lg-water::before { background: rgba(63,169,245,0.36); }
+.chart-legend .lg-sea::before { height: 0; border: 0; border-top: 2px dashed #3fa9f5; border-radius: 0; }
+.dive-sum { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 6px; }
+.dive-sum .bf-tile b { font-size: 22px; }
+.dive-sum .bf-tile span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.score-table tr.na td { color: var(--muted); font-weight: 400; }
+
+/* refit: the potting's water-side fact (Sealed motors) and the test flight (sealed panel) */
+.hg-panel p.rf-fact { margin: 8px 0 6px; font-size: 13.5px; color: #bfeefc; }
+.rf-test { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--slate-line); }
+.rf-test-head { display: flex; align-items: center; gap: 8px; }
+.rf-test-head b { font-size: 15px; }
+.rf-test-head span { color: var(--muted); font-size: 13px; }
+.rf-test-head .btn { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.rf-test-head .btn .ico { width: 14px; height: 14px; fill: currentColor; }
+.rf-test .su-chart { height: 150px; }
+.rf-test:not(.done) .su-chart, .rf-test:not(.done) .su-stats, .rf-test:not(.done) .su-verdict { display: none; }
+.rf-test .su-stats { min-height: 0; }
+.results h3 .muted { font-weight: 400; font-size: 14px; margin-left: 6px; }

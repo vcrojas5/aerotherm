@@ -142,6 +142,64 @@ describe("AeroTherm in Chrome", { skip: SKIP, timeout: 15 * 60 * 1000 }, () => {
     });
   }
 
+  // The water level's HUD adds cells (the ballast, the medium, the depth;
+  // the motor current in place of the throttle): the same checks in the
+  // air, floating and under water, plus every status-bar cell inside the
+  // bar and clear of the others.
+  for (const [w, hgt] of [[1024, 768], [1280, 720], [1440, 900]]) {
+    test(`water level HUD panels don't overlap at ${w}x${hgt}`, async () => {
+      const page = await h.page({ width: w, height: hgt });
+      await page.evaluate(() => { const A = window.__aerotherm; A.setHowtos(false); A.setCutscenes(false); A.beginFlight(A.missionById("deep-dive"), { refit: "filled" }); A.advance(0.5); A.divePilot(true, { seed: 7919 }); });
+      // fly with the dive pilot until `pred`; a card that holds the flight (the slow-water card) is closed with its button
+      const flyTo = async (pred, max = 240) => {
+        for (let t = 0; t < max; t += 0.25) {
+          if (await page.evaluate(pred)) return true;
+          const st = await page.evaluate(() => { window.__aerotherm.advance(0.25); return window.__aerotherm.game.state; });
+          if (st === "howto") await page.evaluate(() => { const b = [...document.querySelectorAll("#screen button")].filter((x) => x.offsetParent); b.at(-1)?.click(); });
+          else if (st !== "play") return false;
+        }
+        return false;
+      };
+      const phases = [
+        ["air", () => window.__aerotherm.game.session.player.flight.pos.y > 8],
+        ["surface", () => window.__aerotherm.game.session.player.medium === "surface"],
+        ["under water", () => { const p = window.__aerotherm.game.session.player; return p.medium === "water" && p.depth > 5; }],
+      ];
+      for (const [name, pred] of phases) {
+        assert.ok(await flyTo(pred), `${w}x${hgt}: reached ${name}`);
+        for (const side of [null, "KeyT", "KeyH", "KeyI", "KeyG", "KeyT"]) {
+          if (side) { await page.keyboard.press(side); await page.evaluate(() => window.__aerotherm.advance(1 / 60)); }
+          const b = await hudBoxes(page);
+          const keys = Object.keys(b);
+          for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++) {
+            const o = overlap(b[keys[i]], b[keys[j]]);
+            assert.ok(o < 1, `${w}x${hgt} ${name} ${side ?? "default"}: ${keys[i]} overlaps ${keys[j]} by ${o.toFixed(0)} px²`);
+          }
+          for (const [k, r] of Object.entries(b)) assert.ok(r.x >= 0 && r.y >= 0 && r.x + r.w <= w + 1 && r.y + r.h <= hgt + 1, `${name} ${k} off screen: ${JSON.stringify(r)}`);
+          // the status bar's own cells (simple view): inside the bar, none on top of another
+          const cells = await page.evaluate(() => {
+            const bar = document.querySelector("#hud .statusbar");
+            const vis = (e) => { if (!e || e.hidden) return false; const cs = getComputedStyle(e); return cs.display !== "none" && cs.visibility !== "hidden" && e.getBoundingClientRect().width > 0; };
+            if (!vis(bar)) return null;
+            const R = (e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, c: e.className }; };
+            return { bar: R(bar), cells: [...bar.children].filter(vis).map(R) };
+          });
+          if (cells) {
+            for (const c of cells.cells) assert.ok(c.x >= cells.bar.x - 1 && c.x + c.w <= cells.bar.x + cells.bar.w + 1, `${w}x${hgt} ${name}: status cell ${c.c} outside the bar`);
+            for (let i = 0; i < cells.cells.length; i++) for (let j = i + 1; j < cells.cells.length; j++) {
+              assert.ok(overlap(cells.cells[i], cells.cells[j]) < 1, `${w}x${hgt} ${name}: status cells ${cells.cells[i].c} and ${cells.cells[j].c} overlap`);
+            }
+          }
+          if (side && side !== "KeyI") await page.keyboard.press(side);
+        }
+        // back to the Engineer view for the next phase
+        await page.evaluate(() => window.__aerotherm.hud.setEngineer(true));
+      }
+      assert.deepEqual(page.errors, []);
+      await page.close();
+    });
+  }
+
   // ------------------------------------------------------------ fans, cooling charge, cut-outs
   const flyUntil = async (page, fn, max = 300, step = 0.5) => {
     for (let t = 0; t < max; t += step) { if (await page.evaluate(fn)) return true; await page.evaluate((s) => window.__kb.fly(s, { corners: 8, seed: 7919 }), step); }
@@ -376,7 +434,7 @@ describe("AeroTherm in Chrome", { skip: SKIP, timeout: 15 * 60 * 1000 }, () => {
     await page.waitForSelector('.hg-panel [data-a="go"]');
     await page.click('.hg-panel [data-a="go"]');
     await page.waitForSelector("#screen .rm-map");
-    assert.equal(await page.$$eval("#screen .rm-pin", (p) => p.length), 6);   // six cities (Dubai, the water level, last)
+    assert.equal(await page.$$eval("#screen .rm-pin", (p) => p.length), 6);   // six places (Atlantis, the water level, last)
     assert.equal(await page.$(".hangar3d"), null, "the hangar is closed and disposed");
     assert.deepEqual(page.errors, []);
     await page.close();

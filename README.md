@@ -36,7 +36,7 @@ The built game is committed (`game/dist/`), so the website needs no Node. To wor
 
 The drone is modelled as four lumped thermal nodes (battery, ESC, motor, heat sink) whose energy balances are integrated with SciPy, using the motor manufacturer's data, a finned heat sink with fans, and a choice of cooling strategies. The analysis scripts validate the model (the First Law closes to about 1e-8 J) and run the investigations and optimizations behind the project's findings. The website reruns the model live, and the game uses a JavaScript copy of it that the tests hold to the Python within 0.0001 °C.
 
-An aquatic extension (`aerotherm_model/aquatic.py`, specified in `docs/aquatic_model.md`) lets the drone dive in the Arabian Gulf and fly out wet. The air legs call the validated model unchanged; under water the motors are driven by thrust, cooled by seawater through their potting, and the battery sits in a sealed hull. Its water assumptions W1–W16 sit next to the flight assumptions F1–F8 in `game/README.md`.
+An aquatic extension (`aerotherm_model/aquatic.py`, specified in `docs/aquatic_model.md`) lets the drone dive and fly out wet, in the game's water level, Atlantis Rescue, whose air and sea are the level's reference warm sea: Persian Gulf summer values (41.9 °C air, 33 °C sea at 40 g/kg). The air legs call the validated model unchanged; under water the motors are driven by thrust, cooled by seawater through their potting, and the battery sits in a sealed hull. Its water assumptions W1–W18 sit next to the flight assumptions F1–F8 in `game/README.md`. The website's **06 / DIVE TEST** page runs it live, and `analysis/aquatic_investigations.py` validates it the way her `validation.py` validates the air model.
 
 ```
 aerotherm.py         the website (Streamlit)
@@ -46,11 +46,25 @@ results/             generated CSV and PNG files, one folder per script
 archive/             the first version's code and results
 game/                the 3D flight game (Three.js), see game/README.md
 tests/               pytest checks for the model and the website
-docs/aquatic_model.md  the air/water/air extension: physics spec, W1-W16, reference cases
+docs/aquatic_model.md  the air/water/air extension: physics spec, W1-W18, reference cases, parity, investigations
 docs/images/         these screenshots (node scripts/screenshots.mjs)
 ```
 
 Regenerate a results folder from the repo root, for example `python -m analysis.validation`.
+
+## What Prof. Penkova asked for (12/2), and where it is
+
+| Ask | What answers it | Where | Checked by |
+|---|---|---|---|
+| A drone that flies, goes under water and flies out | Air / water / surface thermal model on top of the validated air model; the game's water level; the website page | `aquatic.py`, `game/src/physics/aquatic.js`, `game/src/sim/hybridDrone.js`; site page 06 / DIVE TEST | `tests/test_aquatic.py`, `game/test/aquatic.test.js`, `game/test/diveParity.test.js` |
+| Under water it relies on buoyancy, not lift | Hull, pod and ballast tank budget, net buoyancy and drag; the ballast pump's 6 W in the energy balance (W17) | spec §5, W9–W11, W17 | `test_budget_neutral_buoyancy_hull_and_ballast`, `test_ballast_pump_power_w17` |
+| Diving birds, origami / folding wings | Water-entry slam (gannets), folding arms as refit R7 | spec §5.6, §8, §11.4 | RC-10 (`test_rc10_entry_and_rules`) |
+| Motors insulated from the water | Potted stators: series resistance (W12) and the epoxy's heat capacity (W18); sealed ESC box and hull | spec §3.4, §7, §8 | RC-4, RC-7; AV12 sensitivity |
+| Propellers that work in both media | Thrust similarity (same thrust: same current, 1/29 the rpm), continuity-calibrated circuit losses | spec §4 | RC-2, RC-3, RC-4 |
+| It comes out wet | Evaporating film after a wet exit (W16); wet-bulb; the cave's saturated air pocket (no evaporation below the air temperature, W3) | spec §6, W3, W16 | RC-8, RC-9, AV5, AI9, `test_cave_air_pocket_saturated_no_wet_bulb_depression` |
+| Navy missions, lost cave divers | Atlantis Rescue: dive, quiz gates, the cave and its air pocket, the diver, the breach | `game/src/sim/missions.js` (deep-dive) | `game/test/dive.test.js`, `diveParity.test.js` (the level as flown) |
+| "The game can project the best way to create the drone and simulate it" | Four refit kits with computed trade-offs; operating envelope; sensitivity; the website's interventions (dive now, breach, drop the pod) | spec §8, §10.6 (AI4, AV12); site page 06 | `tests/test_aquatic_investigations.py`, `tests/test_website.py` |
+| Rigor: how everything corresponds | One chain of parity tests: `model.py` ↔ `thermal.js`, `live_engine.py` ↔ the Flight Test, `aquatic.py` ↔ `aquatic.js`, and the game's own dives ↔ `aquatic.py` (worst 3×10⁻⁶ °C); analytical, convergence, equilibrium and Second Law checks of the water model (AV3, AV4, AV5, AI8) | spec §10 | `game/test/parity.test.js`, `flightTest.test.js`, `aquatic.test.js`, `diveParity.test.js`, `tests/test_aquatic_investigations.py` |
 
 ## Tests
 

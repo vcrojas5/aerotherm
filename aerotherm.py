@@ -29,6 +29,13 @@ import plotly.graph_objects as go
 
 from aerotherm_model.live_engine import FlightTest
 
+from dataclasses import replace
+
+# The water extension (page 06 / DIVE TEST)
+from aerotherm_model import aquatic as aq
+from aerotherm_model.model import CoolingControl
+from aerotherm_model.parameters import SYSTEM, BATTERY, MOTOR, ESC
+
 
 # ============================================================
 # 1. APPLICATION CONFIGURATION
@@ -36,6 +43,7 @@ from aerotherm_model.live_engine import FlightTest
 
 # A direct link to the game: http://localhost:8501/?page=game
 GAME_PAGE = "05 / FLIGHT GAME"
+DIVE_PAGE = "06 / DIVE TEST"
 OPEN_GAME = st.query_params.get("page") == "game"
 
 st.set_page_config(
@@ -3093,7 +3101,9 @@ page = st.radio(
 
         "04 / FIELD MANUAL",
 
-        GAME_PAGE
+        GAME_PAGE,
+
+        DIVE_PAGE
     ],
 
     horizontal=True,
@@ -3412,6 +3422,24 @@ if page == "03 / RESEARCH ARCHIVE":
         )
     }
 
+    # The water extension's figures (analysis/aquatic_investigations.py),
+    # listed once they have been generated.
+
+    for record, filename in [
+        ("AV3 / Water cool-down, analytical", "AV3_water_cooldown_analytical.png"),
+        ("AV4 / Water time-step convergence", "AV4_timestep_convergence.png"),
+        ("AV5 / Water equal-temperature check", "AV5_equal_temperature.png"),
+        ("AV12 / Water model sensitivity", "AV12_sensitivity_tornado.png"),
+        ("AV13 / Water correlation validity", "AV13_correlation_validity.png"),
+        ("AI4 / Dive operating envelope", "AI4_operating_envelope.png"),
+        ("AI8 / Second Law, water vs air", "AI8_entropy_water_vs_air.png"),
+        ("AI9 / Air, water, air (RC-8)", "AI9_rc8_air_water_air.png"),
+    ]:
+
+        if (ROOT / "results" / "aquatic_investigations" / filename).exists():
+
+            library[record] = ("aquatic_investigations", filename)
+
     selected = st.selectbox(
 
         "Select experimental record",
@@ -3558,6 +3586,320 @@ if page == "04 / FIELD MANUAL":
 
 
 # ============================================================
+# 16A. FIELD MANUAL: THE WATER EXTENSION
+# ============================================================
+
+# The assumptions W1-W18 are read from the specification itself
+# (docs/aquatic_model.md §9), so the manual and the document cannot
+# drift apart; W17 and W18 are given here if the document predates them.
+
+WATER_ASSUMPTIONS_EXTRA = {
+    "W17": (
+        "Ballast pump: 6 W while it runs [A1, Loon], drawn from the battery "
+        "(it raises the current and the pack's I²R).",
+        "The pump sits in the flooded tank outside the hull, so its whole "
+        "draw is rejected to the sea directly; no node is heated.",
+        "Hydraulic work ≤ p·V̇ ≈ 2 W at 10.5 m; 6 W for ~10 s per trim, "
+        "60 J against a 130 kJ dive."
+    ),
+    "W18": (
+        "Potting heat capacity: 10 g of epoxy per motor at c_p = 1100 J/(kg K) "
+        "(cited 907–1400 [A35 MG Chemicals 832TC, A36 MG Chemicals 8329TCM]) "
+        "is part of the motor node.",
+        "The layer's own time constant R_seal·C_pot ≈ 1.8 s, far below the "
+        "motor's, so it is lumped with the stator.",
+        "+11 J/K (+15 %) on the motor node: the refit motor reaches 80 °C at "
+        "113 s instead of 98 s at 41.9 °C."
+    ),
+}
+
+SWIM_ASSUMPTIONS = [
+    ("SW1", "The sticks command a velocity through the same first-order autopilot as F6 (τ = 0.6 s)."),
+    ("SW2", "Thrust acts only along the rotor axis, either way (fixed-pitch props, reversible 3D-mode ESCs); "
+            "to swim the drone pitches the axis toward horizontal, as the Loon Copter does [A1]. Drag is "
+            "quadratic in body axes; flat out it swims at 1.8 m/s, current-limited at 30 A."),
+    ("SW3", "Geometry from the gear bottom: buoyancy, added mass and drag grow over the 0.24 m wetted span; "
+            "the motors are cut 0.05 m above the water and restart once the props are 0.19 m deep (W8)."),
+    ("SW4", "The piston-tank pump moves 20 ml/s (estimate), only with its inlet wet."),
+    ("SW5", "The attitude follows the demanded force at most 45 °/s; the props reverse to brake and sink, "
+            "not to swim; it eases to level under about 1 N of demand."),
+    ("SW6", "Next to the surface it stays level and dives before it pitches over, so no prop tilts into "
+            "the ventilation zone."),
+    ("SW7", "The hydrostatic moment (top-heavy by about 2 cm) is held by differential thrust taken off "
+            "the 30 A limit."),
+]
+
+
+def water_assumptions():
+
+    """W1-W18 as (id, assumption, justification, effect) rows."""
+
+    rows = {}
+    path = ROOT / "docs" / "aquatic_model.md"
+
+    if path.exists():
+
+        for line in path.read_text(encoding="utf-8").splitlines():
+
+            match = re.match(r"\|\s*\*\*(W\d+)\*\*\s*\|(.*)\|\s*$", line)
+
+            if match:
+
+                cells = [re.sub(r"\*\*|`", "", c).strip() for c in match.group(2).split("|")]
+
+                if len(cells) >= 3:
+
+                    rows[match.group(1)] = cells[:3]
+
+    for key, cells in WATER_ASSUMPTIONS_EXTRA.items():
+
+        rows.setdefault(key, list(cells))
+
+    ordered = sorted(rows, key=lambda k: int(k[1:]))
+
+    return pd.DataFrame(
+        [[k] + rows[k] for k in ordered],
+        columns=["#", "Assumption", "Justification", "Expected error / effect"]
+    )
+
+
+@st.cache_data(show_spinner=False)
+def water_reference_cases():
+
+    """RC-1 ... RC-10 (docs/aquatic_model.md §10.1), computed live."""
+
+    w = aq.seawater(33.0, 40.0)
+    system = aq.dubai_system()
+    thr = aq.hover_throttle(aq.refit_mass(aq.REFIT))
+    n_air = 4825.0
+    rpm_w = n_air * math.sqrt(SYSTEM.air_density / w["rho"])
+    hold = aq.steady_water(aq.WaterInput(4.43))
+    steady = {v: aq.steady_water(aq.swim(v)) for v in (0.5, 1.0)}
+    sprint = aq.steady_water(aq.WaterInput(aq.max_water_thrust()))
+
+    cool = aq.simulate_hybrid([("water", 140.0, aq.WaterInput(0.0))], initial=[33.0, 85.0, 80.0, 81.0],
+                              output_step=0.1)
+    to45 = float(cool.time_s[cool.motor_C <= 45].iloc[0])
+    esc45 = float(cool.time_s[cool.esc_C <= 45].iloc[0])
+
+    air = aq.simulate_hybrid([("air", 420.0, round(thr, 4))], system=system)
+    esc85 = aq.first_crossing(air, "esc_C", 85.0)
+    motor80 = aq.first_crossing(air, "motor_C", 80.0)
+
+    cycle = [("Air 1", "air", 150.0, thr), ("Swim", "water", 120.0, aq.swim(0.5)), ("Air 2", "air", 150.0, thr)]
+    wet = aq.simulate_hybrid(cycle, system=system)
+    dry = aq.simulate_hybrid(cycle, refit=replace(aq.REFIT, film_thickness=0.0), system=system)
+    after_dry = aq.first_crossing(dry, "motor_C", 80.0, after=270.0)
+    after_dry = None if after_dry is None else after_dry - 270.0
+    motor_420 = float(wet.motor_C.iloc[-1])
+
+    wb = aq.wet_bulb(aq.DUBAI, system)
+    wb_cave = aq.wet_bulb(aq.DUBAI, aq.dubai_system(33.0), rh=1.0)
+    g = aq.entry_impact(2.0, 0.2, aq.refit_mass(aq.REFIT))[1]
+    sigma = aq.cavitation_number(164.0, 0.2)
+
+    def t(x):
+
+        return "never" if x is None else f"{x:.0f} s"
+
+    rows = [
+        ("RC-1", "Seawater at 33 °C, 40 g/kg [A8]",
+         f"ρ {w['rho']:.2f} kg/m³, c_p {w['cp']:.0f} J/(kg K), k {w['k']:.4f} W/(m K), "
+         f"μ {w['mu'] * 1e4:.3f}×10⁻⁴ Pa s, Pr {w['Pr']:.2f}"),
+        ("RC-2", "Same thrust in water as in air",
+         f"{n_air:.0f} rpm in air → {rpm_w:.1f} rpm in water; power ×1/{math.sqrt(w['rho'] / SYSTEM.air_density):.1f}; "
+         f"current {aq.PROP['current_per_thrust']:.3f} A/N in both"),
+        ("RC-3", "Hold depth on thrust alone, no hull (4.43 N/motor)",
+         f"{hold['op']['rpm']:.0f} rpm, {hold['op']['phase_current_A']:.2f} A, all four {hold['total_power_W']:.1f} W "
+         f"(motor steady at {hold['motor_C']:.1f} °C)"),
+        ("RC-4", "Steady motor / ESC in 33 °C water, filled potting",
+         f"0.5 m/s {steady[0.5]['motor_C']:.1f} / {steady[0.5]['esc_C']:.1f} °C; "
+         f"1.0 m/s {steady[1.0]['motor_C']:.1f} / {steady[1.0]['esc_C']:.1f} °C; "
+         f"30 A {sprint['motor_C']:.1f} / {sprint['esc_C']:.1f} °C"),
+        ("RC-5", "Cool-down in the sea, props stopped",
+         f"motor 80 → 45 °C in {to45:.1f} s; ESC 85 → 45 °C in {esc45:.1f} s"),
+        ("RC-6", "Refit in 41.9 °C air at hover, fans removed",
+         f"ESC reaches 85 °C at {t(esc85)}"),
+        ("RC-7", "Refit motor time to 80 °C in 41.9 °C air (potting R and C)",
+         f"{t(motor80)}"),
+        ("RC-8", "150 s air → 120 s swim at 0.5 m/s → 150 s air",
+         f"second leg: motor at 80 °C {t(after_dry)} after the exit without the film; "
+         f"with the film {motor_420:.1f} °C at 420 s"),
+        ("RC-9", "Wet-bulb of the evaporating film",
+         f"{wb:.2f} °C in 41.9 °C air (dew point 27.2 °C); {wb_cave:.2f} °C in the cave's saturated "
+         f"33 °C pocket (= dry-bulb: no evaporation)"),
+        ("RC-10", "Entry at 2 m/s; tip cavitation at 164 rpm",
+         f"{g:.1f} g flat-entry slam (order of magnitude); σ_tip = {sigma:.1f}"),
+    ]
+
+    return pd.DataFrame(rows, columns=["Case", "What", "Computed now (aquatic.py)"])
+
+
+if page == "04 / FIELD MANUAL":
+
+    st.markdown("---")
+
+    st.header("Field manual / water")
+
+    st.write(
+        "The air → water → air extension of the model "
+        "(aerotherm_model/aquatic.py; specification "
+        "docs/aquatic_model.md). Reference conditions: the level's "
+        "reference warm sea, Persian Gulf summer values (33 °C, "
+        "40 g/kg; air 41.9 °C, dew point 27.2 °C)."
+    )
+
+    st.markdown(
+        "### 08 / Seawater properties"
+    )
+
+    st.latex(
+        r"\rho_{sw}(t,S),\;c_p(t,S),\;k(t,S),\;\mu(t,S)"
+        r"\quad\text{Sharqawy, Lienhard and Zubair (2010)}"
+    )
+
+    st.caption(
+        "Eq. 8, 9, 13, 22–23 at S = 40 g/kg; β is the numerical derivative "
+        "of ρ; p_sat from the full ASHRAE coefficients (Sharqawy's printed "
+        "a₃ is a transposition, +5 % at 25 °C)."
+    )
+
+    st.markdown(
+        "### 09 / Thrust similarity"
+    )
+
+    st.latex(
+        r"T=C_T\,\rho\,n^2D^4,\quad "
+        r"P=C_P\,\rho\,n^3D^5"
+        r"\;\Rightarrow\;"
+        r"\frac{n_w}{n_a}=\sqrt{\frac{\rho_a}{\rho_w}}=\frac{1}{29.4},\quad "
+        r"Q=\frac{C_Q}{k_{CT}C_T}D\,T"
+    )
+
+    st.caption(
+        "The same thrust needs the same torque, so the same current and "
+        "copper heat, at 1/29 of the rpm and of the shaft power."
+    )
+
+    st.markdown(
+        "### 10 / Circuit losses and continuity calibration"
+    )
+
+    st.latex(
+        r"I_m=\frac{Q}{K_t}+I_0,\quad "
+        r"\dot Q_m=k_{cal}\left[I_m^2R(T_m)+I_0\,\omega K_t\right],\quad "
+        r"\dot Q_e=R_{esc}I_m^2"
+    )
+
+    st.caption(
+        f"k_cal = {aq.CAL['k_cal']:.3f} and R_esc = {1000 * aq.CAL['R_esc']:.1f} mΩ make "
+        "these equal her η_m and η_e losses at her hover point (W5); "
+        "R(T) = R_25 [1 + 0.00393 (T − 25)]."
+    )
+
+    st.markdown(
+        "### 11 / Convection in water"
+    )
+
+    st.latex(
+        r"h_m=\max\left(h_{\mathrm{Becker}},\,h_{\mathrm{Churchill\text{-}Bernstein}},"
+        r"\,h_{\mathrm{Churchill\text{-}Chu}}\right),\quad "
+        r"Nu_{\mathrm{Becker}}=0.11\,Re_\omega^{0.68}Pr^{0.4}"
+    )
+
+    st.latex(
+        r"Nu_{CB}=0.3+\frac{0.62Re^{1/2}Pr^{1/3}}{[1+(0.4/Pr)^{2/3}]^{1/4}}"
+        r"\left[1+\left(\frac{Re}{282000}\right)^{5/8}\right]^{4/5},\quad "
+        r"Nu_s=\left[\frac{576}{(Ra_s s/L)^2}+\frac{2.873}{(Ra_s s/L)^{1/2}}\right]^{-1/2}"
+    )
+
+    st.caption(
+        "Motor can: rotation in water (Becker), crossflow at the induced "
+        "velocity (Churchill–Bernstein) or natural convection "
+        "(Churchill–Chu), whichever is largest (W6). Heat-sink fins: "
+        "Bar-Cohen–Rohsenow channels, or a laminar flat plate at the swim speed."
+    )
+
+    st.markdown(
+        "### 12 / Series potting resistance"
+    )
+
+    st.latex(
+        r"R_{seal}=\frac{t}{k_{pot}A_{stator}},\quad "
+        r"G_m=\left(R_{seal}+\frac{1}{hA}\right)^{-1},\quad "
+        r"C_m=m_mc_m+m_{pot}c_{pot}"
+    )
+
+    st.caption(
+        f"Filled epoxy: R_seal = {aq.seal_resistance(aq.REFIT):.3f} K/W; unfilled: "
+        f"{aq.seal_resistance(aq.REFIT_UNFILLED):.3f} K/W (W12). The potting's heat "
+        f"capacity, {aq.potting_capacitance(aq.REFIT):.0f} J/K a motor, is part of the motor node (W18)."
+    )
+
+    st.markdown(
+        "### 13 / Evaporation and wet-bulb"
+    )
+
+    st.latex(
+        r"h_m=\frac{h}{\rho c_p Le^{2/3}},\quad "
+        r"\dot m''=h_m\left[\frac{0.98\,p_{sat}(T_s)}{R_vT_s}-\frac{p_{v,\infty}}{R_vT_\infty}\right],\quad "
+        r"h(T_\infty-T_{wb})=h_{fg}\,\dot m''(T_{wb})"
+    )
+
+    st.caption(
+        f"Chilton–Colburn analogy, Le = {aq.lewis_number():.2f}. Wet-bulb "
+        f"{aq.wet_bulb(aq.DUBAI, aq.dubai_system()):.1f} °C in the level's air. "
+        "In a cave's air pocket at the sea temperature and RH 100 % there "
+        "is no evaporation: the wet-bulb equals the dry-bulb (W3)."
+    )
+
+    st.markdown(
+        "### 14 / Archimedes and ballast"
+    )
+
+    st.latex(
+        r"F_{net}=(\rho_wV_{disp}-m)g,\quad "
+        r"V_{disp}=V_{solids}+V_{hull}+V_{pod}-(f-\tfrac12)V_{tank}"
+    )
+
+    st.caption(
+        f"Neutral at half tank with the pod "
+        f"({aq.net_buoyancy(aq.REFIT):+.3f} N); the 400 ml tank trims "
+        f"±{abs(aq.net_buoyancy(aq.REFIT, 0.0) - aq.net_buoyancy(aq.REFIT)):.2f} N; "
+        f"without the pod the drone is {-aq.net_buoyancy(replace(aq.REFIT, pod=False)) / 9.81:.2f} kg heavy."
+    )
+
+    st.markdown(
+        "### Water assumptions W1–W18"
+    )
+
+    st.table(
+        water_assumptions().set_index("#").rename_axis(None)
+    )
+
+    st.markdown(
+        "### Game swim assumptions SW1–SW7"
+    )
+
+    st.table(
+        pd.DataFrame(SWIM_ASSUMPTIONS, columns=["#", "Assumption"]).set_index("#").rename_axis(None)
+    )
+
+    st.markdown(
+        "### Reference cases RC-1–RC-10"
+    )
+
+    st.table(
+        water_reference_cases().set_index("Case").rename_axis(None)
+    )
+
+    st.caption(
+        "Each case is a test in tests/test_aquatic.py; the hand "
+        "arithmetic is in results/aquatic_reference_cases/reference_cases.txt."
+    )
+
+
+# ============================================================
 # 16B. FLIGHT GAME PAGE
 # ============================================================
 
@@ -3600,6 +3942,15 @@ GAME_MISSIONS = {
 }
 
 GAME_STRATEGIES = {"Passive", "Optimized", "Continuous", "Adaptive", "Manual"}
+
+# The water level's refit kits (game/src/physics/aquatic.js REFITS; the
+# game saves the kit with an Atlantis Rescue score, screens.js)
+GAME_KITS = {
+    "filled": "Filled potting",
+    "unfilled": "Unfilled potting",
+    "fans": "IP68 fans",
+    "aluminium": "Aluminium hull",
+}
 
 GAME_KEY = "flight_game"
 SCORES_KEPT = 25      # per mission, in the file
@@ -3693,7 +4044,7 @@ def clean_entry(raw, new=False):
 
         day = today
 
-    return {
+    row = {
         "name": clean_text(raw.get("name"), 14) or "Pilot",
         "total": int(round(total)),
         "time": round(float(seconds), 2),
@@ -3702,6 +4053,13 @@ def clean_entry(raw, new=False):
         "grade": None if grade is None else int(round(grade)),
         "date": day.isoformat(),
     }
+
+    # Optional: the refit kit of a water-level score (anything else is dropped)
+    if raw.get("kit") in GAME_KITS:
+
+        row["kit"] = raw["kit"]
+
+    return row
 
 
 def rank(entry):
@@ -3895,6 +4253,7 @@ def class_board_table(boards):
                 "Time": f"{seconds // 60}:{seconds % 60:02d}",
                 "Eng. score": e["grade"],
                 "Cooling": e["strategy"],
+                "Kit": GAME_KITS.get(e.get("kit"), "") if mission_id == "deep-dive" else "",
                 "Date": e["date"],
             })
 
@@ -4014,6 +4373,960 @@ if page == GAME_PAGE:
         "model using rotor momentum theory. Temperatures match "
         "model.py to within 0.0001 °C, and the engineering score "
         "matches this site's Flight Test page, in the automated tests."
+    )
+
+
+# ============================================================
+# 16C. DIVE TEST PAGE
+# ============================================================
+
+# The water extension (aerotherm_model/aquatic.py, specified in
+# docs/aquatic_model.md): the refitted drone flies out in the level's
+# warm air, dives, swims and flies home wet. The air legs run her
+# model.rates unchanged (W1); the water legs add seawater convection,
+# the potted motors and the hull. The game's water level runs the same
+# model, ported to JavaScript (game/src/physics/aquatic.js) and held to
+# it by game/test/aquatic.test.js and diveParity.test.js.
+
+DIVE_KITS = {
+    "R1a / Filled potting": aq.REFIT,
+    "R1b / Unfilled potting": aq.REFIT_UNFILLED,
+    "R3b / Aluminium hull": aq.REFIT_ALUMINIUM,
+    "R2b / IP68 fans kept": aq.REFIT_FANS,
+}
+
+# SW4: the piston-tank pump moves 20 ml/s (game/src/physics/swim.js)
+DIVE_PUMP_RATE = 2.0e-5
+DIVE_STEP = 0.1
+DIVE_DEPTH = 3.0
+
+
+def dive_trim_fill(refit, pod, sea):
+
+    """Tank fill (0 blown .. 1 full) that makes the drone neutral, as
+    near as the 400 ml tank allows (§5.2)."""
+
+    rho = aq.seawater(sea.sea_temp, sea.salinity)["rho"]
+    net = aq.net_buoyancy(replace(refit, pod=pod), 0.5, sea)
+    fill = 0.5 + net / (refit.tank_volume * rho * 9.81)
+
+    return float(np.clip(fill, 0.0, 1.0))
+
+
+def dive_schedule(kit, sea_temp, air1, swim_v, swim_t, air2, pocket, events):
+
+    """
+    The dive plan as segments of primitives (hashable, for the cache).
+
+    Air 1 at the hover throttle of the kit's mass, then the dive: the
+    pump floods the tank to trim neutral (SW4, W17), the drone swims at
+    the chosen speed (thrust = drag, plus whatever the tank cannot trim,
+    along the rotor axis, SW2), optionally surfaces for 30 s in the
+    cave's air pocket (sea temperature, RH 100 %, W3), and breaches
+    into Air 2. Interventions move the dive and the breach, or drop the
+    2 kg pod (the pump then blows the tank and the thrust makes up the
+    rest, §11.2). The mission length stays air1 + swim_t + air2.
+    """
+
+    refit = DIVE_KITS[kit]
+    sea = replace(aq.DUBAI, sea_temp=float(sea_temp))
+    total = air1 + swim_t + air2
+    dive_at = events.get("dive", air1)
+    breach_at = events.get("breach", dive_at + swim_t)
+    drop_at = events.get("drop", math.inf)
+    breach_at = min(max(breach_at, dive_at + DIVE_STEP), total - DIVE_STEP)
+
+    mid = 0.5 * (dive_at + breach_at)
+    pocket_on = pocket and breach_at - dive_at > 60
+
+    def medium(t):
+
+        if t < dive_at or t >= breach_at:
+
+            return "air"
+
+        if pocket_on and mid - 15 <= t < mid + 15:
+
+            return "surface"
+
+        return "water"
+
+    n = int(round(total / DIVE_STEP))
+    trim = dive_trim_fill(refit, True, sea)
+    move = DIVE_PUMP_RATE * DIVE_STEP / refit.tank_volume
+    fill = 0.0
+    steps = []
+
+    for k in range(n):
+
+        t = k * DIVE_STEP
+        m = medium(t + 0.5 * DIVE_STEP)
+        pod = t + 1e-9 < drop_at
+        pump = 0.0
+
+        if m != "air":
+
+            target = trim if pod else 0.0
+
+            if abs(target - fill) > 1e-9:
+
+                f0 = fill
+                fill = target if abs(target - fill) <= move else fill + math.copysign(move, target - fill)
+                pump = abs(fill - f0) / move
+
+        steps.append((m, pod, round(pump, 6), fill))
+
+    segments = []
+    start = 0
+
+    for k in range(1, n + 1):
+
+        if k < n and steps[k][:3] == steps[start][:3]:
+
+            continue
+
+        m, pod, pump, _ = steps[start]
+        fills = [s[3] for s in steps[start:k]]
+        mean_fill = float(np.mean(fills))
+        duration = round((k - start) * DIVE_STEP, 6)
+        t0 = start * DIVE_STEP
+
+        if m == "air":
+
+            phase = "Air 1" if t0 < dive_at else "Air 2"
+            throttle = aq.hover_throttle(aq.refit_mass(replace(refit, pod=pod)))
+            spec = ("air", float(throttle))
+
+        elif m == "water":
+
+            phase = "Swim"
+            drag = aq.drag_force(swim_v, sea) / 4
+            heavy = abs(aq.net_buoyancy(replace(refit, pod=pod), mean_fill, sea)) / 4
+            spec = ("water", float(math.hypot(drag, heavy)), float(swim_v), DIVE_DEPTH, pump)
+
+        else:
+
+            phase = "Cave pocket"
+            spec = ("surface", pump)
+
+        segments.append((phase, m, duration, spec))
+        start = k
+
+    return dict(segments=tuple(segments), total=total, dive_at=dive_at, breach_at=breach_at,
+                drop_at=drop_at, pocket=pocket_on)
+
+
+def dive_input(spec, sea):
+
+    if spec[0] == "air":
+
+        return spec[1]
+
+    if spec[0] == "water":
+
+        return aq.WaterInput(thrust=spec[1], speed=spec[2], depth=spec[3], pump=spec[4])
+
+    return aq.SurfaceInput(pump=spec[1], **aq.cave_air(sea))
+
+
+@st.cache_data(show_spinner=False, max_entries=64)
+def run_dive(kit, sea_temp, segments):
+
+    """aquatic.simulate_hybrid over the plan, logged every second."""
+
+    refit = DIVE_KITS[kit]
+    sea = replace(aq.DUBAI, sea_temp=float(sea_temp))
+    control = CoolingControl() if refit.fans else aq.PASSIVE
+
+    return aq.simulate_hybrid(
+        [(phase, medium, duration, dive_input(spec, sea)) for phase, medium, duration, spec in segments],
+        refit=refit,
+        sea=sea,
+        control=control,
+        system=aq.dubai_system(),
+        output_step=1.0
+    )
+
+
+DIVE_DEFAULTS = dict(kit="R1a / Filled potting", sea_temp=33.0, air1=60, swim_v=0.5, swim_t=120, air2=150,
+                     pocket=False)
+
+
+def dive_log(t, message):
+
+    ss.dive_journal.append({
+
+        "Time": clock(t),
+
+        "Event": message
+    })
+
+
+def dive_intervene(kind):
+
+    t = float(ss.dive_cursor)
+    plan = ss.dive_plan
+
+    if kind == "dive" and 0 < t < plan["dive_at"]:
+
+        ss.dive_events["dive"] = t
+        ss.dive_events.pop("breach", None)
+        dive_log(t, "Dive now: motors cut over the water, the pump floods the tank.")
+
+    elif kind == "breach" and plan["dive_at"] < t < plan["breach_at"]:
+
+        ss.dive_events["breach"] = t
+        dive_log(t, "Breach: climb held, the props reach the ventilation zone (W8).")
+
+    elif kind == "drop" and "drop" not in ss.dive_events and t < plan["total"]:
+
+        ss.dive_events["drop"] = t
+        dive_log(t, "Rescue pod dropped: 2.0 kg and 2.37 L off the drone (§5.2).")
+
+
+def dive_reset():
+
+    # the timeline opens three quarters of the way through the swim
+    cfg = ss.get("dive_cfg", DIVE_DEFAULTS)
+    ss.dive_events = {}
+    ss.dive_journal = []
+    ss.dive_cursor = int(cfg["air1"] + 0.75 * cfg["swim_t"])
+    dive_log(0, "Dive plan loaded.")
+
+
+if page == DIVE_PAGE:
+
+    if "dive_cfg" not in ss:
+
+        ss.dive_cfg = dict(DIVE_DEFAULTS)
+        dive_reset()
+
+    if "dive_cursor" not in ss:
+
+        ss.dive_cursor = 0
+
+    st.header("Dive test")
+
+    st.html("""
+    <div class="technical-note">
+        <b>AIR / WATER / AIR</b><br>
+        The refitted drone (potted motors, sealed hull, ballast tank)
+        hovers in the level's warm air, dives, swims and flies out wet.
+        Conditions are the level's reference warm sea: Persian Gulf
+        summer values (33 °C, 40 g/kg; air 41.9 °C, dew point 27.2 °C).
+        The air legs run the validated model unchanged; under water the
+        motors are driven by thrust and cooled through their potting.
+    </div>
+    """)
+
+    with st.form("dive_setup"):
+
+        c1, c2, c3 = st.columns(3)
+
+        kit = c1.selectbox(
+            "Refit kit",
+            list(DIVE_KITS),
+            index=list(DIVE_KITS).index(ss.dive_cfg["kit"]),
+            key="dive_kit"
+        )
+
+        sea_temp = c1.slider(
+            "Sea temperature (°C)",
+            21.0, 36.0,
+            float(ss.dive_cfg["sea_temp"]),
+            step=0.5,
+            key="dive_sea"
+        )
+
+        air1 = c2.slider(
+            "Air time before the dive (s)",
+            10, 150,
+            int(ss.dive_cfg["air1"]),
+            step=5,
+            key="dive_air1"
+        )
+
+        air2 = c2.slider(
+            "Air time after the breach (s)",
+            30, 300,
+            int(ss.dive_cfg["air2"]),
+            step=10,
+            key="dive_air2"
+        )
+
+        swim_v = c3.slider(
+            "Swim speed (m/s)",
+            0.0, 1.5,
+            float(ss.dive_cfg["swim_v"]),
+            step=0.05,
+            key="dive_swim_v"
+        )
+
+        swim_t = c3.slider(
+            "Swim time (s)",
+            30, 300,
+            int(ss.dive_cfg["swim_t"]),
+            step=10,
+            key="dive_swim_t"
+        )
+
+        pocket = st.checkbox(
+            "Surface for 30 s in the cave's air pocket "
+            "(sea temperature, RH 100 %)",
+            value=bool(ss.dive_cfg["pocket"]),
+            key="dive_pocket"
+        )
+
+        if st.form_submit_button("LOAD DIVE PLAN", type="primary"):
+
+            ss.dive_cfg = dict(kit=kit, sea_temp=sea_temp, air1=air1, swim_v=swim_v, swim_t=swim_t,
+                               air2=air2, pocket=pocket)
+            dive_reset()
+
+    cfg = ss.dive_cfg
+    refit = DIVE_KITS[cfg["kit"]]
+    sea = replace(aq.DUBAI, sea_temp=float(cfg["sea_temp"]))
+    system = aq.dubai_system()
+
+    try:
+
+        plan = dive_schedule(cfg["kit"], cfg["sea_temp"], cfg["air1"], cfg["swim_v"], cfg["swim_t"],
+                             cfg["air2"], cfg["pocket"], dict(ss.dive_events))
+        dive = run_dive(cfg["kit"], cfg["sea_temp"], plan["segments"])
+
+    except (ValueError, RuntimeError) as error:
+
+        st.error(f"Configuration cannot be simulated: {error}")
+        st.stop()
+
+    ss.dive_plan = plan
+    total = int(round(plan["total"]))
+
+    if ss.dive_cursor > total:
+
+        ss.dive_cursor = total
+
+    cursor = int(ss.dive_cursor)
+    sample = dive[dive.time_s <= cursor + 1e-9].iloc[-1]
+    current = dive[dive.time_s <= cursor + 1e-9]
+    medium_now = str(sample.medium).upper()
+
+    status = "STANDBY" if cursor == 0 else "TEST COMPLETE" if cursor >= total else "DIVE IN PROGRESS"
+
+    st.html(f"""
+    <div class="instrument-panel">
+        <div class="instrument-label">
+            DT-01 / {refit.name.upper()} / {status}
+        </div>
+        <div class="mission-clock">
+            {clock(cursor)}
+            <span style="
+                color:#858A7E;
+                font-size:0.45em;
+            ">
+                / {clock(total)}
+            </span>
+        </div>
+        <div class="instrument-label">
+            MEDIUM: {medium_now}
+            &nbsp; | &nbsp;
+            PHASE: {sample.phase}
+            &nbsp; | &nbsp;
+            AIR: {system.ambient_temp:.1f} °C
+            &nbsp; | &nbsp;
+            SEA: {sea.sea_temp:.1f} °C
+        </div>
+    </div>
+    """)
+
+    st.slider(
+        "MISSION TIMELINE / SECONDS",
+        0,
+        total,
+        key="dive_cursor"
+    )
+
+    limits = [
+        ("Battery", "battery_C", BATTERY.temp_limit),
+        ("ESC", "esc_C", ESC.temp_limit),
+        ("Motor", "motor_C", MOTOR.temp_limit),
+    ]
+
+    # --------------------------------------------------------
+    section("01 / live hybrid instrumentation")
+
+    cols = st.columns(4)
+
+    for col, (name, column, limit) in zip(cols, limits):
+
+        col.plotly_chart(
+            gauge(name, sample[column], limit),
+            use_container_width=True,
+            key=f"dive_gauge_{name}",
+            config={
+                "displayModeBar": False
+            }
+        )
+
+    cols[3].plotly_chart(
+        reserve_gauge(
+            100 * sample.soc,
+            100 * BATTERY.minimum_soc
+        ),
+        use_container_width=True,
+        key="dive_gauge_reserve",
+        config={
+            "displayModeBar": False
+        }
+    )
+
+    c1, c2, c3, c4 = st.columns(4)
+
+    c1.metric(
+        "Heat sink",
+        f"{sample.sink_C:.1f} °C"
+    )
+
+    c2.metric(
+        "Sea",
+        f"{sea.sea_temp:.1f} °C"
+    )
+
+    c3.metric(
+        "Medium",
+        medium_now
+    )
+
+    c4.metric(
+        "Water film / motor",
+        f"{sample.motor_film_g:.2f} g"
+    )
+
+    # --------------------------------------------------------
+    section("02 / transient thermal response")
+
+    bands = []
+
+    for medium, block in dive.groupby((dive.medium != dive.medium.shift()).cumsum()):
+
+        bands.append((block.medium.iloc[0], float(block.time_s.iloc[0]), float(block.time_s.iloc[-1])))
+
+    def shade(fig, labels=False):
+
+        colors = {"water": "rgba(70,130,180,0.20)", "surface": "rgba(173,130,72,0.24)"}
+
+        for i, (medium, start, end) in enumerate(bands):
+
+            stop = bands[i + 1][1] if i + 1 < len(bands) else end
+
+            if medium in colors:
+
+                note = dict(
+                    annotation_text="UNDER WATER" if medium == "water" else "CAVE AIR POCKET",
+                    annotation_position="top left",
+                    annotation_font_size=10,
+                    annotation_font_color=INK
+                ) if labels else {}
+
+                fig.add_vrect(
+                    x0=start / 60,
+                    x1=stop / 60,
+                    fillcolor=colors[medium],
+                    line_width=0,
+                    layer="below",
+                    **note
+                )
+
+        fig.add_vline(
+            x=cursor / 60,
+            line_color=INK,
+            line_dash="dot",
+            opacity=0.7
+        )
+
+        return fig
+
+    fig = go.Figure()
+
+    for name, column, color in [
+        ("Battery", "battery_C", BLUE),
+        ("ESC", "esc_C", ORANGE),
+        ("Motor", "motor_C", OLIVE),
+        ("Heat sink", "sink_C", AMBER)
+    ]:
+
+        fig.add_trace(
+            go.Scatter(
+                x=dive.time_s / 60,
+                y=dive[column],
+                name=name,
+                mode="lines",
+                line=dict(
+                    color=color,
+                    width=2.5
+                )
+            )
+        )
+
+    fig.add_trace(
+        go.Scatter(
+            x=dive.time_s / 60,
+            y=dive.motor_surface_C,
+            name="Motor can (behind the potting)",
+            mode="lines",
+            line=dict(
+                color=OLIVE,
+                width=1,
+                dash="dot"
+            )
+        )
+    )
+
+    fig.add_hline(
+        y=sea.sea_temp,
+        line_color=BLUE,
+        line_dash="dot",
+        line_width=1,
+        annotation_text="Sea",
+        annotation_position="bottom right",
+        annotation_font_size=10,
+        annotation_font_color=BLUE
+    )
+
+    for (name, _, limit), color in zip(limits, (BLUE, ORANGE, OLIVE)):
+
+        fig.add_hline(
+            y=limit,
+            line_color=color,
+            line_dash="dash",
+            line_width=1,
+            opacity=0.65,
+            annotation_text=f"{name} limit",
+            annotation_position="top left",
+            annotation_font_size=10,
+            annotation_font_color=color
+        )
+
+    scientific_layout(
+        shade(fig, labels=True),
+        "FIG. 01 — COMPONENT TEMPERATURES, AIR / WATER / AIR",
+        "TEMPERATURE / °C",
+        plan["total"]
+    )
+
+    st.plotly_chart(
+        fig,
+        use_container_width=True,
+        key="dive_history"
+    )
+
+    st.caption(
+        "Shaded: under water (blue) and floating in the cave's air "
+        "pocket (amber). Dotted line: the mission time selected above."
+    )
+
+    left, right = st.columns(2)
+
+    with left:
+
+        fig = go.Figure()
+
+        fig.add_trace(
+            go.Scatter(
+                x=dive.time_s / 60,
+                y=dive.motor_film_g,
+                name="Film / motor",
+                line=dict(color=OLIVE, width=2.5)
+            )
+        )
+
+        fig.add_trace(
+            go.Scatter(
+                x=dive.time_s / 60,
+                y=dive.sink_film_g,
+                name="Film / heat sink",
+                line=dict(color=AMBER, width=2.5)
+            )
+        )
+
+        scientific_layout(
+            shade(fig),
+            "FIG. 02 — SEAWATER FILM AFTER A WET EXIT",
+            "FILM MASS / g",
+            plan["total"]
+        )
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True,
+            key="dive_film"
+        )
+
+    with right:
+
+        fig = go.Figure()
+
+        fig.add_trace(
+            go.Scatter(
+                x=dive.time_s / 60,
+                y=dive.terminal_power_W,
+                name="Battery power",
+                line=dict(color=BLUE, width=2.5)
+            )
+        )
+
+        fig.add_trace(
+            go.Scatter(
+                x=dive.time_s / 60,
+                y=4 * dive.motor_heat_W,
+                name="Motor heat (4)",
+                line=dict(color=OLIVE, width=2)
+            )
+        )
+
+        scientific_layout(
+            shade(fig),
+            "FIG. 03 — POWER: AIR HOVER VS SWIM",
+            "POWER / W (LOG)",
+            plan["total"]
+        )
+
+        fig.update_yaxes(type="log")
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True,
+            key="dive_power"
+        )
+
+    # --------------------------------------------------------
+    section("03 / operator intervention")
+
+    st.html("""
+    <div class="technical-note">
+        <b>OPERATOR INSTRUCTIONS</b><br>
+        Move the mission timeline to a moment and command the drone.
+        Everything before that moment is preserved; the rest of the
+        dive is flown again with the change.
+    </div>
+    """)
+
+    c1, c2, c3, c4 = st.columns(4)
+
+    c1.button(
+        "DIVE NOW",
+        on_click=dive_intervene,
+        args=("dive",),
+        disabled=not 0 < cursor < plan["dive_at"],
+        use_container_width=True,
+        key="dive_now"
+    )
+
+    c2.button(
+        "BREACH",
+        on_click=dive_intervene,
+        args=("breach",),
+        disabled=not plan["dive_at"] < cursor < plan["breach_at"],
+        use_container_width=True,
+        key="dive_breach"
+    )
+
+    c3.button(
+        "DROP POD",
+        on_click=dive_intervene,
+        args=("drop",),
+        disabled="drop" in ss.dive_events or cursor >= total,
+        use_container_width=True,
+        key="dive_drop"
+    )
+
+    c4.button(
+        "RESET DIVE PLAN",
+        on_click=dive_reset,
+        use_container_width=True,
+        key="dive_reset"
+    )
+
+    st.caption(
+        "Dive now: only before the dive. Breach: only under water. "
+        "Drop pod: once; under water the pump blows the tank and the "
+        "thrust holds the 0.43 kg the drone is then heavy."
+    )
+
+    # --------------------------------------------------------
+    section("04 / instantaneous system telemetry")
+
+    n = 4
+    water = sample.medium == "water"
+
+    def value(x, digits=3):
+
+        return "—" if x is None or (isinstance(x, float) and not math.isfinite(x)) else round(float(x), digits)
+
+    telemetry = pd.DataFrame({
+        "Measurement": [
+            "Medium",
+            "Propulsion command",
+            "Thrust per motor",
+            "Motor speed",
+            "Phase current per motor",
+            "Back-EMF",
+            "Battery current",
+            "Propulsion electrical power",
+            "Ballast pump power (W17)",
+            "Motor h (can surface)",
+            "Motor conductance, potting included",
+            "Potting (seal) resistance",
+            "Motor can temperature",
+            "Heat sink h",
+            "Latent heat, 4 motors",
+            "Latent heat, 4 heat sinks",
+            "Water film per motor",
+            "Water film per heat sink",
+            "Air relative humidity",
+            "Tip cavitation number",
+        ],
+        "Value": [
+            sample.medium,
+            "thrust" if water else ("motors stopped" if sample.throttle == 0 else
+                                    f"{100 * sample.throttle:.1f} % throttle") if sample.medium == "air" else "props clear",
+            value(sample.thrust_N),
+            value(sample.rpm, 1),
+            value(sample.phase_current_A),
+            value(sample.back_emf_V),
+            value(sample.battery_current_A),
+            value(sample.propulsion_power_W, 2),
+            value(sample.pump_power_W, 2),
+            value(sample.motor_h_W_m2K, 1),
+            value(sample.motor_total_conductance_W_K),
+            value(sample.seal_resistance_K_W, 4),
+            value(sample.motor_surface_C, 2),
+            value(sample.sink_h_W_m2K, 1),
+            value(n * sample.motor_latent_W, 2),
+            value(n * sample.sink_latent_W, 2),
+            value(sample.motor_film_g, 3),
+            value(sample.sink_film_g, 3),
+            "—" if water else f"{100 * sample.air_relative_humidity:.1f} %",
+            value(sample.cavitation_number, 1),
+        ],
+        "Unit": [
+            "", "", "N", "rpm", "A", "V", "A", "W", "W", "W/(m²K)", "W/K", "K/W", "°C", "W/(m²K)",
+            "W", "W", "g", "g", "", "",
+        ]
+    })
+
+    telemetry["Value"] = telemetry["Value"].astype(str)
+
+    st.dataframe(
+        telemetry,
+        hide_index=True,
+        use_container_width=True,
+        height=36 * (len(telemetry) + 1) + 3
+    )
+
+    # --------------------------------------------------------
+    section("04B / live energy conversion")
+
+    st.html("""
+    <div class="technical-note">
+        <b>ENERGY ACCOUNTING / FIRST LAW, LATENT HEAT INCLUDED</b><br>
+        Battery chemical energy becomes shaft work, fan power, the
+        ballast pump's draw (rejected straight to the sea, W17) and heat.
+        After a wet exit, part of the heat leaves as the latent heat of
+        the evaporating film rather than as sensible heat.
+    </div>
+    """)
+
+    generated = float(sample.battery_heat_W + n * sample.esc_heat_W + n * sample.motor_heat_W)
+    latent = float(n * sample.motor_latent_W + n * sample.sink_latent_W)
+    pump = float(sample.pump_power_W)
+    rejected = float(sample.ambient_rejection_W)
+    sensible = rejected - latent - pump
+    stored = generated - (rejected - pump)
+    residual = float(sample.chemical_power_W - sample.shaft_power_W - sample.cooling_power_W - pump - generated)
+
+    c1, c2, c3, c4 = st.columns(4)
+
+    c1.metric(
+        "Chemical power",
+        f"{sample.chemical_power_W:.1f} W"
+    )
+
+    c2.metric(
+        "Shaft power",
+        f"{sample.shaft_power_W:.1f} W"
+    )
+
+    c3.metric(
+        "Heat generated",
+        f"{generated:.2f} W"
+    )
+
+    c4.metric(
+        "Latent heat",
+        f"{latent:.2f} W"
+    )
+
+    bar = go.Figure()
+
+    bar.add_trace(
+        go.Bar(
+            x=[generated, sensible, latent, pump, stored],
+            y=["Heat generated", "Sensible heat rejected", "Latent heat (film)", "Pump draw → sea",
+               "Thermal storage rate"],
+            orientation="h",
+            marker_color=[ORANGE, BLUE, "#6E8FA3", AMBER, OLIVE],
+            text=[f"{v:.2f} W" for v in (generated, sensible, latent, pump, stored)],
+            textposition="auto"
+        )
+    )
+
+    bar.update_layout(
+        paper_bgcolor=PAPER,
+        plot_bgcolor=PAPER,
+        font=dict(
+            family="IBM Plex Mono",
+            color=INK,
+            size=11
+        ),
+        height=260,
+        margin=dict(
+            l=10,
+            r=30,
+            t=15,
+            b=35
+        ),
+        xaxis=dict(
+            title="POWER / W",
+            gridcolor="#CBC5B6"
+        )
+    )
+
+    bar.add_vline(
+        x=0,
+        line_color=INK
+    )
+
+    st.plotly_chart(
+        bar,
+        use_container_width=True,
+        key="dive_energy_balance"
+    )
+
+    st.latex(
+        r"\dot E_{\mathrm{chemical}}"
+        r"=\dot W_{\mathrm{shaft}}"
+        r"+P_{\mathrm{cooling}}"
+        r"+P_{\mathrm{pump}}"
+        r"+\dot Q_{\mathrm{sensible}}"
+        r"+\dot m_{\mathrm{evap}}h_{fg}"
+        r"+\frac{dU_{\mathrm{thermal}}}{dt}"
+    )
+
+    trapezoid = getattr(np, "trapezoid", None) or np.trapz
+    t_now = current.time_s.to_numpy()
+    latent_J = float(trapezoid(n * (current.motor_latent_W + current.sink_latent_W), t_now)) if len(current) > 1 else 0.0
+    pump_J = float(trapezoid(current.pump_power_W, t_now)) if len(current) > 1 else 0.0
+
+    ledger = pd.DataFrame({
+        "Energy since take-off": [
+            "Battery energy used",
+            "Shaft work",
+            "Cooling (fan) energy",
+            "Ballast pump energy",
+            "Latent heat (evaporation)",
+            "All heat rejected (sensible + latent + pump)",
+            "Stored in the parts",
+            "First Law residual",
+        ],
+        "Value / J": [
+            sample.battery_energy_used_J,
+            sample.shaft_energy_J,
+            sample.cooling_energy_J,
+            pump_J,
+            latent_J,
+            sample.rejected_heat_J,
+            sample.stored_thermal_J,
+            sample.energy_residual_J,
+        ]
+    })
+
+    ledger["Value / J"] = [f"{v:.3e}" if i == 7 else f"{v:,.1f}" for i, v in enumerate(ledger["Value / J"])]
+
+    st.dataframe(
+        ledger,
+        hide_index=True,
+        use_container_width=True
+    )
+
+    st.caption(
+        f"Instantaneous conversion residual: {residual:.3e} W. "
+        f"Largest integrated First Law residual over the dive: "
+        f"{dive.energy_residual_J.abs().max():.2e} J."
+    )
+
+    # --------------------------------------------------------
+    section("05 / dive test recorder")
+
+    st.dataframe(
+        pd.DataFrame(ss.dive_journal),
+        hide_index=True,
+        use_container_width=True
+    )
+
+    # --------------------------------------------------------
+    section("06 / post-dive engineering assessment")
+
+    margins = {name: limit - dive[column].max() for name, column, limit in limits}
+    worst = min(margins, key=margins.get)
+    met = margins[worst] >= 0 and dive.soc.min() >= BATTERY.minimum_soc
+
+    st.markdown(
+        f'<div class="stamp">{"LIMITS MET" if met else "LIMIT EXCEEDED"}</div>',
+        unsafe_allow_html=True
+    )
+
+    cols = st.columns(3)
+
+    cols[0].metric(
+        "Minimum thermal margin",
+        f"{margins[worst]:.2f} °C",
+        help=f"{worst}, at its peak"
+    )
+
+    first = aq.first_crossing(dive, "motor_C", MOTOR.temp_limit)
+
+    cols[1].metric(
+        "Motor at 80 °C",
+        "never" if first is None else f"T+{clock(first)}"
+    )
+
+    cols[2].metric(
+        "Final reserve",
+        f"{100 * dive.soc.iloc[-1]:.2f}%"
+    )
+
+    export = dive[[
+        "time_s", "phase", "medium", "battery_C", "esc_C", "motor_C", "sink_C", "motor_surface_C",
+        "soc", "throttle", "thrust_N", "rpm", "phase_current_A", "battery_current_A", "terminal_power_W",
+        "pump_power_W", "motor_heat_W", "esc_heat_W", "battery_heat_W", "motor_h_W_m2K", "sink_h_W_m2K",
+        "seal_resistance_K_W", "motor_latent_W", "sink_latent_W", "motor_film_g", "sink_film_g",
+        "air_relative_humidity", "battery_energy_used_J", "shaft_energy_J", "cooling_energy_J",
+        "rejected_heat_J", "stored_thermal_J", "energy_residual_J",
+    ]]
+
+    st.download_button(
+        "EXPORT DIVE DATA",
+        export.to_csv(index=False),
+        file_name="aerotherm_dive_test.csv",
+        mime="text/csv",
+        key="export_dive"
+    )
+
+    st.caption(
+        "Model: aerotherm_model/aquatic.py (assumptions W1–W18 in the "
+        "Field Manual). Logged once a second by SciPy's solve_ivp; the "
+        "game's water level runs the same model in JavaScript."
     )
 
 

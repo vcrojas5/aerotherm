@@ -1,0 +1,6 @@
+case,medium,node_temperature_C,equilibrium_expected,max_heat_flow_W,max_dTdt_C_s,film_evaporation_kg_s,power_W
+"Air at 41.9 °C, motors stopped",air,41.9,True,0.0,0.0,0.0,0.0
+"Sea at 33 °C, zero thrust",water,33.0,True,0.0,0.0,0.0,0.0
+"Floating in 33 °C sea, cave air",surface,33.0,True,0.0,0.0,0.0,0.0
+"Cave pocket 33 °C RH 100 %, wet, stopped",air,33.0,True,0.0,0.0,0.0,0.0
+"Open air 41.9 °C RH 44 %, wet, stopped",air,41.9,False,4.049262481711079,0.1735794959581224,1.686104519094525e-06,0.0

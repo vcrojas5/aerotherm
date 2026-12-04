@@ -278,8 +278,8 @@ test("delivery: setup rules", () => {
 test("every level is a delivery: a pickup, the gates, then the drop-off (Dinner Rush: its orders)", () => {
   for (const m of FLIGHTS) {
     if (m.aquatic) {
-      // the water level's jobs: dive, the gates, the pod to the diver, the escort (test/dive.test.js)
-      assert.deepEqual(new Session(m).tasks.map((t) => [t.kind, t.afterGates]), [["dive", false], ["pod", true], ["escort", false]]);
+      // the water level's jobs: dive, the gates, the pod to the diver in the air pocket (test/dive.test.js)
+      assert.deepEqual(new Session(m).tasks.map((t) => [t.kind, t.afterGates]), [["dive", false], ["pod", true]]);
       continue;
     }
     assert.ok(m.delivery, `${m.id} has a delivery job`);

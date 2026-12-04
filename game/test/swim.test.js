@@ -339,7 +339,7 @@ test("water entry (§5.6): from a hover the drop is soft; a 5 m/s descent is a 2
 
 // ---------------------------------------------------------------- the hybrid drone
 
-const world = buildWorld({ start: { x: 0, z: 30 }, gates: [], finish: { x: -24, z: -98, roof: 7.2, kind: "hub" } }, { map: mapById("dubai") });
+const world = buildWorld({ start: { x: 0, z: 30 }, gates: [], finish: { x: -24, z: -98, roof: 7.2, kind: "hub" } }, { map: mapById("atlantis") });
 const hybrid = (kit = "filled", start = { x: 20, y: 10, z: -420, yaw: 0 }) => {
   const d = new HybridDroneSim({ name: "You", params: makeParams({ system: { payload_mass: 2.0 } }), ambient: 41.9, strategy: "Optimized", refit: kit, start });
   // already in the air (a parked drone stands on the ground under it)

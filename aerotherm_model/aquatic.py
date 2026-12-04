@@ -38,7 +38,16 @@ State vector (model.simulate's y[0..7] unchanged, two states added):
     y[8] seawater film on one motor       [kg]
     y[9] seawater film on one heat sink   [kg]
 
-Assumptions W1-W16 are listed in docs/aquatic_model.md §9 and cited
+Inputs per medium (rates_hybrid's op, a segment's input):
+
+    "air"      a throttle (her S1 table, 0.50-1.00), MOTORS_STOPPED, or
+               AirInput(throttle, air_temp, rh, pump): the air around the
+               drone for this step (a cave's air pocket, W3) and the
+               ballast pump's running fraction (W17)
+    "water"    WaterInput(thrust, speed, depth, pump)
+    "surface"  None or SurfaceInput(pump, air_temp, rh)
+
+Assumptions W1-W18 are listed in docs/aquatic_model.md §9 and cited
 where they are used ("W#"). Two apply everywhere: her air properties
 at 25 C are kept even in Dubai (W14), and there is no solar load and
 no avionics or hotel load, as in her model (W15).
@@ -48,6 +57,9 @@ Revision History:
     Date          Description
     --------------------------------------------------------
     2026-12-03    Implementation of the aquatic specification
+    2026-12-03    Motors stopped in the air, per-step air conditions
+                  (cave air pocket), ballast pump power (W17) and
+                  potting heat capacity (W18)
 """
 
 import math
@@ -79,6 +91,15 @@ MEDIA = ("air", "water", "surface")
 R_VAPOUR = 461.5         # J/(kg K), water vapour
 D_AB_AIR = 2.6e-5        # m^2/s, water vapour in air at 298 K [A10, Table A.8]
 PASSIVE = CoolingControl(mode="passive", speed=0.0)
+
+# Motors stopped in the air (throttle exactly 0): zero electrical power,
+# thrust and rpm, so her equations reduce to natural convection on the
+# motor (h_natural) and her fan branch alone. The same value and meaning
+# as thermal.js MOTORS_STOPPED in the game (a drone parked on a pad, or
+# bobbing up out of the water with no thrust). model.propulsion refuses
+# throttle 0 (no extrapolation), so these rates are built here from her
+# own component functions (_her_rates_stopped).
+MOTORS_STOPPED = 0.0
 
 # Dubai International Airport, August mean daily maximum [A22]
 DUBAI_AIR_TEMP = 41.9    # deg C
@@ -149,6 +170,8 @@ class RefitParameters:
     ballast   R4 piston tank fitted
     pod       the 2 kg payload, a sealed 2.367 L rescue pod, is carried
     film_thickness  water left on the motors and sinks after a wet exit (W16)
+    pump_power      the ballast pump's draw while it runs (W17)
+    potting_cp      the epoxy's specific heat: the potting is part of the motor node (W18)
     """
 
     name: str = "refit"
@@ -157,6 +180,7 @@ class RefitParameters:
     potting_k_filled: float = 1.0          # W/(m K) [A18]
     potting_k_unfilled: float = 0.2        # W/(m K) [A19]
     potting_mass_per_motor: float = 0.010  # kg, 5 cm^3 at 2.0 g/cm^3 (estimate)
+    potting_cp: float = 1100.0             # J/(kg K), epoxy, cited range 907-1400 [A35, A36] (W18)
     fans: bool = False
     hull: str = "acrylic"
     hull_od: float = 0.1143                # m [A17]
@@ -173,6 +197,7 @@ class RefitParameters:
     ballast: bool = True
     tank_volume: float = 0.0004            # m^3, neutral at half full (§5.2)
     ballast_mass: float = 0.250            # kg, tank + pump + valve (estimate)
+    pump_power: float = 6.0                # W while pumping, Loon's ballast pump [A1] (W17)
     pod: bool = True
     pod_volume: float = 0.002367           # m^3, closes neutral buoyancy (§5.2)
     film_thickness: float = 1.0e-4         # m (W16), range 0.05-0.2 mm
@@ -196,6 +221,45 @@ class WaterInput:
     thrust: float = 0.0       # N per motor, magnitude
     speed: float = 0.0        # m/s through the water (sink forced flow)
     depth: float = 0.2        # m, prop depth (cavitation number only)
+    pump: float = 0.0         # fraction of the step the ballast pump runs, 0-1 (W17)
+
+
+@dataclass(frozen=True)
+class AirInput:
+    """
+    An air step: her throttle (or MOTORS_STOPPED), the air around the
+    drone, and the ballast pump.
+
+    air_temp  deg C; None: system.ambient_temp (the open air, W1)
+    rh        relative humidity 0-1 of that air; None: the sea's dew
+              point (§2.1). A cave's air pocket: cave_air() (W3).
+    pump      fraction of the step the ballast pump runs (W17)
+    """
+
+    throttle: float = MOTORS_STOPPED
+    air_temp: float = None
+    rh: float = None
+    pump: float = 0.0
+
+
+@dataclass(frozen=True)
+class SurfaceInput:
+    """Floating (§5.5): the pump, and the air the motors sit in (as AirInput)."""
+
+    pump: float = 0.0
+    air_temp: float = None
+    rh: float = None
+
+
+def cave_air(sea=None):
+    """
+    The air pocket of a flooded cave (W3): at the sea temperature and
+    saturated, RH 100 % (closed over water at that temperature), so a
+    wet part does not evaporate there: the wet-bulb equals the dry-bulb.
+    Returns the air_temp and rh keywords of AirInput / SurfaceInput.
+    """
+    sea = DUBAI if sea is None else sea
+    return dict(air_temp=sea.sea_temp, rh=1.0)
 
 
 def swim(speed, depth=0.2, system=SYSTEM, sea=DUBAI, CdA=0.05):
@@ -609,25 +673,44 @@ def lewis_number(system=SYSTEM):
     return system.air_k / (system.air_density * system.air_cp) / D_AB_AIR
 
 
-def evaporation_flux(T_s, h, sea=DUBAI, system=SYSTEM):
+def _check_rh(rh):
+    if rh is not None and not 0.0 <= rh <= 1.0:
+        raise ValueError("Relative humidity must be a fraction between 0 and 1.")
+
+
+def vapour_pressure_air(sea=DUBAI, system=SYSTEM, rh=None):
+    """Partial pressure of water vapour in the air [Pa]: rh p_sat(T_air), or p_sat(T_dew) without rh (§2.1)."""
+    _check_rh(rh)
+    return psat_water(sea.dew_point) if rh is None else rh * psat_water(system.ambient_temp)
+
+
+def relative_humidity(sea=DUBAI, system=SYSTEM, rh=None):
+    """The air's relative humidity [0-1]: rh itself, or p_sat(T_dew) / p_sat(T_air) (44.2 % in Dubai, §2.1)."""
+    return vapour_pressure_air(sea, system, rh) / psat_water(system.ambient_temp)
+
+
+def evaporation_flux(T_s, h, sea=DUBAI, system=SYSTEM, rh=None):
     """
     Seawater-film evaporation flux [kg/(m^2 s)] by the Chilton-Colburn
     analogy [A14]: h_m = h / (rho c_p Le^(2/3)),
-    m'' = h_m [0.98 p_sat(T_s)/(R_v T_s) - p_sat(T_dew)/(R_v T_air)],
-    T_air = system.ambient_temp. No condensation (m'' >= 0).
+    m'' = h_m [0.98 p_sat(T_s)/(R_v T_s) - p_v,air/(R_v T_air)],
+    T_air = system.ambient_temp, p_v,air = p_sat(T_dew), or rh p_sat(T_air)
+    when the air's relative humidity is given (a cave's pocket, W3).
+    No condensation (m'' >= 0).
     """
     h_m = h / (system.air_density * system.air_cp * lewis_number(system) ** (2 / 3))
     rv_s = sea.vapour_pressure_ratio * psat_water(T_s) / (R_VAPOUR * (T_s + 273.15))
-    rv_inf = psat_water(sea.dew_point) / (R_VAPOUR * (system.ambient_temp + 273.15))
+    rv_inf = vapour_pressure_air(sea, system, rh) / (R_VAPOUR * (system.ambient_temp + 273.15))
     return max(h_m * (rv_s - rv_inf), 0.0), h_m
 
 
-def wet_bulb(sea=DUBAI, system=SYSTEM):
-    """Adiabatic seawater-film temperature: h (T_inf - T_w) = h_fg h_m (rho_v,s - rho_v,inf) (§6.2)."""
+def wet_bulb(sea=DUBAI, system=SYSTEM, rh=None):
+    """Adiabatic seawater-film temperature: h (T_inf - T_w) = h_fg h_m (rho_v,s - rho_v,inf) (§6.2).
+    Saturated air (rh = 1): no evaporation below the air temperature, so the wet-bulb is the dry-bulb."""
     lo, hi = 0.0, system.ambient_temp
     for _ in range(80):
         mid = 0.5 * (lo + hi)
-        m2, _ = evaporation_flux(mid, 1.0, sea, system)
+        m2, _ = evaporation_flux(mid, 1.0, sea, system, rh)
         if system.ambient_temp - mid > hfg_water(mid) * m2:
             lo = mid
         else:
@@ -667,7 +750,7 @@ def _surface_temperature(T_node, R, q_out, lo, hi):
     return 0.5 * (lo + hi)
 
 
-def _motor_in_air(Tm, Ta, h, area, R_seal, film, sea, system):
+def _motor_in_air(Tm, Ta, h, area, R_seal, film, sea, system, rh=None):
     """
     Motor node -> R_seal -> can surface -> air, with an optional film.
     Returns (total heat leaving the node, sensible, latent, evaporation
@@ -685,7 +768,7 @@ def _motor_in_air(Tm, Ta, h, area, R_seal, film, sea, system):
         return q, q, 0.0, 0.0, Tm - q * R_seal
 
     def parts(T_s):
-        m2, _ = evaporation_flux(T_s, h, sea, system)
+        m2, _ = evaporation_flux(T_s, h, sea, system, rh)
         mdot = m2 * area
         return G * (T_s - Ta), hfg_water(T_s) * mdot, mdot
 
@@ -699,11 +782,11 @@ def _motor_in_air(Tm, Ta, h, area, R_seal, film, sea, system):
     return total, sens, lat, mdot, T_s
 
 
-def _sink_in_air(Th, Ta, g_eff, area, film, sea, system):
+def _sink_in_air(Th, Ta, g_eff, area, film, sea, system, rh=None):
     """Sensible her own; latent from the film at h = g_eff / A (passive: her h_natural)."""
     if film <= 0:
         return 0.0, 0.0
-    m2, _ = evaporation_flux(Th, g_eff / area, sea, system)
+    m2, _ = evaporation_flux(Th, g_eff / area, sea, system, rh)
     mdot = m2 * area
     return hfg_water(Th) * mdot, mdot
 
@@ -716,9 +799,66 @@ def _films(y):
     return (float(y[8]), float(y[9])) if len(y) > 8 else (0.0, 0.0)
 
 
-def _rates_air(y, throttle, control, refit, sea, system, battery, motor, esc, fan, heatsink):
+def _her_rates_stopped(y, control, system=SYSTEM, battery=BATTERY, motor=MOTOR, esc=ESC, fan=FAN, heatsink=HEATSINK):
+    """
+    model.rates with the motors stopped (MOTORS_STOPPED): her equations,
+    in her order, with branch power, thrust and rpm all zero. Built from
+    her own component functions (fan_speed, rotating_motor_convection /
+    motor_convection, heatsink_cooling); tests/test_aquatic.py checks it
+    key by key against model.rates with a zero propulsion substituted.
+    """
+    Tb, Te, Tm, Th = y[:4]
+    Ta = system.ambient_temp
+    p, thrust, rpm = 0.0, 0.0, 0.0
+    s = model.fan_speed(Te, control)
+    p_cooling = system.n_fans * fan.rated_power * s**3 / fan.converter_efficiency
+    p_prop = system.n_motors * p
+    p_terminal = p_prop + p_cooling
+    I = p_terminal / battery.voltage
+    qb = I**2 * battery.resistance
+    qe = p * (1 - esc.efficiency)
+    qm = p * esc.efficiency * (1 - motor.efficiency)
+    shaft = system.n_motors * p * esc.efficiency * motor.efficiency
+    qeh = (Te - Th) / esc.contact_resistance
+    qba = battery.h_natural * battery.surface_area * (Tb - Ta)
+    if motor.convection_model == "rotating":
+        c = rotating_motor_convection(thrust, rpm, system, motor)
+        vi, v, rem, re_rot, hm = c["induced_velocity"], c["local_velocity"], c["Re_axial"], c["Re_rotational"], c["h"]
+        G_motor, motor_area, valid = c["conductance"], c["area"], c["within_range"]
+    elif motor.convection_model == "cylinder":
+        vi, v, rem, hm = model.motor_convection(thrust, system, motor)
+        re_rot = system.air_density * (2.0 * np.pi * rpm / 60.0) * motor.diameter**2 / (4.0 * system.air_mu)
+        motor_area = motor.surface_area
+        G_motor = hm * motor_area
+        valid = None
+    else:
+        raise ValueError("Unknown motor convection model.")
+    qma = G_motor * (Tm - Ta)
+    qha, mdot, tout, reh, hh, ef = heatsink_cooling(Th, Ta, s, system, fan, heatsink)
+    return dict(
+        throttle=MOTORS_STOPPED, branch_power_W=p, thrust_N=thrust, rpm=rpm, fan_speed=s,
+        cooling_power_W=p_cooling, propulsion_power_W=p_prop, terminal_power_W=p_terminal, battery_current_A=I,
+        battery_heat_W=qb, esc_heat_W=qe, motor_heat_W=qm, shaft_power_W=shaft, esc_to_sink_W=qeh,
+        battery_rejection_W=qba, motor_rejection_W=qma, sink_rejection_W=qha,
+        ambient_rejection_W=qba + system.n_motors * qma + system.n_heatsinks * qha,
+        induced_velocity_m_s=vi, motor_air_velocity_m_s=v, motor_Re=rem, motor_h_W_m2K=hm,
+        motor_Re_rotational=re_rot, motor_convection_area_m2=motor_area, motor_conductance_W_K=G_motor,
+        motor_correlation_in_range=valid, motor_convection_model=motor.convection_model, sink_Re=reh,
+        sink_h_W_m2K=hh, fin_efficiency=ef, air_mass_flow_in_kg_s=mdot, air_mass_flow_out_kg_s=mdot,
+        air_outlet_C=tout, chemical_power_W=p_terminal + qb,
+    )
+
+
+def her_rates(y, throttle, control, system=SYSTEM, battery=BATTERY, motor=MOTOR, esc=ESC, fan=FAN, heatsink=HEATSINK):
+    """model.rates, extended to MOTORS_STOPPED (the game's parked or bobbing drone)."""
+    if throttle == MOTORS_STOPPED:
+        return _her_rates_stopped(y, control, system, battery, motor, esc, fan, heatsink)
+    return model.rates(y, throttle, control, system, battery, motor, esc, fan, heatsink)
+
+
+def _rates_air(y, throttle, control, refit, sea, system, battery, motor, esc, fan, heatsink, rh=None):
     ctrl = control if refit.fans else PASSIVE   # R2: no fans, her passive branch
-    r = model.rates(y[:4], throttle, ctrl, system, battery, motor, esc, fan, heatsink)
+    r = her_rates(y[:4], throttle, ctrl, system, battery, motor, esc, fan, heatsink)
     Tb, Te, Tm, Th = (float(v) for v in y[:4])
     Ta = system.ambient_temp
     film_m, film_s = _films(y)
@@ -731,12 +871,12 @@ def _rates_air(y, throttle, control, refit, sea, system, battery, motor, esc, fa
     qma, sens_m, lat_m, mdot_m, Ts = r["motor_rejection_W"], r["motor_rejection_W"], 0.0, 0.0, Tm
     if R_seal > 0 or film_m > 0:
         qma, sens_m, lat_m, mdot_m, Ts = _motor_in_air(
-            Tm, Ta, r["motor_h_W_m2K"], r["motor_convection_area_m2"], R_seal, film_m, sea, system)
+            Tm, Ta, r["motor_h_W_m2K"], r["motor_convection_area_m2"], R_seal, film_m, sea, system, rh)
 
     sens_h, lat_h, mdot_h = r["sink_rejection_W"], 0.0, 0.0
     if film_s > 0:
         g_eff = heatsink_cooling(Ta + 1.0, Ta, r["fan_speed"], system, fan, heatsink)[0]
-        lat_h, mdot_h = _sink_in_air(Th, Ta, g_eff, heatsink.surface_area, film_s, sea, system)
+        lat_h, mdot_h = _sink_in_air(Th, Ta, g_eff, heatsink.surface_area, film_s, sea, system, rh)
     qha = sens_h + lat_h
 
     out = dict(r)
@@ -861,7 +1001,7 @@ def _rates_water(y, wi, refit, sea, system, battery, motor, esc, fan, heatsink, 
     return out
 
 
-def _rates_surface(y, refit, sea, system, battery, motor, esc, heatsink):
+def _rates_surface(y, refit, sea, system, battery, motor, esc, heatsink, rh=None):
     """
     Floating with the props clear (§5.2, §5.5 float-and-fly): motors
     stopped and in the air (her natural-convection floor, any film
@@ -873,7 +1013,7 @@ def _rates_surface(y, refit, sea, system, battery, motor, esc, heatsink):
     G_batt = hull_conductance("water", refit, sea, system, battery)
     c = rotating_motor_convection(0.0, 0.0, system, motor)     # h = h_natural
     R_seal = seal_resistance(refit)
-    qma, sens_m, lat_m, mdot_m, Ts = _motor_in_air(Tm, Ta, c["h"], c["area"], R_seal, film_m, sea, system)
+    qma, sens_m, lat_m, mdot_m, Ts = _motor_in_air(Tm, Ta, c["h"], c["area"], R_seal, film_m, sea, system, rh)
     sink = sink_convection_water(Th, 0.0, sea, system, heatsink)
     qha = sink["conductance"] * (Th - Tw)
     qeh = (Te - Th) / esc.contact_resistance
@@ -904,26 +1044,85 @@ def rates_hybrid(y, medium, op, control=None, refit=REFIT, sea=DUBAI, system=SYS
     (same meaning: *_rejection_W is the total heat leaving that node,
     latent included) plus the new ones.
 
-    medium "air":     op = throttle (her S1 table, 0.50-1.00)
+    medium "air":     op = throttle (her S1 table, 0.50-1.00), MOTORS_STOPPED,
+                           or AirInput(throttle, air_temp, rh, pump)
            "water":   op = WaterInput (or a per-motor thrust [N])
-           "surface": op ignored (floating, props clear, motors stopped)
+           "surface": op = None or SurfaceInput(pump, air_temp, rh)
+                      (floating, props clear, motors stopped)
+
+    The air conditions (air_temp, rh) replace system.ambient_temp and the
+    sea's dew point for this call only (a cave's air pocket, W3). The
+    ballast pump (W17) draws refit.pump_power x pump from the battery
+    (raising its current and I^2 R); the pump sits in the flooded tank
+    outside the hull, so its whole draw leaves to the sea at once and is
+    counted in the heat rejected to the surroundings (no node is heated).
 
     Regression (§1.3): rates_hybrid(y, "air", throttle, control,
     refit=NONE) returns model.rates(y, throttle, control) unchanged.
     """
     control = CoolingControl() if control is None else control
+    core, air_temp, rh, pump = _split_input(medium, op)
+    _check_rh(rh)
+    if not 0.0 <= pump <= 1.0:
+        raise ValueError("The pump's running fraction must be between 0 and 1.")
+    if pump > 0 and not refit.ballast:
+        raise ValueError("This refit has no ballast pump (R4).")
+    if air_temp is not None:
+        system = replace(system, ambient_temp=float(air_temp))
     if medium == "air":
-        return _rates_air(y, op, control, refit, sea, system, battery, motor, esc, fan, heatsink)
+        r = _rates_air(y, core, control, refit, sea, system, battery, motor, esc, fan, heatsink, rh)
+    elif medium == "water":
+        r = _rates_water(y, core, refit, sea, system, battery, motor, esc, fan, heatsink, circuit)
+    else:
+        r = _rates_surface(y, refit, sea, system, battery, motor, esc, heatsink, rh)
+    p_pump = refit.pump_power * pump if pump > 0 else 0.0
+    if p_pump > 0:
+        r["terminal_power_W"] = r["terminal_power_W"] + p_pump
+        I = r["terminal_power_W"] / battery.voltage
+        r["battery_current_A"] = I
+        r["battery_heat_W"] = I**2 * battery.resistance
+        r["chemical_power_W"] = r["terminal_power_W"] + r["battery_heat_W"]
+        r["ambient_rejection_W"] = r["ambient_rejection_W"] + p_pump
+    r["pump_power_W"] = p_pump
+    r["air_relative_humidity"] = np.nan if medium == "water" else relative_humidity(sea, system, rh)
+    return r
+
+
+def _split_input(medium, op):
+    """(the medium's own input, air_temp, rh, pump fraction) from a segment input."""
+    if medium == "air":
+        if isinstance(op, AirInput):
+            return op.throttle, op.air_temp, op.rh, float(op.pump)
+        if isinstance(op, (WaterInput, SurfaceInput)) or op is None:
+            raise ValueError("An air step needs a throttle, MOTORS_STOPPED or an AirInput.")
+        return op, None, None, 0.0
     if medium == "water":
-        return _rates_water(y, op, refit, sea, system, battery, motor, esc, fan, heatsink, circuit)
+        if isinstance(op, (AirInput, SurfaceInput)):
+            raise ValueError("A water step needs a WaterInput (or a thrust per motor).")
+        wi = op if isinstance(op, WaterInput) else WaterInput(thrust=float(op))
+        return wi, None, None, float(wi.pump)
     if medium == "surface":
-        return _rates_surface(y, refit, sea, system, battery, motor, esc, heatsink)
+        if isinstance(op, SurfaceInput):
+            return None, op.air_temp, op.rh, float(op.pump)
+        return None, None, None, 0.0
     raise ValueError(f"Unknown medium: {medium!r} (expected one of {MEDIA})")
 
 
-def capacitances(battery=BATTERY, esc=ESC, motor=MOTOR, heatsink=HEATSINK):
+def potting_capacitance(refit=REFIT):
+    """Heat capacity of one motor's potting [J/K] (W18): 10 g x 1100 J/(kg K) = 11 J/K, 0 without."""
+    return 0.0 if refit.potting == "none" else refit.potting_mass_per_motor * refit.potting_cp
+
+
+def capacitances(battery=BATTERY, esc=ESC, motor=MOTOR, heatsink=HEATSINK, refit=None):
+    """
+    Node heat capacities [J/K]: hers, with the potting added to the motor
+    node (W18). The layer's own time constant R_seal C_pot = 0.166 x 11 =
+    1.8 s is far below the motor's (54 s in air), so it moves with the
+    stator. refit=None: her four nodes unchanged.
+    """
+    pot = 0.0 if refit is None else potting_capacitance(refit)
     return np.array([battery.thermal_capacitance, esc.thermal_capacitance,
-                     motor.thermal_capacitance, heatsink.thermal_capacitance])
+                     motor.thermal_capacitance + pot, heatsink.thermal_capacitance])
 
 
 def derivative_hybrid(y, r, caps):
@@ -991,7 +1190,8 @@ def simulate_hybrid(segments, refit=REFIT, sea=DUBAI, control=None, system=SYSTE
     Integrate a mixed air / water / surface profile with solve_ivp
     (her settings). segments: (phase, medium, duration, input) or
     (medium, duration, input) or her (phase, duration, throttle) for
-    an air leg. Each segment is integrated on its own; a film reaching
+    an air leg; input as rates_hybrid takes it (AirInput, WaterInput,
+    SurfaceInput carry the cave air and the pump). Each segment is integrated on its own; a film reaching
     zero is a solver event, after which evaporation stops (§6.1).
 
     initial: optional (battery, ESC, motor, sink) start temperatures
@@ -1006,7 +1206,7 @@ def simulate_hybrid(segments, refit=REFIT, sea=DUBAI, control=None, system=SYSTE
     control = CoolingControl() if control is None else control
     if output_step <= 0 or max_step <= 0 or not segments:
         raise ValueError("Invalid simulation time settings or empty profile.")
-    caps = capacitances(battery, esc, motor, heatsink)
+    caps = capacitances(battery, esc, motor, heatsink, refit)
     counts = np.array([1, system.n_escs, system.n_motors, system.n_heatsinks])
     T0 = np.full(4, system.initial_temp) if initial is None else np.array(initial, dtype=float)
     if T0.shape != (4,):

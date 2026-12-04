@@ -10,7 +10,7 @@ import { LOS_ANGELES } from "../locations/los-angeles.js";
 import { newYork } from "../locations/new-york.js";
 import { SAN_FRANCISCO } from "../locations/san-francisco.js";
 import { GIZA } from "../locations/giza.js";
-import { DUBAI } from "../locations/dubai.js";
+import { ATLANTIS } from "../locations/atlantis.js";
 
 // Every map is a compact district on a street grid (see buildWorld):
 // grid spacing and widths set the street plan, `near` / `far` the height
@@ -23,7 +23,7 @@ export const MAPS = {
   "los-angeles": LOS_ANGELES,
   "new-york": newYork,
   "san-francisco": SAN_FRANCISCO,
-  dubai: DUBAI,
+  atlantis: ATLANTIS,
   downtown: {
     id: "downtown",
     name: "Downtown",

@@ -128,7 +128,9 @@ describe("waterproof refit step", { skip: SKIP, timeout: 6 * 60 * 1000 }, () => 
     const look = await rv(page, (r) => r.look);
     assert.deepEqual({ ...look, potting: undefined }, { shell: false, props: 0, openMotors: 0, fans: 0, hull: "acrylic", ip68: false, potted: 4, potting: undefined, tank: true, pod: true, batteryInHull: true, escsInHull: true });
     assert.deepEqual(await go(), { disabled: false, lock: "" });
-    assert.match(await page.$eval(".refit3d .hg-sheet", (e) => e.textContent.replace(/\s+/g, " ")), /Mass ?7\.08 \/ 7\.08 kg/);
+    // the sealed panel: the finished mass in its tiles (the build sheet's bars give way to the test flight)
+    assert.match(await page.$eval(".refit3d .rf-panel .hg-tiles", (e) => e.textContent.replace(/\s+/g, " ")), /7\.08 kg/);
+    assert.ok(await page.$(".refit3d .rf-panel .rf-test [data-a=\"trial\"]"), "the test flight's button");
 
     // sealed: the guide is gone
     assert.equal(await page.$eval(".refit3d .rf-guide", (e) => e.hidden), true);

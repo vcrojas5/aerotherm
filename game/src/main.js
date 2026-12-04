@@ -22,7 +22,9 @@ import { Reveal } from "./render/reveal.js";
 import { showHowto } from "./ui/howtoCard.js";
 import { hasHowto } from "./sim/howto.js";
 import { refitFor } from "./sim/refit.js";
-import { fastForwardState, playFrame, FF_RATE } from "./sim/warp.js";
+import { FastForward, playFrame, fastForwardState, FF_RATE } from "./sim/warp.js";
+import { playDidYouKnow } from "./ui/cutscene.js";
+import { slowWaterCard } from "./sim/didyouknow.js";
 
 const canvas = document.getElementById("view");
 const hudRoot = document.getElementById("hud");
@@ -65,9 +67,11 @@ function start() {
     setup: null,         // { mission, opts } for restart
     accumulator: 0,
     finishedAt: null,
-    ff: { user: true, on: false },   // fast-forward (sim/warp.js): wanted by the player (Z), playing now
+    ff: new FastForward(),   // fast-forward on autopilot (sim/warp.js): armed by the slow-water card, Z toggles
+    ffPilot: null,           // its autopilot (DivePilot, assist mode)
+    ffOn: false,             // playing fast this frame
   };
-  // the fast-forward tag (top centre, under the objective): shown while it plays
+  // the fast-forward tag (top centre, under the objective): shown where the autopilot may swim
   const ffEl = document.createElement("div");
   ffEl.className = "ff-tag";
   ffEl.hidden = true;
@@ -121,7 +125,7 @@ function start() {
     "los-angeles": { kind: "la-wheel", hover: 24 },
     paris: { kind: "eiffel", hover: 28 },
     giza: { kind: "giza-khafre", hover: 20 },
-    dubai: { kind: "sail", hover: 24 },
+    atlantis: { kind: "trident", hover: 22 },
   };
   const MENU_SCENES = FLIGHTS.map((m) => ({ map: m.map, route: m.route, ambient: m.ambient, theme: m.theme, focus: MENU_FOCUS[m.map] ?? null }));
   let menuScene = -1;
@@ -238,7 +242,10 @@ function start() {
     input.reset();
     game.accumulator = 0;
     game.finishedAt = null;
-    game.ff = { user: true, on: false };
+    game.ff = new FastForward();
+    game.ffPilot = mission.fastForward ? new DivePilot({ react: 0.15, yawTol: 5, seed: 1, assist: true }) : null;
+    game.ffOn = false;
+    game.slowCard = false;
     ffEl.hidden = true;
     game.revealed = false;
     game.countdown = null;
@@ -262,6 +269,17 @@ function start() {
     } else startLights();
   }
 
+  // The water level's slow-water card (sim/didyouknow.js): the flight
+  // holds (nothing is simulated) until OK; then the autopilot is armed.
+  let slowCardOn = true;
+  function showSlowCard(s) {
+    game.slowCard = true;
+    game.state = "howto";
+    playDidYouKnow(screenRoot, s.mission, {
+      cards: [slowWaterCard({ rate: FF_RATE })], finalLabel: "OK", skippable: false,
+      onDone: () => { game.ff.armed = true; if (game.session === s && game.state === "howto") { game.state = "play"; input.reset(); canvas.focus(); } },
+    });
+  }
   function pause() {
     if (game.state !== "play" && game.state !== "intro" && game.state !== "reveal") return;
     game.resumeTo = game.state;   // a paused intro or reveal carries on where it was
@@ -313,8 +331,8 @@ function start() {
   // results screen's focused Fly again button and starts a new flight
   input.on("Enter", (e) => { if (game.state === "play" && game.session?.mission.free) { e.preventDefault?.(); endTest(); } });
   input.on("KeyC", () => { if (game.state === "play") scene.cameraMode = (scene.cameraMode + 1) % 3; });
-  // fast-forward on the water level (after the last gate): Z turns it off and on
-  input.on("KeyZ", () => { if (game.state === "play" && game.session?.mission.fastForward) game.ff.user = !game.ff.user; });
+  // the water level's autopilot fast-forward (once armed): Z turns it off and on
+  input.on("KeyZ", () => { if (game.state === "play" && game.session?.mission.fastForward && game.ff.armed) game.ff.toggle(); });
   input.on("KeyP", () => (game.state === "play" ? pause() : game.state === "paused" ? resume() : null));
   input.on("Escape", () => (game.state === "play" ? pause() : game.state === "paused" ? resume() : null));
   // Skip the intro: any key (except M sound and F full screen, which keep
@@ -403,18 +421,27 @@ function start() {
         simDt = game.countdown > 0 ? 0 : before > 0 ? -game.countdown : dtReal;
         if (game.countdown < -0.8) { game.countdown = null; hud.setCountdown(null); }
       }
-      // fast-forward: the same fixed steps of sim time, FF_RATE times as many per frame
-      const ffs = fastForwardState(s), ff = game.ff.user && ffs.on;
-      if (ff !== game.ff.on || ffEl.dataset.wanted !== String(ffs.on && !game.ff.user)) {
-        game.ff.on = ff;
-        ffEl.dataset.wanted = String(ffs.on && !game.ff.user);
-        ffEl.innerHTML = ff ? `<b>Fast-forward ×${FF_RATE}</b> · to finish sooner · Z normal speed` : "Z · fast-forward";
-        ffEl.classList.toggle("off", !ff);
-      }
-      ffEl.hidden = !ffs.on;
+      // fast-forward (sim/warp.js): the same fixed steps of sim time,
+      // FF_RATE times as many per frame, the autopilot steering; any
+      // steering hands back at real time (the stick never acts at FF_RATE)
+      const ffr = game.ff.update(s, stick, simDt), ff = ffr.on;
+      const dive = autopilot instanceof DivePilot, ffp = game.ffPilot;
+      game.accumulator = playFrame(s, game.accumulator, simDt, ff ? FF_RATE : 1, (ss) => {
+        const a = ffp?.input(ss);            // (it sees every step: its keys stay ramped)
+        return ff ? a : dive ? autopilot.input(ss) : stick;
+      }, (ss) => fastForwardState(ss).on);
+      // the tag, as things stand after the frame (it may have reached a quiz ring's zone in it)
+      const after = fastForwardState(s), playing = ff && after.on;
+      const label = playing ? `<b>Autopilot ×${FF_RATE}</b> · Z or steer to take over` : `Z · autopilot ×${FF_RATE}`;
+      if (ffEl.dataset.label !== label) { ffEl.dataset.label = label; ffEl.innerHTML = label; ffEl.classList.toggle("off", !playing); }
+      ffEl.hidden = !(game.ff.armed && after.on);
       if (!ffEl.isConnected) hudRoot.append(ffEl);
-      const dive = autopilot instanceof DivePilot;
-      game.accumulator = playFrame(s, game.accumulator, simDt, ff ? FF_RATE : 1, dive ? (ss) => autopilot.input(ss) : () => stick);
+      game.ffOn = ff;
+      // the first quiz gate passed: the slow-water card, then the autopilot (once a flight)
+      if (s.mission.fastForward && !game.ff.armed && s.playerRacer.nextGate >= 1 && !s.done && !game.slowCard) {
+        if (slowCardOn) showSlowCard(s);
+        else { game.slowCard = true; game.ff.armed = true; }      // (tests: armed without the card)
+      }
       for (const e of s.events.splice(0)) { hud.handleEvent(e); scene.handleEvent(e); audio.handleEvent(e); }
       game.tutorial?.update(now);
       {
@@ -494,9 +521,9 @@ function start() {
     const n = Math.round(seconds * 60);
     for (let i = 0; i < n; i++) { virtualNow += 1000 / 60; tick(1 / 60, virtualNow); }
   }
-  window.__aerotherm = { setIntros: (on) => { introsOn = !!on; }, setHowtos: (on) => { howtosOn = !!on; }, setCutscenes: (on) => { screens.cutscenesOn = !!on; }, skipIntro, setReveals: (on) => { revealsOn = !!on; }, skipReveal, music: () => music, audio, game, scene, hud, input, screens, progress, beginFlight, toMenu, endTest, advance, realtime: () => { manual = false; },
+  window.__aerotherm = { setIntros: (on) => { introsOn = !!on; }, setSlowCard: (on) => { slowCardOn = !!on; }, setHowtos: (on) => { howtosOn = !!on; }, setCutscenes: (on) => { screens.cutscenesOn = !!on; }, skipIntro, setReveals: (on) => { revealsOn = !!on; }, skipReveal, music: () => music, audio, game, scene, hud, input, screens, progress, beginFlight, toMenu, endTest, advance, realtime: () => { manual = false; },
     autopilot: (on, opts = { aggression: 0.85, climbStyle: "paced", heatCaution: 8 }) => { autopilot = on ? new AIPilot(opts) : null; },
     // the water level's keyboard pilot (src/sim/divePilot.js), for the play-tests
     divePilot: (on, opts = {}) => { autopilot = on ? new DivePilot(opts) : null; },
-    missionById: (id) => FLIGHTS.find((m) => m.id === id) ?? null };
+    missionById: (id) => FLIGHTS.find((m) => m.id === id) ?? null, fastForwardState };
 }

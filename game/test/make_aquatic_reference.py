@@ -3,7 +3,9 @@ parity tests (test/aquatic.test.js): seawater and moist-air properties,
 the propeller and circuit coefficients, water operating points,
 convection correlations, rates_hybrid key by key in every medium and
 refit, steady states, buoyancy, and full air -> water -> air runs
-(spec docs/aquatic_model.md, §10.3).
+(spec docs/aquatic_model.md, §10.3); also the motors stopped in the air,
+a cave's saturated air pocket, the ballast pump (W17) and the potting's
+heat capacity (W18).
 
 Run from the repo root:  python game/test/make_aquatic_reference.py
 Writes game/test/aquatic_reference.json. Nothing in the model is changed.
@@ -22,6 +24,7 @@ sys.path.insert(0, str(ROOT))
 from aerotherm_model import aquatic as aq  # noqa: E402
 from aerotherm_model.aquatic import (  # noqa: E402
     DUBAI, DUBAI_FEBRUARY, REFIT, REFIT_UNFILLED, REFIT_FANS, REFIT_ALUMINIUM, NONE, CIRCUIT, SeaParameters, WaterInput,
+    AirInput, SurfaceInput, MOTORS_STOPPED, cave_air,
 )
 from aerotherm_model.model import CoolingControl  # noqa: E402
 from aerotherm_model.parameters import SYSTEM, BATTERY, MOTOR, ESC, FAN, HEATSINK  # noqa: E402
@@ -52,7 +55,24 @@ def clean(v):
 
 
 def wi_json(wi):
-    return dict(thrust=wi.thrust, speed=wi.speed, depth=wi.depth)
+    return dict(thrust=wi.thrust, speed=wi.speed, depth=wi.depth, pump=wi.pump)
+
+
+def input_json(inp):
+    """A segment or rates input as JSON (the JS takes the same shapes)."""
+    if isinstance(inp, WaterInput):
+        return wi_json(inp)
+    if isinstance(inp, AirInput):
+        return dict(throttle=inp.throttle, air_temp=inp.air_temp, rh=inp.rh, pump=inp.pump)
+    if isinstance(inp, SurfaceInput):
+        return dict(pump=inp.pump, air_temp=inp.air_temp, rh=inp.rh)
+    return inp
+
+
+def input_py(medium, inp):
+    if isinstance(inp, dict):
+        return {"water": WaterInput, "air": AirInput, "surface": SurfaceInput}[medium](**inp)
+    return inp
 
 
 def sea_json(s):
@@ -113,6 +133,11 @@ ref["evaporation"] = [dict(T_s=Ts, h=h, air=air, flux=aq.evaporation_flux(Ts, h,
                       for Ts in (20.0, 27.2, 30.15, 45.0, 60.0, 90.0) for h in (5.0, 288.0) for air in (41.9, 25.0)]
 ref["wet_bulb"] = [dict(air=air, sea=s, value=aq.wet_bulb(SEAS[s], system_for(air)))
                    for air in (41.9, 35.0, 25.0) for s in ("dubai", "hot")]
+# the air given by its relative humidity (a cave's saturated pocket: rh = 1)
+ref["humid"] = [dict(T_s=Ts, h=h, air=air, rh=rh, flux=aq.evaporation_flux(Ts, h, DUBAI, system_for(air), rh)[0],
+                     wet_bulb=aq.wet_bulb(DUBAI, system_for(air), rh), rh_air=aq.relative_humidity(DUBAI, system_for(air), rh))
+                for Ts in (30.0, 33.0, 33.5, 45.0) for h in (5.0, 288.0) for air in (33.0, 41.9) for rh in (None, 0.0, 0.442, 1.0)]
+ref["potting_capacitance"] = {k: aq.potting_capacitance(r) for k, r in REFITS.items()}
 ref["films"] = {"motor": aq.wet_film_mass("motor"), "sink": aq.wet_film_mass("sink")}
 
 # --- 4. rates_hybrid, key by key
@@ -136,6 +161,14 @@ for i, T in enumerate(STATES):
             y = T + [1000.0 * i, 400.0, 2.0, 300.0, fm, fs]
             for air, cname, thr in AIR_CASES:
                 cases.append(dict(y=y, medium="air", input=thr, refit=rname, sea="dubai", air=air, control=cname))
+            # motors stopped in the air; the cave's saturated pocket; another air, humidity and the pump
+            for cname in ("Passive", "Continuous"):
+                cases.append(dict(y=y, medium="air", input=MOTORS_STOPPED, refit=rname, sea="dubai", air=41.9, control=cname))
+            extra = [AirInput(0.6943, **cave_air(DUBAI)), AirInput(MOTORS_STOPPED, **cave_air(DUBAI)), AirInput(0.85, 30.0, 0.6)]
+            if rname != "none":
+                extra += [AirInput(0.6943, pump=1.0), AirInput(MOTORS_STOPPED, 36.0, 0.9, 0.5)]
+            for inp in extra:
+                cases.append(dict(y=y, medium="air", input=input_json(inp), refit=rname, sea="dubai", air=41.9, control="Continuous"))
             if rname == "none":
                 continue
             for sname, inputs in (("dubai", (WaterInput(0.0), aq.swim(0.5), aq.swim(1.0), WaterInput(13.99, 0.2, 5.0),
@@ -145,8 +178,12 @@ for i, T in enumerate(STATES):
                     cases.append(dict(y=y, medium="water", input=wi_json(wi), refit=rname, sea=sname, air=41.9,
                                       control="Continuous"))
                 cases.append(dict(y=y, medium="surface", input=None, refit=rname, sea=sname, air=41.9, control="Continuous"))
+            for medium, inp in (("water", WaterInput(6.4, 1.0, 3.0, 1.0)), ("water", WaterInput(0.0, 0.0, 0.2, 0.25)),
+                                ("surface", SurfaceInput(1.0)), ("surface", SurfaceInput(0.5, **cave_air(DUBAI)))):
+                cases.append(dict(y=y, medium=medium, input=input_json(inp), refit=rname, sea="dubai", air=41.9,
+                                  control="Continuous"))
 for c in cases:
-    inp = WaterInput(**c["input"]) if c["medium"] == "water" else c["input"]
+    inp = input_py(c["medium"], c["input"])
     r = aq.rates_hybrid(np.array(c["y"]), c["medium"], inp, CONTROLS[c["control"]], REFITS[c["refit"]], SEAS[c["sea"]],
                         system_for(c["air"]))
     c["out"] = {k: v for k, v in r.items() if not isinstance(v, str)}
@@ -216,6 +253,16 @@ RUNS = [
          segments=[("Cool", "water", 150.0, WaterInput(0.0))]),
     dict(name="k_CT 0.73 swim", refit="filled", kct=0.73,
          segments=[("Air", "air", 60.0, thr), ("Swim", "water", 90.0, aq.swim(1.0)), ("Air", "air", 60.0, thr)]),
+    dict(name="cave: air pocket at sea temperature, saturated; pump; motors stopped in the air", refit="filled",
+         segments=[("Air", "air", 60.0, thr), ("Dive", "water", 40.0, WaterInput(6.4, 1.0, 3.0, 1.0)),
+                   ("Pocket hover", "air", 40.0, AirInput(thr, **cave_air(DUBAI))),
+                   ("Pocket float", "surface", 30.0, SurfaceInput(1.0, **cave_air(DUBAI))),
+                   ("Pocket bob", "air", 20.0, AirInput(MOTORS_STOPPED, **cave_air(DUBAI))),
+                   ("Out", "water", 30.0, WaterInput(6.4, 1.0, 3.0, 0.5)), ("Open air", "air", 60.0, thr),
+                   ("Parked", "air", 40.0, MOTORS_STOPPED)]),
+    dict(name="unfilled potting, pump running at the surface, then stopped in the air", refit="unfilled",
+         segments=[("Air", "air", 50.0, thr), ("Float", "surface", 60.0, SurfaceInput(1.0)),
+                   ("Stopped", "air", 60.0, MOTORS_STOPPED)]),
 ]
 ref["trajectories"] = []
 for run in RUNS:
@@ -231,7 +278,7 @@ for run in RUNS:
     keep = df[np.isclose(df.time_s % 1.0, 0.0) | np.isclose(df.time_s % 1.0, 1.0)]
     segs = []
     for name, medium, dur, inp in run["segments"]:
-        segs.append([name, medium, dur, wi_json(inp) if isinstance(inp, WaterInput) else inp])
+        segs.append([name, medium, dur, input_json(inp)])
     out = dict(
         name=run["name"], refit=run["refit"], refit_overrides={k: run[k] for k in ("film", "pod") if k in run},
         sea=run.get("sea", "dubai"), control=run.get("control", "Continuous"), kct=run.get("kct", 1.0),

@@ -110,7 +110,7 @@ no buoyancy hull, hold depth (1.81 kg heavy): T/motor 4.43 N rpm 94 I_m 4.36 A |
 ======================================================================
 7. COOL-DOWN AFTER A DIVE, PROPS STOPPED (RC-5)
 ======================================================================
-motor 80 C -> 60 C in 16.6 s, 45 C in 44.6 s, 40 C in 65.9 s, 35 C in 126.1 s
+motor 80 C -> 60 C in 19.1 s, 45 C in 51.1 s, 40 C in 75.6 s, 35 C in 144.5 s
 ESC 85 C (sink 81 C) -> 60 C in 11.8 s, 45 C in 24.7 s, 40 C in 33.7 s, 35 C in 56.6 s
 at the start: motor h 979 at can 59.3 C (node 80 C), G_m 2.65 W/K
 air, her h_natural 8: tau 1174 s; 80->45 C at 41.9 C: 2946 s
@@ -130,7 +130,7 @@ battery in water: tau 6285 s (105 min)
 Le = 0.850; wet-bulb at 41.9 C / dew 27.2 C: 30.15 C
 motor Ts 45: h 288, h_m 0.2695 m/s, rho_v 0.06403 vs 0.02482, flux 10.57 g/m2s, q_evap 25.3 kW/m2 (123 W on A_lat), sensible 0.89 kW/m2; a 0.1 mm film lasts 9.5 s locally
 motor Ts 60: h 288, h_m 0.2695 m/s, rho_v 0.12712 vs 0.02482, flux 27.57 g/m2s, q_evap 65.0 kW/m2 (315 W on A_lat), sensible 5.21 kW/m2; a 0.1 mm film lasts 3.6 s locally
-0.1 mm film on the whole motor: 0.80 g -> 1.91 kJ -> at most 25.5 K; sink film 1.19 g
+0.1 mm film on the whole motor: 0.80 g -> 1.91 kJ -> at most 22.2 K (potted motor, 86 J/K); sink film 1.19 g
 sink 50 C passive (h 5): q_evap 628 W/m2 vs sensible 41 W/m2
 film 0.05 mm on 0.6 m2: 30 g (0.4 %); hover throttle +0.0023; T/W 1.473
 film 0.1 mm on 0.6 m2: 60 g (0.8 %); hover throttle +0.0047; T/W 1.466
@@ -166,67 +166,111 @@ her mission, optimized, 41.9 C: peaks ESC 81.5, motor 78.8; limits met True
 12. MOTOR TIME-TO-LIMIT IN AIR (RC-7, closed form)
 ======================================================================
 no potting @ 0.6943, 41.9 C: G 1.394 W/K, steady 82.0 C, time to 80 C 161 s
-filled     @ 0.6943, 41.9 C: G 1.132 W/K, steady 91.3 C, time to 80 C 98 s
-unfilled   @ 0.6943, 41.9 C: G 0.647 W/K, steady 128.3 C, time to 80 C 67 s
+filled     @ 0.6943, 41.9 C: G 1.132 W/K, steady 91.3 C, time to 80 C 112 s
+unfilled   @ 0.6943, 41.9 C: G 0.647 W/K, steady 128.3 C, time to 80 C 77 s
+W18: potting 10 g x 1100 J/(kg K) = 11.0 J/K (+14.7 % of her 75 J/K); filled, 41.9 C: 80 C at 112.2 s with it, 97.8 s without; layer time constant R_seal C_pot 1.82 s vs the motor's 76 s
+   c_p 907: 80 C at 109.7 s
+   c_p 1400: 80 C at 116.1 s
 pod delivered: mass 5.085 kg, throttle 0.5085, 523 W, steady motor (filled) 74.6 C
 ambient 30.0: motor->80 C [pod+filled, pod no potting, no pod+filled] = ['never', 'never', 'never'] s; ESC passive->85 C at 454.0 s
-ambient 35.0: motor->80 C [pod+filled, pod no potting, no pod+filled] = [161, 'never', 'never'] s; ESC passive->85 C at 399.0 s
-ambient 38.0: motor->80 C [pod+filled, pod no potting, no pod+filled] = [126, 'never', 'never'] s; ESC passive->85 C at 367.0 s
-ambient 41.9: motor->80 C [pod+filled, pod no potting, no pod+filled] = [98, 161, 'never'] s; ESC passive->85 C at 328.0 s
-ambient 45.0: motor->80 C [pod+filled, pod no potting, no pod+filled] = [82, 111, 'never'] s; ESC passive->85 C at 298.0 s
+ambient 35.0: motor->80 C [pod+filled, pod no potting, no pod+filled] = [184, 'never', 'never'] s; ESC passive->85 C at 399.0 s
+ambient 38.0: motor->80 C [pod+filled, pod no potting, no pod+filled] = [144, 'never', 'never'] s; ESC passive->85 C at 367.0 s
+ambient 41.9: motor->80 C [pod+filled, pod no potting, no pod+filled] = [112, 161, 'never'] s; ESC passive->85 C at 328.0 s
+ambient 45.0: motor->80 C [pod+filled, pod no potting, no pod+filled] = [94, 111, 'never'] s; ESC passive->85 C at 298.0 s
 
 ======================================================================
 13. AIR -> WATER -> AIR CYCLE (RC-8, aquatic.simulate_hybrid)
 ======================================================================
 A: filled potting, wet exit
    t=   0 s [air  ] batt  41.9  ESC  41.9  motor  41.9  sink  41.9  films 0.00/0.00 g
-   t=  60 s [air  ] batt  42.7  ESC  52.0  motor  71.3  sink  50.1  films 0.00/0.00 g
-   t= 150 s [water] batt  44.0  ESC  64.5  motor  86.1  sink  62.4  films 0.00/0.00 g
-   t= 160 s [water] batt  43.9  ESC  47.9  motor  68.6  sink  34.7  films 0.00/0.00 g
-   t= 180 s [water] batt  43.9  ESC  35.8  motor  49.0  sink  33.3  films 0.00/0.00 g
-   t= 210 s [water] batt  43.9  ESC  33.3  motor  38.0  sink  33.0  films 0.00/0.00 g
-   t= 270 s [air  ] batt  43.8  ESC  33.1  motor  33.7  sink  33.0  films 0.80/1.19 g
-   t= 300 s [air  ] batt  44.2  ESC  38.1  motor  43.6  sink  35.9  films 0.28/1.17 g
-   t= 330 s [air  ] batt  44.6  ESC  41.4  motor  55.8  sink  38.9  films 0.00/1.14 g
-   t= 360 s [air  ] batt  45.0  ESC  43.9  motor  68.7  sink  41.2  films 0.00/1.10 g
-   t= 420 s [air  ] batt  45.8  ESC  47.4  motor  82.1  sink  44.4  films 0.00/0.99 g
-   motor >= 80 C: first 98.0 s; after the exit 137.0 s; ESC >= 85: None; motor film gone 43.0 s after exit; max |First Law residual| 7.9e-10 J
+   t=  60 s [air  ] batt  42.7  ESC  52.0  motor  68.9  sink  50.1  films 0.00/0.00 g
+   t= 150 s [water] batt  44.0  ESC  64.5  motor  84.4  sink  62.4  films 0.00/0.00 g
+   t= 160 s [water] batt  43.9  ESC  47.9  motor  69.2  sink  34.7  films 0.00/0.00 g
+   t= 180 s [water] batt  43.9  ESC  35.8  motor  51.0  sink  33.3  films 0.00/0.00 g
+   t= 210 s [water] batt  43.9  ESC  33.3  motor  39.5  sink  33.0  films 0.00/0.00 g
+   t= 270 s [air  ] batt  43.8  ESC  33.1  motor  34.1  sink  33.0  films 0.80/1.19 g
+   t= 300 s [air  ] batt  44.2  ESC  38.1  motor  43.0  sink  35.9  films 0.30/1.17 g
+   t= 330 s [air  ] batt  44.6  ESC  41.4  motor  53.8  sink  38.9  films 0.00/1.14 g
+   t= 360 s [air  ] batt  45.0  ESC  43.9  motor  66.0  sink  41.2  films 0.00/1.10 g
+   t= 420 s [air  ] batt  45.8  ESC  47.4  motor  79.8  sink  44.4  films 0.00/0.99 g
+   motor >= 80 C: first 113.0 s; after the exit None s; ESC >= 85: None; motor film gone 44.0 s after exit; max |First Law residual| 6.8e-10 J
 A without evaporative film
    t=   0 s [air  ] batt  41.9  ESC  41.9  motor  41.9  sink  41.9  films 0.00/0.00 g
-   t=  60 s [air  ] batt  42.7  ESC  52.0  motor  71.3  sink  50.1  films 0.00/0.00 g
-   t= 150 s [water] batt  44.0  ESC  64.5  motor  86.1  sink  62.4  films 0.00/0.00 g
-   t= 160 s [water] batt  43.9  ESC  47.9  motor  68.6  sink  34.7  films 0.00/0.00 g
-   t= 180 s [water] batt  43.9  ESC  35.8  motor  49.0  sink  33.3  films 0.00/0.00 g
-   t= 210 s [water] batt  43.9  ESC  33.3  motor  38.0  sink  33.0  films 0.00/0.00 g
-   t= 270 s [air  ] batt  43.8  ESC  33.1  motor  33.7  sink  33.0  films 0.00/0.00 g
-   t= 300 s [air  ] batt  44.2  ESC  39.0  motor  54.7  sink  37.2  films 0.00/0.00 g
-   t= 330 s [air  ] batt  44.6  ESC  43.8  motor  68.0  sink  42.0  films 0.00/0.00 g
-   t= 360 s [air  ] batt  45.0  ESC  48.4  motor  76.5  sink  46.6  films 0.00/0.00 g
-   t= 420 s [air  ] batt  45.8  ESC  57.2  motor  85.3  sink  55.2  films 0.00/0.00 g
-   motor >= 80 C: first 98.0 s; after the exit 108.0 s; ESC >= 85: None; motor film gone None s after exit; max |First Law residual| 6.5e-10 J
+   t=  60 s [air  ] batt  42.7  ESC  52.0  motor  68.9  sink  50.1  films 0.00/0.00 g
+   t= 150 s [water] batt  44.0  ESC  64.5  motor  84.4  sink  62.4  films 0.00/0.00 g
+   t= 160 s [water] batt  43.9  ESC  47.9  motor  69.2  sink  34.7  films 0.00/0.00 g
+   t= 180 s [water] batt  43.9  ESC  35.8  motor  51.0  sink  33.3  films 0.00/0.00 g
+   t= 210 s [water] batt  43.9  ESC  33.3  motor  39.5  sink  33.0  films 0.00/0.00 g
+   t= 270 s [air  ] batt  43.8  ESC  33.1  motor  34.1  sink  33.0  films 0.00/0.00 g
+   t= 300 s [air  ] batt  44.2  ESC  39.0  motor  52.7  sink  37.2  films 0.00/0.00 g
+   t= 330 s [air  ] batt  44.6  ESC  43.8  motor  65.3  sink  42.0  films 0.00/0.00 g
+   t= 360 s [air  ] batt  45.0  ESC  48.4  motor  73.8  sink  46.6  films 0.00/0.00 g
+   t= 420 s [air  ] batt  45.8  ESC  57.2  motor  83.3  sink  55.2  films 0.00/0.00 g
+   motor >= 80 C: first 113.0 s; after the exit 124.0 s; ESC >= 85: None; motor film gone None s after exit; max |First Law residual| 4.2e-10 J
 B: 420 s air only
    t=   0 s [air  ] batt  41.9  ESC  41.9  motor  41.9  sink  41.9  films 0.00/0.00 g
-   t=  60 s [air  ] batt  42.7  ESC  52.0  motor  71.3  sink  50.1  films 0.00/0.00 g
-   t= 150 s [air  ] batt  44.0  ESC  64.5  motor  86.1  sink  62.4  films 0.00/0.00 g
-   t= 160 s [air  ] batt  44.1  ESC  65.8  motor  86.9  sink  63.6  films 0.00/0.00 g
-   t= 180 s [air  ] batt  44.4  ESC  68.3  motor  88.0  sink  66.1  films 0.00/0.00 g
-   t= 210 s [air  ] batt  44.8  ESC  72.0  motor  89.2  sink  69.7  films 0.00/0.00 g
-   t= 270 s [air  ] batt  45.6  ESC  78.9  motor  90.4  sink  76.6  films 0.00/0.00 g
-   t= 300 s [air  ] batt  46.0  ESC  82.1  motor  90.7  sink  79.8  films 0.00/0.00 g
-   t= 330 s [air  ] batt  46.4  ESC  85.3  motor  90.9  sink  82.9  films 0.00/0.00 g
-   t= 360 s [air  ] batt  46.8  ESC  88.3  motor  91.1  sink  85.8  films 0.00/0.00 g
-   t= 420 s [air  ] batt  47.6  ESC  93.9  motor  91.2  sink  91.4  films 0.00/0.00 g
-   motor >= 80 C: first 98.0 s; after the exit None s; ESC >= 85: 328.0; motor film gone None s after exit; max |First Law residual| 1.0e-09 J
+   t=  60 s [air  ] batt  42.7  ESC  52.0  motor  68.9  sink  50.1  films 0.00/0.00 g
+   t= 150 s [air  ] batt  44.0  ESC  64.5  motor  84.4  sink  62.4  films 0.00/0.00 g
+   t= 160 s [air  ] batt  44.1  ESC  65.8  motor  85.3  sink  63.6  films 0.00/0.00 g
+   t= 180 s [air  ] batt  44.4  ESC  68.3  motor  86.7  sink  66.1  films 0.00/0.00 g
+   t= 210 s [air  ] batt  44.8  ESC  72.0  motor  88.2  sink  69.7  films 0.00/0.00 g
+   t= 270 s [air  ] batt  45.6  ESC  78.9  motor  89.9  sink  76.6  films 0.00/0.00 g
+   t= 300 s [air  ] batt  46.0  ESC  82.1  motor  90.3  sink  79.8  films 0.00/0.00 g
+   t= 330 s [air  ] batt  46.4  ESC  85.3  motor  90.6  sink  82.9  films 0.00/0.00 g
+   t= 360 s [air  ] batt  46.8  ESC  88.3  motor  90.8  sink  85.8  films 0.00/0.00 g
+   t= 420 s [air  ] batt  47.6  ESC  93.9  motor  91.1  sink  91.4  films 0.00/0.00 g
+   motor >= 80 C: first 113.0 s; after the exit None s; ESC >= 85: 328.0; motor film gone None s after exit; max |First Law residual| 8.9e-10 J
 C: pod delivered under water
    t=   0 s [air  ] batt  41.9  ESC  41.9  motor  41.9  sink  41.9  films 0.00/0.00 g
-   t=  60 s [air  ] batt  42.7  ESC  52.0  motor  71.3  sink  50.1  films 0.00/0.00 g
-   t= 150 s [water] batt  44.0  ESC  64.5  motor  86.1  sink  62.4  films 0.00/0.00 g
-   t= 160 s [water] batt  43.9  ESC  47.9  motor  68.6  sink  34.7  films 0.00/0.00 g
-   t= 180 s [water] batt  43.9  ESC  35.8  motor  49.0  sink  33.3  films 0.00/0.00 g
-   t= 210 s [water] batt  43.9  ESC  33.3  motor  38.0  sink  33.0  films 0.00/0.00 g
-   t= 270 s [air  ] batt  43.8  ESC  33.1  motor  33.7  sink  33.0  films 0.80/1.19 g
-   t= 300 s [air  ] batt  43.9  ESC  35.7  motor  38.7  sink  34.4  films 0.44/1.17 g
-   t= 330 s [air  ] batt  44.0  ESC  37.4  motor  40.4  sink  36.0  films 0.00/1.15 g
-   t= 360 s [air  ] batt  44.1  ESC  38.8  motor  51.4  sink  37.2  films 0.00/1.12 g
-   t= 420 s [air  ] batt  44.4  ESC  40.7  motor  63.9  sink  39.0  films 0.00/1.05 g
-   motor >= 80 C: first 98.0 s; after the exit None s; ESC >= 85: None; motor film gone 60.0 s after exit; max |First Law residual| 4.4e-10 J
+   t=  60 s [air  ] batt  42.7  ESC  52.0  motor  68.9  sink  50.1  films 0.00/0.00 g
+   t= 150 s [water] batt  44.0  ESC  64.5  motor  84.4  sink  62.4  films 0.00/0.00 g
+   t= 160 s [water] batt  43.9  ESC  47.9  motor  69.2  sink  34.7  films 0.00/0.00 g
+   t= 180 s [water] batt  43.9  ESC  35.8  motor  51.0  sink  33.3  films 0.00/0.00 g
+   t= 210 s [water] batt  43.9  ESC  33.3  motor  39.5  sink  33.0  films 0.00/0.00 g
+   t= 270 s [air  ] batt  43.8  ESC  33.1  motor  34.1  sink  33.0  films 0.80/1.19 g
+   t= 300 s [air  ] batt  43.9  ESC  35.7  motor  38.5  sink  34.4  films 0.44/1.17 g
+   t= 330 s [air  ] batt  44.0  ESC  37.4  motor  40.0  sink  36.0  films 0.00/1.15 g
+   t= 360 s [air  ] batt  44.1  ESC  38.8  motor  49.9  sink  37.2  films 0.00/1.12 g
+   t= 420 s [air  ] batt  44.4  ESC  40.7  motor  62.1  sink  39.0  films 0.00/1.05 g
+   motor >= 80 C: first 113.0 s; after the exit None s; ESC >= 85: None; motor film gone 60.0 s after exit; max |First Law residual| 6.2e-10 J
+A, second air leg 300 s
+   t=   0 s [air  ] batt  41.9  ESC  41.9  motor  41.9  sink  41.9  films 0.00/0.00 g
+   t=  60 s [air  ] batt  42.7  ESC  52.0  motor  68.9  sink  50.1  films 0.00/0.00 g
+   t= 150 s [water] batt  44.0  ESC  64.5  motor  84.4  sink  62.4  films 0.00/0.00 g
+   t= 160 s [water] batt  43.9  ESC  47.9  motor  69.2  sink  34.7  films 0.00/0.00 g
+   t= 180 s [water] batt  43.9  ESC  35.8  motor  51.0  sink  33.3  films 0.00/0.00 g
+   t= 210 s [water] batt  43.9  ESC  33.3  motor  39.5  sink  33.0  films 0.00/0.00 g
+   t= 270 s [air  ] batt  43.8  ESC  33.1  motor  34.1  sink  33.0  films 0.80/1.19 g
+   t= 300 s [air  ] batt  44.2  ESC  38.1  motor  43.0  sink  35.9  films 0.30/1.17 g
+   t= 330 s [air  ] batt  44.6  ESC  41.4  motor  53.8  sink  38.9  films 0.00/1.14 g
+   t= 360 s [air  ] batt  45.0  ESC  43.9  motor  66.0  sink  41.2  films 0.00/1.10 g
+   t= 420 s [air  ] batt  45.8  ESC  47.4  motor  79.8  sink  44.4  films 0.00/0.99 g
+   motor >= 80 C: first 113.0 s; after the exit 152.0 s; ESC >= 85: None; motor film gone 44.0 s after exit; max |First Law residual| 8.5e-10 J
+A without film, second air leg 300 s
+   t=   0 s [air  ] batt  41.9  ESC  41.9  motor  41.9  sink  41.9  films 0.00/0.00 g
+   t=  60 s [air  ] batt  42.7  ESC  52.0  motor  68.9  sink  50.1  films 0.00/0.00 g
+   t= 150 s [water] batt  44.0  ESC  64.5  motor  84.4  sink  62.4  films 0.00/0.00 g
+   t= 160 s [water] batt  43.9  ESC  47.9  motor  69.2  sink  34.7  films 0.00/0.00 g
+   t= 180 s [water] batt  43.9  ESC  35.8  motor  51.0  sink  33.3  films 0.00/0.00 g
+   t= 210 s [water] batt  43.9  ESC  33.3  motor  39.5  sink  33.0  films 0.00/0.00 g
+   t= 270 s [air  ] batt  43.8  ESC  33.1  motor  34.1  sink  33.0  films 0.00/0.00 g
+   t= 300 s [air  ] batt  44.2  ESC  39.0  motor  52.7  sink  37.2  films 0.00/0.00 g
+   t= 330 s [air  ] batt  44.6  ESC  43.8  motor  65.3  sink  42.0  films 0.00/0.00 g
+   t= 360 s [air  ] batt  45.0  ESC  48.4  motor  73.8  sink  46.6  films 0.00/0.00 g
+   t= 420 s [air  ] batt  45.8  ESC  57.2  motor  83.3  sink  55.2  films 0.00/0.00 g
+   motor >= 80 C: first 113.0 s; after the exit 124.0 s; ESC >= 85: None; motor film gone None s after exit; max |First Law residual| 9.5e-10 J
+
+======================================================================
+14. MOTORS STOPPED IN AIR, CAVE AIR POCKET, BALLAST PUMP (W3, W17)
+======================================================================
+motors stopped in 41.9 C air, motor 70 C wet: h 8.0 (her h_natural), motor out 13.82 W of which latent 12.82 W; power 0.0 W
+cave air pocket: 33.0 C, RH 100 %: wet-bulb 33.00 C (= dry-bulb); open air RH 44.2 %, wet-bulb 30.15 C
+   hover, motor 70 C wet, open air: latent motor 136.2 W, sink 10.21 W; motor out 142.4 W
+   hover, motor 70 C wet, cave pocket: latent motor 114.8 W, sink 8.78 W; motor out 135.2 W
+   saturated 33 C air, film at 33.0 C (h 288): flux 0.000 g/(m2 s)
+   saturated 33 C air, film at 33.3 C (h 288): flux 0.000 g/(m2 s)
+   saturated 33 C air, film at 34.0 C (h 288): flux 0.317 g/(m2 s)
+   hover 120 s after a 60 s swim, cave pocket: motor at 240 s 67.2 C, motor film 0.00 g, sink film 1.10 g
+   hover 120 s after a 60 s swim, open Dubai air: motor at 240 s 75.2 C, motor film 0.00 g, sink film 1.04 g
+W17 pump 6 W: a full flood or blow of 400 ml at 20 ml/s (SW4) takes 20 s and 120 J; swim at 0.5 m/s draws 5.39 W, 11.39 W pumping; battery I 0.243 -> 0.513 A, I2R 0.71 -> 3.16 mW; hydraulic work at 10.5 m 2.11 W
+   pumping 20 s at rest: battery 44.0000 -> 43.9651 C, energy 120.0 J, max |residual| 1.3e-11 J

@@ -9,7 +9,7 @@ import { missionById } from "../src/sim/missions.js";
 import { Session } from "../src/sim/session.js";
 import { STATUS } from "../src/sim/droneSim.js";
 import { HybridDroneSim } from "../src/sim/hybridDrone.js";
-import { DIVE } from "../src/locations/dubai.js";
+import { DIVE } from "../src/locations/atlantis.js";
 import { stepHybrid } from "../src/physics/aquatic.js";
 import { MOTORS_STOPPED } from "../src/physics/thermal.js";
 import { makeParams } from "../src/physics/params.js";
@@ -46,12 +46,12 @@ test("a hard entry is the water: one knock, the splash card, and no building car
   assert.equal(p2.bumps, 0);
 });
 
-test("the cards: water has none of its own (the splash says it), rock, ruins, the yacht, buildings", () => {
+test("the cards: water has none of its own (the splash says it), rock, ruins, the boat, buildings", () => {
   assert.match(bumpCard({ what: "rock", under: true })[0], /^Hit the rock$/);
   assert.match(bumpCard({ what: "temple", under: true })[0], /^Hit the ruins$/);
   assert.doesNotMatch(bumpCard({ what: "temple", under: true }).join(" "), /rooftop|building/i);
-  assert.match(bumpCard({ what: "yacht", under: true })[0], /yacht/);
-  assert.match(bumpCard({ what: "yacht", under: false })[0], /yacht/);
+  assert.match(bumpCard({ what: "boat", under: true })[0], /boat/);
+  assert.match(bumpCard({ what: "boat", under: false })[0], /boat/);
   // every other level: unchanged
   assert.deepEqual(bumpCard({ count: 1 }), ["Hit a building", "−25 points. Climb above the rooftops or go around."]);
   assert.deepEqual(bumpCard({ what: "building", under: false }), ["Hit a building", "−25 points. Climb above the rooftops or go around."]);
@@ -64,7 +64,8 @@ test("settling on the seabed is not a knock", () => {
   let spot = null;
   for (let r = 0; r < 300 && !spot; r += 5) for (let a = 0; a < 6.28 && !spot; a += 0.3) {
     const x = DIVE.x + Math.cos(a) * r, z = DIVE.z + Math.sin(a) * r, fl = W.floorAt(x, z);
-    if (fl < L - 6 && !W.solidAt(x, fl + 2, z, 1.5) && !W.solidAt(x, fl + 4, z, 1.5)) spot = { x, z, fl };
+    const flat = [[2, 0], [-2, 0], [0, 2], [0, -2]].every(([dx, dz]) => Math.abs(W.floorAt(x + dx, z + dz) - fl) < 0.4);   // (level sand, off the island's cliff)
+    if (fl < L - 6 && flat && !W.solidAt(x, fl + 2, z, 1.5) && !W.solidAt(x, fl + 4, z, 1.5)) spot = { x, z, fl };
   }
   assert.ok(spot);
   const p = swimmer(s, spot.x, spot.fl + 1.2, spot.z, 0);
@@ -107,7 +108,7 @@ test("world.collide says what it touched: a wall's kind, rock, a floor or a ceil
   assert.equal(W.collide(prev, f, info), true);
   assert.deepEqual(info, { what: "rock", vertical: true });
   // a ruin's wall, under water, walked into sideways
-  const b = W.buildings.find((x) => !x.rot && x.shape !== "pyramid" && !/^yacht/.test(x.kind) && x.h < W.sea.level - 3 && x.w > 2 && x.d > 2);
+  const b = W.buildings.find((x) => !x.rot && x.shape !== "pyramid" && !/^boat/.test(x.kind) && x.h < W.sea.level - 3 && x.w > 2 && x.d > 2);
   assert.ok(b, "a ruin");
   const y = b.h - 1.5;
   const prev2 = { x: b.x - b.w / 2 - 1, y, z: b.z }, f2 = { pos: { x: b.x - b.w / 2 + 0.1, y, z: b.z }, vel: { x: 1, y: 0, z: 0 } };

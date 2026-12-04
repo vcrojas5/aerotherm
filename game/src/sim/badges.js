@@ -58,7 +58,8 @@ export function badgesForFlight({ mission, result, progress }) {
   if (done && mission.id === "fan-failure") got.push("limp-home");
   if (done && r.minMargin >= 20) got.push("cool-head");
   if (r.grade?.score === 100) got.push("full-marks");
-  if (done && !mission.free && r.coolingWh === 0) got.push("fan-free");
+  // (a drone with no fans, the water level's sealed refit, saved nothing by not running them)
+  if (done && !mission.free && r.coolingWh === 0 && r.fansFitted !== false) got.push("fan-free");
   // FT-05: the four sinks actually flown, at or under the website's target
   if (done && !mission.free && r.sinkMassG <= FT05.massTargetG + 1e-9) got.push("every-gram");
   if ((r.stats?.fastTime ?? 0) >= 30) got.push("translational");

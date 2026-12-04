@@ -65,7 +65,7 @@ describe("The swimming attitude in Chrome", { skip: SKIP, timeout: 10 * 60 * 100
     const page = await h.page({ width: 1440, height: 900 });
     await start(page);
     await page.waitForFunction(() => window.__aerotherm.game.state === "play");
-    await page.evaluate(() => { window.__aerotherm.advance(2.5); window.__aerotherm.divePilot(true, { seed: 7919 }); });
+    await page.evaluate(() => { window.__aerotherm.setSlowCard(false); window.__aerotherm.advance(2.5); window.__aerotherm.divePilot(true, { seed: 7919 }); });
     const cruise = [], all = [];
     let shotSide = false, shotRing = false, shotCave = false;
     for (let i = 0; i < 1400; i++) {
@@ -85,7 +85,7 @@ describe("The swimming attitude in Chrome", { skip: SKIP, timeout: 10 * 60 * 100
         if (near < 7) { await shot(page, "swim-quiz-ring"); shotRing = true; }
       }
       if (!shotCave && q.job === "pod" && q.cave > 18 && q.speed > 1) { await shot(page, "swim-cave"); shotCave = true; }
-      if (q.job === "escort" || (await page.evaluate(() => window.__aerotherm.game.state)) !== "play") break;
+      if (q.job !== "gate" && q.job !== "pod" && q.job !== "dive" || (await page.evaluate(() => window.__aerotherm.game.state)) !== "play") break;
     }
     assert.ok(cruise.length > 40, `cruise samples ${cruise.length}`);
     const mean = cruise.reduce((a, q) => a + q.tilt, 0) / cruise.length;
