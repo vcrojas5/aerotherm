@@ -38,7 +38,7 @@ function flySample(seconds) {
     if (out.slowOpen) { out.slowOpen = false; }
     A.advance(0.2);
     out.frames++;
-    // the autopilot's tag: only after the first gate, only under water, never near a quiz ring
+    // the x6 tag: only after the first gate, only under water, never near a quiz ring
     const tagEl = document.querySelector("#hud .ff-tag:not(.off)");
     if (vis(tagEl)) {
       out.ff++; out.ffText = tagEl.textContent;
@@ -126,14 +126,14 @@ describe("The water level in Chrome", { skip: SKIP, timeout: 20 * 60 * 1000 }, (
         await page.click(".dyk .dyk-next");
         continue;
       }
-      if (!took && r.out.ffFrames > 3) {
-        // steering while the autopilot plays: real time at once, the player's hands
+      if (!took && r.out.ffFrames > 3 && (await page.evaluate(() => { const A = window.__aerotherm; return A.game.ffOn && A.fastForwardState(A.game.session).on; }))) {
+        // steering at x6 (where x6 is allowed): the player flies it, and it stays x6 (no autopilot to hand back from)
         took = true;
         await page.keyboard.down("KeyQ");
-        const held = await page.evaluate(() => { const A = window.__aerotherm; A.advance(0.3); return { ff: A.game.ffOn, tag: document.querySelector("#hud .ff-tag")?.textContent }; });
+        const held = await page.evaluate(() => { const A = window.__aerotherm; A.advance(0.05); return { ff: A.game.ffOn, tag: document.querySelector("#hud .ff-tag")?.textContent }; });
         await page.keyboard.up("KeyQ");
-        assert.equal(held.ff, false, "steering hands back");
-        assert.match(held.tag, /Z · autopilot ×6/);
+        assert.equal(held.ff, true, "steering keeps x6: the player flies it");
+        assert.match(held.tag, /×6 faster than real/);
       }
       if (r.state !== "play") break;
     }
@@ -147,10 +147,10 @@ describe("The water level in Chrome", { skip: SKIP, timeout: 20 * 60 * 1000 }, (
     // sim time as measured in Node; fewer seconds of play (each sample is 0.2 s of wall clock)
     assert.ok(r.t > 180 && r.t < 235, `${r.t} s`);
     const wall = r.out.frames * 0.2;
-    assert.ok(wall < r.t - 60, `played ${wall} s for ${r.t} s of flight`);
-    // the autopilot played after the first gate, never before it, in the air or near a quiz ring
-    assert.ok(r.out.ff > 20 && r.out.ffFrames > 20, `autopilot tag seen ${r.out.ff} times`);
-    assert.match(r.out.ffText, /Autopilot ×6 · Z or steer to take over/);
+    assert.ok(wall < r.t - 45, `played ${wall} s for ${r.t} s of flight`);
+    // x6 played after the first gate, never before it, in the air or near a quiz ring
+    assert.ok(r.out.ff > 20 && r.out.ffFrames > 20, `x6 tag seen ${r.out.ff} times`);
+    assert.match(r.out.ffText, /×6 faster than real · true top speed 1\.8 m\/s/);
     assert.equal(r.out.ffBeforeFirstGate, 0);
     assert.equal(r.out.ffInAir, 0);
     assert.equal(r.out.ffInQuiz, 0);

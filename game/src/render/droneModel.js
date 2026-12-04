@@ -482,6 +482,7 @@ export function createDrone({ color = 0xc34b30, accent = 0xf2efe8, params, pod =
   }
 
   setXray(false);
-  return { group, update, setYaw, setXray, setColors, anchors, partAnchors, beacon, refit: R ? { ...R } : null, get xray() { return xrayOn; } };
+  // (payload: the pod or parcel mesh; the water level's diver takes the rescue pod from it, render/divePieces.js)
+  return { group, update, setYaw, setXray, setColors, anchors, partAnchors, beacon, payload, refit: R ? { ...R } : null, get xray() { return xrayOn; } };
 }
 

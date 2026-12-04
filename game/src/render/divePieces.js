@@ -1,16 +1,18 @@
 // ============================================================
 // The water level's own pieces, drawn (render only):
 //  - the dive marker: an orange buoy ring floating on the surface
-//  - the lost cave diver (sim/diver.js places them): a diver in a black
-//    drysuit with twin tanks, fins and a scooter, a light (its beam seen
-//    in the water), bubbles; seated on the air pocket's ledge, upright,
-//    the lamp lighting the dome, no bubbles in the air
+//  - the lost cave diver (sim/diver.js places them; render/diverRig.js
+//    builds and poses the figure and animates the pod's hand-over):
+//    kneeling on the air pocket's ledge, the headlamp lighting the dome,
+//    no bubbles in the air
 //  - (shaftBeam: a column of light up a shaft; unused on the current map)
 //  - the quiz rings' bubbles: each underwater ring breathes a thin
 //    stream of bubbles up to the surface, so it reads from afar
 // ============================================================
 
 import * as THREE from "three";
+import { buildDiverRig, animateDiver } from "./diverRig.js";
+import { glowTexture } from "./environment.js";
 
 const ORANGE = 0xff7a2f;
 
@@ -41,91 +43,84 @@ export function diveMarker(st) {
   return g;
 }
 
-// A cave diver, about 1.8 m long, swimming along -z of its own frame.
+// The lost cave diver (render/diverRig.js builds and poses the figure):
+// a kneeling cave diver with a headlamp; the lamp lights the dome.
 export function createDiver() {
-  const g = new THREE.Group();
-  // a dark drysuit with bright trim (cave divers wear reflective tape so lights find them)
-  const suit = new THREE.MeshStandardMaterial({ color: 0x2b3a4a, roughness: 0.6, emissive: 0x0b1620 });
-  const trim = new THREE.MeshStandardMaterial({ color: 0xf2c14e, roughness: 0.5, emissive: 0x5a3c00 });
-  const tankM = new THREE.MeshStandardMaterial({ color: 0xc9d2d8, roughness: 0.35, metalness: 0.6 });
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.62, 6, 12), suit);
-  torso.rotation.x = Math.PI / 2; g.add(torso);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 10), suit);
-  head.position.set(0, 0.04, -0.58); g.add(head);
-  const mask = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.08, 0.04), new THREE.MeshStandardMaterial({ color: 0x9fe8ff, emissive: 0x3aa6c8, emissiveIntensity: 0.4, roughness: 0.1 }));
-  mask.position.set(0, 0.06, -0.71); g.add(mask);
-  for (const s of [-1, 1]) {
-    const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.62, 12), tankM);
-    tank.rotation.x = Math.PI / 2; tank.position.set(s * 0.1, 0.24, 0.02); g.add(tank);
-  }
-  const legs = [];
-  for (const s of [-1, 1]) {
-    const leg = new THREE.Group(); leg.position.set(s * 0.1, 0, 0.42);
-    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.5, 4, 8), suit); thigh.rotation.x = Math.PI / 2; thigh.position.z = 0.3; leg.add(thigh);
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.02, 0.36), trim); fin.position.z = 0.72; leg.add(fin);
-    g.add(leg); legs.push(leg);
-  }
-  // the scooter, held out front
-  const dpv = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.6, 14), trim);
-  dpv.rotation.x = Math.PI / 2; dpv.position.set(0, -0.22, -0.95); g.add(dpv);
-  const light = new THREE.PointLight(0xbfe9ff, 10, 12, 2);
-  light.position.set(0, 0, -1.4); g.add(light);
-  // the light's beam in the water: a soft cone ahead of the scooter
-  // (additive: brightest on its axis and near the lamp, gone by 8 m)
-  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 2.0, 8, 20, 6, true).translate(0, -4, 0).rotateX(Math.PI / 2).translate(0, -0.2, -1.05),
-    new THREE.ShaderMaterial({
-      vertexShader: /* glsl */ `varying float vL; varying vec3 vN; varying vec3 vV;
-        void main() { vL = clamp((-position.z - 1.05) / 8.0, 0.0, 1.0); vec4 wp = modelMatrix * vec4(position, 1.0); vN = normalize(mat3(modelMatrix) * normal); vV = normalize(cameraPosition - wp.xyz); gl_Position = projectionMatrix * viewMatrix * wp; }`,
-      fragmentShader: /* glsl */ `varying float vL; varying vec3 vN; varying vec3 vV;
-        void main() { float a = 0.09 * pow(abs(dot(normalize(vN), vV)), 1.5) * pow(1.0 - vL, 2.0) * smoothstep(0.0, 0.06, vL); gl_FragColor = vec4(vec3(0.8, 0.95, 1.0) * a, a); }`,
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true, fog: false,
-    }));
-  beam.name = "diver-beam"; beam.renderOrder = 3;
-  g.add(beam);
-  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: bubbleTex(), color: 0xcff4ff, transparent: true, depthWrite: false, opacity: 0.9 }));
-  glow.scale.setScalar(0.9); glow.position.set(0, 0.06, -0.78); g.add(glow);
-  // reflective tape on the tanks and the arms
-  for (const s of [-1, 1]) { const band = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.088, 0.05, 12), trim); band.rotation.x = Math.PI / 2; band.position.set(s * 0.1, 0.24, -0.15); g.add(band); }
-  // exhaled bubbles
+  const rig = buildDiverRig();
+  const g = rig.root;
+  // the headlamp: a point light a little ahead of the lens (so it lights
+  // the ledge and the drone, not his own hood) and a soft glow on the lens
+  const light = new THREE.PointLight(0xfff1d8, 16, 16, 2);
+  light.position.set(0, -0.1, -1.1);
+  rig.lamp.add(light);
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xfff2d6, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.85 }));
+  glow.scale.setScalar(0.14); glow.name = "diver-lamp-glow";
+  rig.lamp.add(glow);
+  // exhaled bubbles (under water only: in the air pocket there are none)
   const n = 40, pos = new Float32Array(n * 3), age = new Float32Array(n).map(() => Math.random());
   const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
   const bub = new THREE.Points(geo, new THREE.PointsMaterial({ map: bubbleTex(), size: 0.09, transparent: true, depthWrite: false, color: 0xe8fbff }));
-  bub.frustumCulled = false;
-  return { group: g, legs, light, dpv, bubbles: { points: bub, pos, age, n }, t: 0 };
+  bub.frustumCulled = false; bub.visible = false;
+  const inp = {
+    seat: { x: 0, y: 0, z: 0 }, facing: Math.PI, delivered: false, hold: 0, near: false,
+    drone: new THREE.Vector3(), droneR: 0.52, axisZ: new THREE.Vector3(0, 0, 1),
+    podPos: new THREE.Vector3(), podQuat: new THREE.Quaternion(), free: () => true,
+  };
+  return { group: g, rig, light, glow, bubbles: { points: bub, pos, age, n }, t: 0, inp, world: null };
 }
 
-export function updateDiver(d, diver, dt, still) {
+const _scale = new THREE.Vector3(), _mouth = new THREE.Vector3();
+
+// ctx: { session, drone } (the player's drone model, createDrone): the
+// hand-over follows the session's pod job; without it the diver just waits.
+export function updateDiver(d, diver, dt, still, ctx = null) {
   d.t += dt;
-  const g = d.group, p = diver.pos;
+  const rig = d.rig, inp = d.inp, s = ctx?.session, drone = ctx?.drone;
   if (diver.seated) {
-    // in the air pocket: sitting up on the ledge's edge, legs over the pool,
-    // breathing slowly (no bubbles in air); the scooter's lamp lights the dome
-    g.position.set(p.x, p.y + 0.55, p.z);
-    g.rotation.set(-1.05 + 0.03 * Math.sin(d.t * 0.8), diver.heading(), 0);
-    d.legs.forEach((l, i) => { l.rotation.x = 1.0 + 0.06 * Math.sin(d.t * 0.9 + i); });
+    inp.seat.x = diver.seat.x; inp.seat.y = diver.seat.y; inp.seat.z = diver.seat.z;
+    inp.facing = diver.heading();
+    if (s && drone) {
+      // the pod he will be handed: drawn by the drone until the hand-over, then by him
+      const payload = drone.payload;
+      if (!rig.pod && payload && d.group.parent) {
+        rig.pod = new THREE.Mesh(payload.geometry, payload.material.clone());
+        rig.pod.name = "diver-pod"; rig.pod.visible = false;
+        d.group.parent.add(rig.pod);
+      }
+      if (d.world !== s.world) {
+        d.world = s.world;
+        const W = s.world, P = s.player.P.system;
+        inp.droneR = P.wheelbase / 2 + P.propeller_diameter / 2;
+        // he kneels only on the ledge's rock, clear of the walls
+        inp.free = (x, z) => Math.abs(W.groundHeight(x, z, inp.seat.y + 0.5) - inp.seat.y) < 0.15 && !W.solidAt(x, inp.seat.y + 0.6, z, 0.25);
+      }
+      const dv = s.dive, task = s.currentTask, p = s.player;
+      inp.delivered = !!dv && dv.podAt !== null;
+      inp.hold = task?.kind === "pod" ? Math.min(1, s.hold / s.mission.dive.hold) : 0;
+      drone.group.updateWorldMatrix(true, false);
+      inp.drone.copy(drone.group.position);
+      inp.axisZ.setFromMatrixColumn(drone.group.matrixWorld, 2);
+      inp.near = p.mode === "air" && !p.finished && inp.drone.distanceTo(inp.seat) < 9;
+      if (payload && !inp.delivered) { payload.updateWorldMatrix(true, false); payload.matrixWorld.decompose(inp.podPos, inp.podQuat, _scale); }
+    } else { inp.delivered = false; inp.hold = 0; inp.near = false; }
+    animateDiver(rig, inp, dt);
     d.bubbles.points.visible = false;
-    const beam = g.getObjectByName("diver-beam"); if (beam) beam.visible = false;
-    if (d.dpv) d.dpv.visible = false;                               // (the scooter is laid down on the ledge)
-    if (d.light) { d.light.intensity = 16; d.light.distance = 16; }
     return;
   }
+  // (not on the ledge: drifting in the water, slowly upright, breathing bubbles)
+  const g = d.group, p = diver.pos;
   g.position.set(p.x, p.y + 0.12 * Math.sin(d.t * 1.1), p.z);
-  // lost: drifting upright-ish, slow kicks; following: flat, kicking
-  const yaw = diver.heading();
-  g.rotation.set(still ? -0.6 + 0.08 * Math.sin(d.t * 0.7) : 0, yaw, 0.05 * Math.sin(d.t * 0.9));
-  const k = still ? 1.2 : 4.2, amp = still ? 0.12 : 0.32;
-  d.legs.forEach((l, i) => { l.rotation.x = amp * Math.sin(d.t * k + i * Math.PI); });
-  // bubbles from the regulator, every ~4 s a breath
+  g.rotation.set(still ? -0.3 + 0.08 * Math.sin(d.t * 0.7) : -1.3, diver.heading(), 0.05 * Math.sin(d.t * 0.9));
   const b = d.bubbles;
-  g.updateMatrixWorld(true);
-  const mouth = new THREE.Vector3(0, 0.08, -0.7).applyMatrix4(g.matrixWorld);
+  b.points.visible = true;
+  rig.lamp.getWorldPosition(_mouth); _mouth.y -= 0.1;
   for (let i = 0; i < b.n; i++) {
     b.age[i] += dt / 3.5;
     if (b.age[i] > 1) b.age[i] -= 1;
     const a = b.age[i];
-    b.pos[3 * i] = mouth.x + Math.sin(i * 12.9 + a * 9) * 0.08 * (1 + a * 3);
-    b.pos[3 * i + 1] = mouth.y + a * 3.5;
-    b.pos[3 * i + 2] = mouth.z + Math.cos(i * 7.3 + a * 8) * 0.08 * (1 + a * 3);
+    b.pos[3 * i] = _mouth.x + Math.sin(i * 12.9 + a * 9) * 0.08 * (1 + a * 3);
+    b.pos[3 * i + 1] = _mouth.y + a * 3.5;
+    b.pos[3 * i + 2] = _mouth.z + Math.cos(i * 7.3 + a * 8) * 0.08 * (1 + a * 3);
   }
   b.points.geometry.attributes.position.needsUpdate = true;
 }
