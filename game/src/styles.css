@@ -649,6 +649,7 @@ button.link:hover { color: var(--paper); text-decoration-color: var(--paper); }
 .hg-panel { position: absolute; top: 18px; right: 18px; max-height: calc(100% - 36px); width: min(380px, 34vw); overflow: auto; padding: 20px 22px; background: rgba(15,26,40,0.9); border: 1px solid var(--slate-line); border-radius: 14px; display: flex; flex-direction: column; }
 /* three big numbers from the model */
 .hg-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 16px; }
+.hg-tiles.four { grid-template-columns: repeat(2, 1fr); }
 .hg-tiles > div { background: rgba(255,255,255,0.045); border: 1px solid var(--slate-line); border-radius: 10px; padding: 10px 10px 9px; min-width: 0; }
 .hg-tiles b { display: block; font-size: 22px; font-weight: 700; line-height: 1.1; white-space: nowrap; letter-spacing: -0.01em; }
 .hg-tiles span { display: block; margin-top: 4px; font-size: 13px; color: var(--muted); line-height: 1.25; }
@@ -1633,6 +1634,20 @@ h2 .ft-tag { margin: 0 0 0 10px; font-size: 13px; }
 
 /* refit: a short "why" note (e.g. why the air props work under water) */
 .rf-note { margin: 2px 0 4px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--slate-line); background: rgba(95,211,243,0.07); }
+/* the water drive: two cards to pick from (the same numbers on each) */
+.rf-drive { display: grid; gap: 10px; margin-top: 14px; }
+.rf-opt { display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; padding: 12px 12px 11px; border-radius: 12px; border: 1px solid var(--slate-line); background: rgba(255,255,255,0.04); transition: border-color 0.15s, background 0.15s; }
+.rf-opt:hover { border-color: rgba(95,211,243,0.55); background: rgba(95,211,243,0.07); }
+.rf-opt:focus-visible { outline: 2px solid var(--air); outline-offset: 2px; }
+.rf-opt.on { border-color: var(--air); background: rgba(95,211,243,0.12); }
+.rf-opt-head { display: block; }
+.rf-opt-head b { display: block; font-size: 18px; font-weight: 700; }
+.rf-opt-head small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--muted); }
+.rf-opt .hg-tiles { margin-top: 10px; gap: 6px; }
+.rf-opt .hg-tiles > span { display: block; background: rgba(255,255,255,0.045); border: 1px solid var(--slate-line); border-radius: 9px; padding: 8px 8px 7px; min-width: 0; margin: 0; }
+.rf-opt .hg-tiles > span > b { font-size: 18px; }
+.rf-opt .hg-tiles > span > span { font-size: 12px; margin-top: 3px; }
+.rf-opt-line { display: block; margin-top: 9px; font-size: 13.5px; line-height: 1.4; color: #c9d6e3; }
 .rf-note b { display: block; font-size: 15px; margin-bottom: 4px; color: #bfeefc; }
 .rf-note p { margin: 0; font-size: 14px; line-height: 1.4; color: var(--muted, #b9c6d4); }
 
@@ -1647,6 +1662,16 @@ h2 .ft-tag { margin: 0 0 0 10px; font-size: 13px; }
 .dive-sum { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 6px; }
 .dive-sum .bf-tile b { font-size: 22px; }
 .dive-sum .bf-tile span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bird-vs { width: 100%; border-collapse: collapse; font-size: 14px; margin: 2px 0 6px; }
+.bird-vs th, .bird-vs td { padding: 5px 6px; border-bottom: 1px solid var(--slate-line); text-align: left; }
+.bird-vs th { font-weight: 600; color: var(--muted); font-size: 13px; }
+.bird-vs th small { font-weight: 600; color: var(--air); margin-left: 2px; }
+.bird-vs td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bird-vs th:not(:first-child) { text-align: right; }
+.bird-vs .me { color: #e9f6ff; font-weight: 700; }
+.bird-vs .bird { color: #ffd38a; }
+.bird-note { margin: 4px 0 0; font-size: 13.5px; color: #c9d6e3; }
+.bird-note .muted { display: block; font-size: 12px; margin-top: 2px; }
 .score-table tr.na td { color: var(--muted); font-weight: 400; }
 
 /* refit: the potting's water-side fact (Sealed motors) and the test flight (sealed panel) */

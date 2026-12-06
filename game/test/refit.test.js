@@ -10,17 +10,18 @@ import {
   REFIT_KITS, DEFAULT_REFIT, needsRefit, refitPreset, refitFlightOptions, refitFor, kitFacts, kitCard, refitSteps,
   buildSheetMass, sealedKit, stepDone, podFacts, herFacts,
 } from "../src/sim/refit.js";
-import { REFITS, refitMass, hoverThrottle, displacedVolume } from "../src/physics/aquatic.js";
+import { REFITS, refitMass, hoverThrottle, displacedVolume, withDrive } from "../src/physics/aquatic.js";
 import { makeParams, aircraftMass } from "../src/physics/params.js";
 import { MISSIONS } from "../src/sim/missions.js";
 import { refitLayout, refitBranches, TANK_D } from "../src/render/refitParts.js";
 import { layout } from "../src/render/droneParts.js";
 
 const P = makeParams();
-const allDone = (steps) => {
+const allDone = (steps, drive = "direct") => {
   const d = {};
   for (const st of steps) {
     if (st.kind === "remove") for (const r of st.remove) d[`${st.id}:${r.type}`] = true;
+    else if (st.kind === "choose") d[st.id] = drive;
     else d[st.id] = st.slots.length;
   }
   return d;
@@ -75,6 +76,14 @@ test("the build sheet sums to the model's refitMass for every kit", () => {
     assert.ok(Math.abs(full - refitMass(REFITS[k], P)) < 1e-9, `${k}: ${full} vs ${refitMass(REFITS[k], P)}`);
     assert.ok(Math.abs(full - kitFacts(k).mass) < 1e-9);
   }
+  // the gearbox drive adds its step and its four units: the sheet still sums to the model's mass
+  for (const k of REFIT_KITS) {
+    const steps = refitSteps(k, P, { drive: "geared" });
+    const full = buildSheetMass(steps, allDone(steps, "geared"), P);
+    assert.ok(Math.abs(full - refitMass(withDrive(REFITS[k], "geared"), P)) < 1e-9, `${k} geared: ${full}`);
+    assert.ok(Math.abs(full - kitFacts(k, { drive: "geared" }).mass) < 1e-9);
+    assert.ok(Math.abs(full - refitMass(REFITS[k], P) - 4 * 0.085) < 1e-9, "4 x (45 g gearbox + 40 g servo)");
+  }
   // §5.1: 5.705 -> 7.085 kg for the standard refit
   assert.ok(Math.abs(refitMass(REFITS.filled) - 7.085) < 0.001);
   assert.ok(Math.abs(herFacts().mass - 5.705) < 0.001);
@@ -85,10 +94,20 @@ test("the build sheet sums to the model's refitMass for every kit", () => {
 
 test("the essential parts: strip motors, fans, shell; fit hull, four potted motors, tank, pod", () => {
   const steps = refitSteps("filled", P);
-  assert.deepEqual(steps.map((s) => s.id), ["strip", "drybox", "motors", "ballast", "pod"]);
+  // the water drive is chosen after the motors; the gearbox drive then fits its units
+  assert.deepEqual(steps.map((s) => s.id), ["strip", "drybox", "motors", "drive", "ballast", "pod"]);
+  assert.deepEqual(refitSteps("filled", P, { drive: "direct" }).map((s) => s.id), ["strip", "drybox", "motors", "drive", "ballast", "pod"]);
+  const g = refitSteps("filled", P, { drive: "geared" });
+  assert.deepEqual(g.map((s) => s.id), ["strip", "drybox", "motors", "drive", "gearbox", "ballast", "pod"]);
+  assert.deepEqual([g[4].piles[0].type, g[4].slots.length], ["gearbox", 4]);
+  const ch = steps[3];
+  assert.equal(ch.kind, "choose");
+  assert.deepEqual(ch.options.map((o) => o.id), ["direct", "geared"]);
+  // the cards are the model's: the gearbox swims about twice as fast on about a third of the current
+  assert.ok(ch.facts.geared.topSpeed / ch.facts.direct.topSpeed > 1.9 && ch.facts.geared.currentA < 0.35 * ch.facts.direct.currentA);
   assert.deepEqual(steps[0].remove.map((r) => [r.type, r.n]), [["prop", 4], ["motor", 4], ["fan", 4], ["shell", 1]]);
   assert.equal(steps[0].remove[0].keep, true, "the props are kept: they go back on");
-  assert.deepEqual(steps.slice(1).map((s) => [s.piles[0].type, s.slots.length]), [["hull", 1], ["potted", 4], ["tank", 1], ["rescuepod", 1]]);
+  assert.deepEqual(steps.slice(1).filter((s) => s.kind === "install").map((s) => [s.piles[0].type, s.slots.length]), [["hull", 1], ["potted", 4], ["tank", 1], ["rescuepod", 1]]);
   // the potting the motor step offers follows the kit
   assert.equal(refitSteps("unfilled", P)[2].piles[0].potting, "unfilled");
   assert.match(refitSteps("aluminium", P)[1].piles[0].label, /Aluminium/);
@@ -102,6 +121,7 @@ test("no dive unsealed: the flight can't start until every step is done", () => 
   for (const st of steps) {
     const partial = { ...d };
     if (st.kind === "remove") delete partial[`${st.id}:${st.remove[1].type}`];
+    else if (st.kind === "choose") delete partial[st.id];
     else partial[st.id] = st.slots.length - 1;
     assert.equal(stepDone(st, partial), false);
     assert.throws(() => sealedKit("fans", steps, partial), new RegExp(st.title));

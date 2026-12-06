@@ -4,8 +4,12 @@ the propeller and circuit coefficients, water operating points,
 convection correlations, rates_hybrid key by key in every medium and
 refit, steady states, buoyancy, and full air -> water -> air runs
 (spec docs/aquatic_model.md, §10.3); also the motors stopped in the air,
-a cave's saturated air pocket, the ballast pump (W17) and the potting's
-heat capacity (W18).
+a cave's saturated air pocket, the ballast pump (W17), the potting's
+heat capacity (W18), the props' advance ratio (W19) and the geared
+drive (W20, refit "geared" = aq.REFIT_GEARED).
+
+Swim inputs are at speeds her props direct can reach with W19 (the level
+body tops out at 0.97 m/s); the 1.0 m/s swims became 0.8 m/s.
 
 Run from the repo root:  python game/test/make_aquatic_reference.py
 Writes game/test/aquatic_reference.json. Nothing in the model is changed.
@@ -23,7 +27,8 @@ sys.path.insert(0, str(ROOT))
 
 from aerotherm_model import aquatic as aq  # noqa: E402
 from aerotherm_model.aquatic import (  # noqa: E402
-    DUBAI, DUBAI_FEBRUARY, REFIT, REFIT_UNFILLED, REFIT_FANS, REFIT_ALUMINIUM, NONE, CIRCUIT, SeaParameters, WaterInput,
+    DUBAI, DUBAI_FEBRUARY, REFIT, REFIT_UNFILLED, REFIT_FANS, REFIT_ALUMINIUM, REFIT_GEARED, NONE, CIRCUIT, SeaParameters,
+    WaterInput,
     AirInput, SurfaceInput, MOTORS_STOPPED, cave_air,
 )
 from aerotherm_model.model import CoolingControl  # noqa: E402
@@ -34,7 +39,8 @@ CONTROLS = {
     "Continuous": CoolingControl("constant", 1.0),
     "Optimized": CoolingControl("adaptive", 0.5, 55.0, 80.0),
 }
-REFITS = {"filled": REFIT, "unfilled": REFIT_UNFILLED, "fans": REFIT_FANS, "aluminium": REFIT_ALUMINIUM, "none": NONE}
+REFITS = {"filled": REFIT, "unfilled": REFIT_UNFILLED, "fans": REFIT_FANS, "aluminium": REFIT_ALUMINIUM, "geared": REFIT_GEARED,
+          "none": NONE}
 SEAS = {"dubai": DUBAI, "february": DUBAI_FEBRUARY, "hot": SeaParameters(sea_temp=36.0, salinity=42.0, dew_point=30.0)}
 
 
@@ -55,7 +61,10 @@ def clean(v):
 
 
 def wi_json(wi):
-    return dict(thrust=wi.thrust, speed=wi.speed, depth=wi.depth, pump=wi.pump)
+    d = dict(thrust=wi.thrust, speed=wi.speed, depth=wi.depth, pump=wi.pump)
+    if wi.advance is not None:
+        d["advance"] = wi.advance          # W19: the props' inflow when it is not the swim speed
+    return d
 
 
 def input_json(inp):
@@ -110,6 +119,24 @@ ref["operating_points_variants"] = [
     dict(circuit="raw", thrust=6.4, T_m=25.0, out=aq.propeller_operating_point(6.4, 1024.743275436118, 25.0, circuit=raw)),
     dict(circuit="kct073", thrust=6.4, T_m=40.0, out=aq.propeller_operating_point(6.4, 1024.743275436118, 40.0, circuit=kct)),
 ]
+# W19 / W20: moving (the props' advance ratio) and through the gear; error=True where the
+# thrust needs more than 30 A (the JS must refuse it too)
+GEARS = {"direct": (1.0, 1.0), "G5": (REFIT_GEARED.gear_ratio, REFIT_GEARED.gear_eta_water), "G8": (8.0, 0.787)}
+ref["operating_points_w19"] = []
+for thrust in (0.58, 1.6011613678689345, 4.098973101744473, 6.4, 14.41):
+    for speed in (0.0, 0.3, 0.5, 0.8, 1.5):
+        for gname, (G, eta) in GEARS.items():
+            for Tm in (40.0, 80.0):
+                row = dict(thrust=thrust, speed=speed, gear=gname, gear_ratio=G, gear_eta=eta, T_m=Tm,
+                           rho=aq.seawater(33.0, 40.0)["rho"])
+                try:
+                    row["out"] = aq.propeller_operating_point(thrust, row["rho"], Tm, speed=speed, gear_ratio=G, gear_eta=eta)
+                except ValueError:
+                    row["error"] = True
+                ref["operating_points_w19"].append(row)
+ref["max_water_thrust_w19"] = [
+    dict(speed=v, refit=rn, kct=k, value=aq.max_water_thrust(replace(CIRCUIT, ct_factor=k), speed=v, refit=REFITS[rn]))
+    for v in (0.0, 0.3, 0.8, 1.5, 2.2) for rn in ("filled", "geared") for k in (1.0, 0.73)]
 ref["cavitation"] = [dict(rpm=rpm, depth=d, sigma=aq.cavitation_number(rpm, d))
                      for rpm in (0.0, 56.0, 164.0, 287.0, 567.0, 800.0) for d in (0.0, 0.2, 10.5)]
 
@@ -160,6 +187,8 @@ for i, T in enumerate(STATES):
                 continue
             y = T + [1000.0 * i, 400.0, 2.0, 300.0, fm, fs]
             for air, cname, thr in AIR_CASES:
+                if thr > aq.geared_max_throttle(refit):
+                    continue                     # the geared drive's air path cannot give full thrust (W20)
                 cases.append(dict(y=y, medium="air", input=thr, refit=rname, sea="dubai", air=air, control=cname))
             # motors stopped in the air; the cave's saturated pocket; another air, humidity and the pump
             for cname in ("Passive", "Continuous"):
@@ -171,14 +200,16 @@ for i, T in enumerate(STATES):
                 cases.append(dict(y=y, medium="air", input=input_json(inp), refit=rname, sea="dubai", air=41.9, control="Continuous"))
             if rname == "none":
                 continue
-            for sname, inputs in (("dubai", (WaterInput(0.0), aq.swim(0.5), aq.swim(1.0), WaterInput(13.99, 0.2, 5.0),
-                                              WaterInput(aq.max_water_thrust(), 0.0, 0.2))),
-                                  ("february", (WaterInput(0.0), aq.swim(1.0)))):
+            extra_w = (aq.swim(1.5), WaterInput(20.0, 1.0, 2.0)) if rname == "geared" else ()
+            for sname, inputs in (("dubai", (WaterInput(0.0), aq.swim(0.5), aq.swim(0.8), WaterInput(13.99, 0.2, 5.0),
+                                              WaterInput(aq.max_water_thrust(), 0.0, 0.2),
+                                              WaterInput(4.0, 0.5, 0.2, 0.0, 0.0)) + extra_w),
+                                  ("february", (WaterInput(0.0), aq.swim(0.8)))):
                 for wi in inputs:
                     cases.append(dict(y=y, medium="water", input=wi_json(wi), refit=rname, sea=sname, air=41.9,
                                       control="Continuous"))
                 cases.append(dict(y=y, medium="surface", input=None, refit=rname, sea=sname, air=41.9, control="Continuous"))
-            for medium, inp in (("water", WaterInput(6.4, 1.0, 3.0, 1.0)), ("water", WaterInput(0.0, 0.0, 0.2, 0.25)),
+            for medium, inp in (("water", WaterInput(4.0, 0.8, 3.0, 1.0)), ("water", WaterInput(0.0, 0.0, 0.2, 0.25)),
                                 ("surface", SurfaceInput(1.0)), ("surface", SurfaceInput(0.5, **cave_air(DUBAI)))):
                 cases.append(dict(y=y, medium=medium, input=input_json(inp), refit=rname, sea="dubai", air=41.9,
                                   control="Continuous"))
@@ -197,8 +228,10 @@ ref["rates"] = cases
 
 # --- 5. steady states (RC-3, RC-4)
 ref["steady"] = []
-for wi in (aq.swim(0.5), aq.swim(1.0), WaterInput(4.43), WaterInput(aq.max_water_thrust())):
-    for rname in ("filled", "unfilled"):
+for wi in (aq.swim(0.5), aq.swim(0.8), aq.swim(1.5), WaterInput(4.43), WaterInput(aq.max_water_thrust())):
+    for rname in ("filled", "unfilled", "geared"):
+        if wi.speed > 1.0 and rname != "geared":
+            continue                             # her props direct cannot swim 1.5 m/s (W19)
         s = aq.steady_water(wi, REFITS[rname])
         ref["steady"].append(dict(input=wi_json(wi), refit=rname, motor_C=s["motor_C"], esc_C=s["esc_C"], sink_C=s["sink_C"],
                                   motor_G=s["motor_G"], total_power_W=s["total_power_W"]))
@@ -219,6 +252,13 @@ b["hover_throttle_nopod"] = aq.hover_throttle(aq.refit_mass(replace(REFIT, pod=F
 b["thrust_to_weight_refit"] = aq.thrust_to_weight(aq.refit_mass(REFIT))
 b["added_mass"] = aq.added_mass()
 b["max_swim_speed"] = aq.max_swim_speed()
+b["max_swim_speed_flat"] = aq.max_swim_speed(CdA=0.10)
+b["max_swim_speed_geared"] = aq.max_swim_speed(refit=REFIT_GEARED)
+b["max_swim_speed_geared_flat"] = aq.max_swim_speed(CdA=0.10, refit=REFIT_GEARED)
+b["hover_throttle_geared"] = aq.hover_throttle(aq.refit_mass(REFIT_GEARED))
+b["geared_air_throttle_hover"] = aq.geared_air_throttle(b["hover_throttle_geared"], REFIT_GEARED)
+b["geared_max_throttle"] = aq.geared_max_throttle(REFIT_GEARED)
+b["thrust_to_weight_geared"] = aq.thrust_to_weight(aq.refit_mass(REFIT_GEARED), refit=REFIT_GEARED)
 b["drag_1"] = aq.drag_force(1.0)
 b["terminal_2N"] = aq.terminal_speed(2.0)
 b["entry_2_02"] = aq.entry_impact(2.0, 0.2, aq.refit_mass(REFIT))[1]
@@ -232,6 +272,7 @@ ref["buoyancy"] = b
 # --- 7. trajectories (RC-5, RC-6, RC-8 and variants), logged every second
 thr = aq.hover_throttle(aq.refit_mass(REFIT))
 thr_np = aq.hover_throttle(aq.refit_mass(replace(REFIT, pod=False)))
+thr_g = aq.hover_throttle(aq.refit_mass(REFIT_GEARED))
 sw = aq.swim(0.5)
 cycle = [("Air 1", "air", 150.0, thr), ("Swim", "water", 120.0, sw), ("Air 2", "air", 150.0, thr)]
 RUNS = [
@@ -243,26 +284,32 @@ RUNS = [
     dict(name="unfilled potting cycle", refit="unfilled", segments=cycle),
     dict(name="IP68 fans kept (R2b), optimized fans", refit="fans", control="Optimized", segments=cycle),
     dict(name="February sea, aluminium hull", refit="aluminium", sea="february",
-         segments=[("Air 1", "air", 120.0, thr), ("Swim", "water", 60.0, aq.swim(1.0)), ("Air 2", "air", 90.0, 0.85)]),
+         segments=[("Air 1", "air", 120.0, thr), ("Swim", "water", 60.0, aq.swim(0.8)), ("Air 2", "air", 90.0, 0.85)]),
     dict(name="float-and-fly: air, dive, surface, air", refit="filled",
          segments=[("Air 1", "air", 90.0, thr), ("Dive", "water", 60.0, WaterInput(13.99, 0.3, 3.0)),
                    ("Float", "surface", 40.0, None), ("Air 2", "air", 120.0, thr)]),
     dict(name="30 A swim then exit", refit="filled",
-         segments=[("Sprint", "water", 90.0, WaterInput(aq.max_water_thrust(), 2.0, 2.0)), ("Air", "air", 60.0, 1.0)]),
+         segments=[("Sprint", "water", 90.0, WaterInput(aq.max_water_thrust(speed=0.85), 0.85, 2.0)), ("Air", "air", 60.0, 1.0)]),
     dict(name="RC-5: cool-down, props stopped", refit="filled", initial=[33.0, 85.0, 80.0, 81.0],
          segments=[("Cool", "water", 150.0, WaterInput(0.0))]),
     dict(name="k_CT 0.73 swim", refit="filled", kct=0.73,
-         segments=[("Air", "air", 60.0, thr), ("Swim", "water", 90.0, aq.swim(1.0)), ("Air", "air", 60.0, thr)]),
+         segments=[("Air", "air", 60.0, thr), ("Swim", "water", 90.0, aq.swim(0.8)), ("Air", "air", 60.0, thr)]),
     dict(name="cave: air pocket at sea temperature, saturated; pump; motors stopped in the air", refit="filled",
-         segments=[("Air", "air", 60.0, thr), ("Dive", "water", 40.0, WaterInput(6.4, 1.0, 3.0, 1.0)),
+         segments=[("Air", "air", 60.0, thr), ("Dive", "water", 40.0, WaterInput(4.0, 0.8, 3.0, 1.0)),
                    ("Pocket hover", "air", 40.0, AirInput(thr, **cave_air(DUBAI))),
                    ("Pocket float", "surface", 30.0, SurfaceInput(1.0, **cave_air(DUBAI))),
                    ("Pocket bob", "air", 20.0, AirInput(MOTORS_STOPPED, **cave_air(DUBAI))),
-                   ("Out", "water", 30.0, WaterInput(6.4, 1.0, 3.0, 0.5)), ("Open air", "air", 60.0, thr),
+                   ("Out", "water", 30.0, WaterInput(4.0, 0.8, 3.0, 0.5)), ("Open air", "air", 60.0, thr),
                    ("Parked", "air", 40.0, MOTORS_STOPPED)]),
     dict(name="unfilled potting, pump running at the surface, then stopped in the air", refit="unfilled",
          segments=[("Air", "air", 50.0, thr), ("Float", "surface", 60.0, SurfaceInput(1.0)),
                    ("Stopped", "air", 60.0, MOTORS_STOPPED)]),
+    # W20: the geared drive (its air path through the 5.1 % loss, the water gear) on the RC-8 cycle and a fast swim
+    dict(name="geared drive: RC-8 cycle", refit="geared",
+         segments=[("Air 1", "air", 150.0, thr_g), ("Swim", "water", 120.0, sw), ("Air 2", "air", 150.0, thr_g)]),
+    dict(name="geared drive: air, swim 1.5 m/s, float, air", refit="geared",
+         segments=[("Air 1", "air", 60.0, thr_g), ("Swim", "water", 90.0, aq.swim(1.5)), ("Float", "surface", 20.0, None),
+                   ("Air 2", "air", 60.0, thr_g)]),
 ]
 ref["trajectories"] = []
 for run in RUNS:

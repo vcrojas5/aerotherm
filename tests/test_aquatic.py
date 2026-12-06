@@ -33,6 +33,21 @@ def near(value, expected, tol):
     assert abs(value - expected) <= tol, f"{value} vs {expected} (tol {tol})"
 
 
+def hand_op(T, V, G=1.0, eta=1.0, rho=None):
+    """W19/W20 by hand, independent of propeller_operating_point: the
+    quadratic a n^2 - b n - T = 0 (a = C_T rho D^4, b = a V/(J0 D)) for the
+    prop speed, then C_Q(J) and the motor through the gear."""
+    rho = RHO_W if rho is None else rho
+    D, J0, cq = SYSTEM.propeller_diameter, CIRCUIT.j_zero, CIRCUIT.cq_drop
+    a = PROP["CT"] * rho * D**4
+    b = a * V / (J0 * D)
+    n = (b + math.sqrt(b * b + 4 * a * T)) / (2 * a)
+    J = V / (n * D)
+    Q = PROP["CQ"] * (1 - cq * J / J0) * rho * n**2 * D**5
+    Kt = 60.0 / (2 * math.pi * MOTOR.kv)
+    return dict(rpm=60 * n, J=J, Q=Q, I=Q / (G * eta * Kt) + CIRCUIT.no_load_current, motor_rpm=60 * n * G)
+
+
 @pytest.fixture(scope="module")
 def cycle():
     """RC-8: 150 s air at the refit hover -> 120 s swim at 0.5 m/s -> 150 s air."""
@@ -182,7 +197,22 @@ def test_current_limit_and_cavitation():
     assert aq.cavitation_number(567.0, 0.2) == pytest.approx(1.5, abs=0.01)
     assert aq.in_ventilation_zone(0.1) and not aq.in_ventilation_zone(0.2)
     near(aq.spin_up_torque(5466.0)[1], 10400, 10)
-    near(aq.max_swim_speed(), 2.54, 0.005)
+    # W19: the props' thrust falls as the water comes in faster, so the level
+    # body's flat-out speed is 0.969 m/s, not the static model's 2.54 m/s.
+    # By hand: at 30 A the torque is fixed, C_Q(J) rho n^2 D^5 = (30 - I0) K_t,
+    # a quadratic in n; 4 T(n, V) must meet the drag 1/2 rho 0.05 V^2.
+    Kt = 60.0 / (2 * math.pi * MOTOR.kv)
+    D, J0, cq = SYSTEM.propeller_diameter, CIRCUIT.j_zero, CIRCUIT.cq_drop
+
+    def surplus(V):
+        c2, c1 = PROP["CQ"] * RHO_W * D**5, -PROP["CQ"] * cq * RHO_W * D**4 * V / J0
+        n = (-c1 + math.sqrt(c1 * c1 + 4 * c2 * (CIRCUIT.max_current - CIRCUIT.no_load_current) * Kt)) / (2 * c2)
+        return 4 * PROP["CT"] * RHO_W * n**2 * D**4 * (1 - V / (n * D) / J0) - 0.5 * RHO_W * 0.05 * V * V
+    lo, hi = 0.0, 3.0
+    for _ in range(60):
+        lo, hi = ((lo + hi) / 2, hi) if surplus((lo + hi) / 2) > 0 else (lo, (lo + hi) / 2)
+    near(lo, 0.969, 0.005)
+    near(aq.max_swim_speed(), lo, 1e-6)
 
 
 # ============================================================ 6. reference cases RC-3 to RC-9
@@ -203,10 +233,13 @@ def test_rc3_power_to_hold_depth():
 
 
 @pytest.mark.parametrize("wi, rpm, I, Qm, G, Tm, Qe, Te, P", [
-    (swim(0.5), 56, 2.41, 0.96, 3.04, 33.3, 0.23, 33.1, 5.4),
-    (swim(1.0), 113, 5.73, 4.35, 3.74, 34.2, 1.31, 33.7, 27.6),
+    # W19: swimming, the props meet the water at J = 0.372 (the same at every
+    # drag-balanced speed), so they turn 3.8x faster than the static model's
+    # 56 / 113 rpm and draw 3.7x the current. (Static, the 30 A row is unchanged.)
+    (swim(0.5), 212, 8.94, 10.29, 4.31, 35.4, 3.18, 34.8, 70.0),
+    (swim(0.8), 339, 20.86, 53.35, 4.67, 44.4, 17.29, 42.5, 348.9),
     (WaterInput(aq.max_water_thrust()), 287, 30.0, 113.4, 4.55, 57.9, 35.8, 57.7, 679),
-], ids=["swim 0.5", "swim 1.0", "30 A"])
+], ids=["swim 0.5", "swim 0.8", "30 A"])
 def test_rc4_steady_temperatures_in_33C_water(wi, rpm, I, Qm, G, Tm, Qe, Te, P):
     s = steady_water(wi)
     op = s["op"]
@@ -219,6 +252,10 @@ def test_rc4_steady_temperatures_in_33C_water(wi, rpm, I, Qm, G, Tm, Qe, Te, P):
     near(s["esc_C"], Te, 0.05)
     near(s["total_power_W"], P, 0.5 if P > 100 else 0.05)
     assert s["motor_C"] < MOTOR.temp_limit and s["esc_C"] < ESC.temp_limit
+    h = hand_op(wi.thrust, wi.speed)                 # the operating point by hand (W19)
+    near(op["rpm"], h["rpm"], 1e-6)
+    near(op["phase_current_A"], h["I"], 1e-9)
+    near(op["advance_ratio"], h["J"], 1e-12)
 
 
 def test_rc5_cool_down_after_a_dive():
@@ -280,20 +317,22 @@ def test_rc7_motor_time_to_limit_in_air_and_the_model_agrees():
 
 def test_rc8_air_water_air_cycle(cycle):
     film, dry, pod = cycle["film"], cycle["dry"], cycle["pod"]
-    table = {150: (44.0, 64.5, 84.4, 62.4), 160: (43.9, 47.9, 69.2, 34.7), 210: (43.9, 33.3, 39.5, 33.0),
-             270: (43.8, 33.1, 34.1, 33.0), 330: (44.6, 41.4, 53.8, 38.9), 420: (45.8, 47.4, 79.8, 44.4)}
+    # W19: the 0.5 m/s swim draws 70 W, not 5.4 W, so the swim ends ~1-2 K warmer
+    table = {150: (44.0, 64.5, 84.4, 62.4), 160: (43.9, 48.9, 65.2, 34.8), 210: (43.9, 35.0, 37.9, 33.2),
+             270: (43.8, 34.8, 35.5, 33.2), 330: (44.6, 41.95, 54.7, 39.4), 420: (45.8, 47.6, 80.1, 44.6)}
     for t, values in table.items():
         for col, v in zip(("battery_C", "esc_C", "motor_C", "sink_C"), values):
             near(at(film, t, col), v, 0.05 + 1e-9)
-    # with the film the motor is still under 80 C when the 150 s leg ends; 300 s legs find both crossings
-    assert first_crossing(film, "motor_C", 80.0, after=270.0) is None
-    assert first_crossing(dry, "motor_C", 80.0, after=270.0) - 270 == 124.0
+    # with the film the motor reaches 80 C as the 150 s leg ends (150 s after the exit), 28 s after the
+    # dry motor; 300 s legs find both crossings
+    assert first_crossing(film, "motor_C", 80.0, after=270.0) - 270 == 150.0
+    assert first_crossing(dry, "motor_C", 80.0, after=270.0) - 270 == 122.0
     long = cycle["seg"][:2] + [("Air 2", "air", 300.0, THR_REFIT)]
-    assert first_crossing(simulate_hybrid(long, system=SYS_D), "motor_C", 80.0, after=270.0) - 270 == 152.0
+    assert first_crossing(simulate_hybrid(long, system=SYS_D), "motor_C", 80.0, after=270.0) - 270 == 150.0
     assert first_crossing(simulate_hybrid(long, refit=replace(REFIT, film_thickness=0.0), system=SYS_D),
-                          "motor_C", 80.0, after=270.0) - 270 == 124.0
-    near(at(dry, 420, "esc_C"), 57.2, 0.05)
-    near(at(pod, 420, "motor_C"), 62.1, 0.05)
+                          "motor_C", 80.0, after=270.0) - 270 == 122.0
+    near(at(dry, 420, "esc_C"), 57.9, 0.05)
+    near(at(pod, 420, "motor_C"), 62.4, 0.05)
     assert first_crossing(pod, "motor_C", 80.0, after=270.0) is None
     near(at(film, 420, "battery_C") - 41.9, 3.9, 0.05)
     assert first_crossing(film, "esc_C", 85.0) is None
@@ -326,7 +365,7 @@ def test_rc10_entry_and_rules():
 def test_first_law_closes_over_every_hybrid_run(cycle):
     for df in (cycle["film"], cycle["dry"], cycle["pod"]):
         assert df.energy_residual_J.abs().max() < 1e-4
-    df = simulate_hybrid([("air", 60.0, THR_REFIT), ("water", 60.0, WaterInput(aq.max_water_thrust(), 1.0)),
+    df = simulate_hybrid([("air", 60.0, THR_REFIT), ("water", 60.0, WaterInput(aq.max_water_thrust(speed=0.8), 0.8)),
                           ("surface", 30.0, None), ("air", 60.0, 1.0)], refit=REFIT_FANS, system=SYS_D)
     assert df.energy_residual_J.abs().max() < 1e-4
     # the latent heat is in the rejected heat: drying sinks the film's enthalpy into it
@@ -560,3 +599,124 @@ def test_potting_heat_capacity_w18():
     # the stored energy uses it, so the First Law still closes
     df = simulate_hybrid([("air", 60.0, THR_REFIT)], system=SYS_D)
     assert df.energy_residual_J.abs().max() < 1e-4
+
+
+# ============================================================ 9. advance ratio (W19) and the geared drive (W20)
+
+def test_w19_thrust_falls_with_advance_ratio_and_static_is_unchanged():
+    D, J0 = SYSTEM.propeller_diameter, CIRCUIT.j_zero
+    # at J0 a turning prop gives no thrust: the quadratic's n for T -> 0+ is V/(J0 D)
+    V = 0.6
+    op = water_propulsion(1e-9, 33.0, speed=V)
+    near(op["advance_ratio"], J0, 1e-6)
+    near(op["rpm"], 60 * V / (J0 * D), 1e-3)
+    # V = 0 is the old static formula exactly: Q = C_Q/(k_CT C_T) D T, n = sqrt(T/(k_CT C_T rho D^4))
+    for T in (1.0, 6.4, 20.0, aq.max_water_thrust()):
+        st = water_propulsion(T, 40.0)
+        near(st["torque_Nm"], PROP["CQ"] / PROP["CT"] * D * T, 1e-12)
+        near(st["rpm"], 60 * math.sqrt(T / (PROP["CT"] * RHO_W * D**4)), 1e-9)
+        assert st["advance_ratio"] == 0.0 and st["gear_loss_W"] == 0.0
+    near(aq.max_water_thrust(), 41.46, 0.005)          # current-bound at rest, as in §4.4
+    # moving, the same thrust needs more rpm and more current, and less is available
+    a, b = water_propulsion(6.4, 33.0), water_propulsion(6.4, 33.0, speed=0.5)
+    assert b["rpm"] > a["rpm"] and b["phase_current_A"] > a["phase_current_A"]
+    assert aq.max_water_thrust(speed=0.5) < aq.max_water_thrust()
+    h = hand_op(6.4, 0.5)
+    near(b["rpm"], h["rpm"], 1e-6)
+    near(b["phase_current_A"], h["I"], 1e-9)
+    # WaterInput.advance overrides the swim speed for the props (the sink still sees the speed)
+    y = np.r_[[40.0] * 4, np.zeros(6)]
+    r0 = rates_hybrid(y, "water", WaterInput(4.0, 0.5, 0.2, 0.0, 0.0))
+    near(r0["rpm"], water_propulsion(4.0, 40.0)["rpm"], 1e-9)
+    near(r0["sink_h_W_m2K"], rates_hybrid(y, "water", WaterInput(4.0, 0.5))["sink_h_W_m2K"], 1e-12)
+
+
+def test_w20_geared_drive_at_rest_and_flat_out():
+    G, eta = aq.GEARED["gear_ratio"], aq.GEARED["gear_eta_water"]
+    for T in (4.0, 20.0):
+        d = water_propulsion(T, 40.0)
+        g = water_propulsion(T, 40.0, gear_ratio=G, gear_eta=eta)
+        near(g["rpm"], d["rpm"], 1e-9)                                  # same prop, same thrust
+        near(g["motor_rpm"], G * d["rpm"], 1e-9)
+        near(g["phase_current_A"] - CIRCUIT.no_load_current,
+             (d["phase_current_A"] - CIRCUIT.no_load_current) / (G * eta), 1e-9)
+        near(g["gear_loss_W"], g["shaft_W"] * (1 - eta), 1e-9)          # the loss is (1 - eta) of the motor's work
+        near(g["prop_W"], d["shaft_W"], 1e-9)
+        h = hand_op(T, 0.0, G, eta)
+        near(g["phase_current_A"], h["I"], 1e-9)
+    # at rest the gear trades copper loss (I^2, falls ~1/(G eta)^2) for no-load loss (I0 V_emf, rises x G):
+    # at a light 4 N the geared motor (G 5) is warmer, from about 5 N on it is cooler
+    assert water_propulsion(4.0, 40.0, gear_ratio=G, gear_eta=eta)["motor_heat_W"] > water_propulsion(4.0, 40.0)["motor_heat_W"]
+    assert water_propulsion(20.0, 40.0, gear_ratio=G, gear_eta=eta)["motor_heat_W"] < water_propulsion(20.0, 40.0)["motor_heat_W"]
+    # top speed, props flat on to the flow (C_dA 0.10, the game's SW2). G 5 (chosen): 1.76 m/s, the 30 A
+    # current binds first (duty < 1); her props direct 0.89 m/s. G 8 is the "matched" ratio, where 30 A and
+    # the supply voltage bind together, fastest (2.20 m/s), but not chosen: it costs ~3.0 kW flat out (v^3)
+    near(aq.max_swim_speed(CdA=0.10), 0.885, 0.005)
+    tops = {g: aq.max_swim_speed(CdA=0.10, refit=replace(aq.REFIT_GEARED, gear_ratio=g)) for g in (4, 5, 6, 8)}
+    for g, v in {4: 1.57, 5: 1.76, 6: 1.92, 8: 2.20}.items():
+        near(tops[g], v, 0.005)
+    near(aq.max_swim_speed(CdA=0.10, refit=aq.REFIT_GEARED), tops[5], 1e-12)
+    v5 = tops[5]
+    top = aq.max_water_thrust(speed=v5, refit=aq.REFIT_GEARED)
+    op = water_propulsion(top, MOTOR.temp_limit, speed=v5, gear_ratio=G, gear_eta=eta)
+    near(op["phase_current_A"], 30.0, 1e-6)
+    assert op["duty"] < 0.6                                              # the current binds, not the voltage
+    near(4 * op["branch_power_W"], 1844, 5)                              # 1.8 kW flat out
+    r8 = replace(aq.REFIT_GEARED, gear_ratio=8.0)
+    o8 = water_propulsion(aq.max_water_thrust(speed=tops[8], refit=r8), MOTOR.temp_limit, speed=tops[8],
+                          gear_ratio=8.0, gear_eta=eta)
+    assert o8["phase_current_A"] > 29.0 and o8["duty"] > 0.99             # G 8: both limits bind together
+    near(4 * o8["branch_power_W"], 3000, 10)
+    # energy per metre at a cruise of 0.85 m/s: the gear cuts it to about a third (any G 4-8)
+    def kj_per_m(G_, v):
+        T = 0.5 * RHO_W * 0.10 * v * v / 4
+        return 4 * water_propulsion(T, 40.0, speed=v, gear_ratio=G_, gear_eta=eta if G_ > 1 else 1.0)["branch_power_W"] / v / 1000
+    near(kj_per_m(1.0, 0.85), 0.70, 0.01)
+    for g in (4, 5, 6, 8):
+        near(kj_per_m(float(g), 0.85), 0.25, 0.01)
+    # cavitation (Burrill, merchant upper limit tau_c = 0.304 sigma^0.49) is not binding near the surface,
+    # even at the G 8 top speed (the fastest prop): a few times under the limit
+    for o, v, T in ((op, v5, top), (o8, tops[8], aq.max_water_thrust(speed=tops[8], refit=r8))):
+        n = o["rpm"] / 60
+        p = aq.hydrostatic_pressure(0.2) - DUBAI.vapour_pressure_ratio * aq.psat_water(DUBAI.sea_temp)
+        V07 = math.hypot(v, 0.7 * math.pi * SYSTEM.propeller_diameter * n)
+        sigma = p / (0.5 * RHO_W * V07**2)
+        tau = T / (0.5 * RHO_W * 0.0096 * V07**2)                    # 0.0096 m^2 projected blades (estimate)
+        assert tau < 0.5 * 0.304 * sigma**0.49
+
+
+def test_w20_geared_air_path_mass_and_first_law():
+    assert refit_mass(aq.REFIT_GEARED) - refit_mass(REFIT) == pytest.approx(4 * 0.085, abs=1e-12)
+    assert aq.with_drive(aq.REFIT_GEARED, "direct") == replace(aq.REFIT_GEARED, **{
+        "drive": "direct", "gear_ratio": 1.0, "gear_eta_water": 1.0, "gear_eta_air": 1.0,
+        "gearbox_mass": 0.0, "servo_mass": 0.0})
+    with pytest.raises(ValueError, match="Unknown drive"):
+        aq.with_drive(REFIT, "warp")
+    with pytest.raises(ValueError, match="no water drive"):
+        aq.with_drive(NONE, "geared")
+    # the direct (air) path loses 5.1 %: the same thrust needs P / 0.949 on her table
+    thr = hover_throttle(refit_mass(aq.REFIT_GEARED))
+    eff = aq.geared_air_throttle(thr, aq.REFIT_GEARED)
+    assert eff > thr
+    near(model.propulsion(eff)[0] / model.propulsion(thr)[0], 1 / 0.949, 1e-9)
+    assert aq.geared_air_throttle(thr, REFIT) == thr
+    assert aq.geared_air_throttle(aq.MOTORS_STOPPED, aq.REFIT_GEARED) == aq.MOTORS_STOPPED
+    with pytest.raises(ValueError, match="beyond her motor data"):
+        aq.geared_air_throttle(1.0, aq.REFIT_GEARED)
+    top = aq.geared_max_throttle(aq.REFIT_GEARED)
+    near(model.propulsion(aq.geared_air_throttle(top, aq.REFIT_GEARED))[0], model.propulsion(1.0)[0], 1e-6)
+    assert aq.thrust_to_weight(refit_mass(aq.REFIT_GEARED), refit=aq.REFIT_GEARED) < \
+        aq.thrust_to_weight(refit_mass(aq.REFIT_GEARED))
+    # air rates: the prop's thrust and rpm, her heats at the motor's real power, the loss reported
+    y = np.r_[[45.0] * 4, np.zeros(6)]
+    ra, rd = rates_hybrid(y, "air", thr, refit=aq.REFIT_GEARED, system=SYS_D), rates_hybrid(y, "air", thr, system=SYS_D)
+    near(ra["thrust_N"], rd["thrust_N"], 1e-12)
+    assert ra["motor_heat_W"] > rd["motor_heat_W"] and ra["gear_loss_W"] > 0 and rd["gear_loss_W"] == 0
+    # First Law over a geared air -> swim -> air run (gear losses leave with the shaft work)
+    seg = [("air", 90.0, thr), ("water", 90.0, swim(1.5)), ("surface", 20.0, None), ("air", 60.0, thr)]
+    df = simulate_hybrid(seg, refit=aq.REFIT_GEARED, system=SYS_D)
+    assert df.energy_residual_J.abs().max() < 1e-4
+    w = rates_hybrid(np.r_[[40.0] * 4, np.zeros(6)], "water", swim(1.5), refit=aq.REFIT_GEARED)
+    assert w["gear_loss_W"] > 0
+    with pytest.raises(ValueError, match="continuous rating"):
+        rates_hybrid(np.r_[[40.0] * 4, np.zeros(6)], "water", swim(1.5))   # her props direct cannot

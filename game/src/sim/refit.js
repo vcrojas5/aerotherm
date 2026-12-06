@@ -19,8 +19,10 @@
 
 import {
   REFITS, DUBAI_AIR_TEMP, DUBAI, makeAquaticModel, dubaiParams, simulateHybrid, refitMass, hoverThrottle,
-  thrustToWeight, netBuoyancy, sealResistance, seaRho, steadyWater, maxWaterThrust,
+  thrustToWeight, netBuoyancy, sealResistance, seaRho, steadyWater, maxWaterThrust, withDrive, DRIVES, maxSwimSpeed,
+  propellerOperatingPoint, CIRCUIT,
 } from "../physics/aquatic.js";
+import { SWIM } from "../physics/swim.js";
 import { makeParams, aircraftMass } from "../physics/params.js";
 
 export const DEFAULT_REFIT = "filled";
@@ -28,6 +30,9 @@ export const DEFAULT_REFIT = "filled";
 export const REFIT_KITS = ["filled", "unfilled", "fans", "aluminium"];
 // short names (the results screen, the leaderboard)
 export const KIT_LABEL = { filled: "Sealed, filled potting", unfilled: "Sealed, unfilled potting", fans: "IP68 fans kept", aluminium: "Aluminium hull" };
+// the two water drives (R5b, W20), with the real drone each copies
+export const DRIVE_LABEL = { direct: "Same props", geared: "Two-speed gearbox" };
+export const DRIVE_SOURCE = { direct: "Loon Copter · Oakland University, 2018", geared: "TJ-FlyingFish · Tongji University, 2023" };
 
 // Does this mission start with the waterproof refit? The water level
 // sets `refit: true` (or `aquatic: true`); a stub with either works.
@@ -35,15 +40,16 @@ export const needsRefit = (mission) => !!mission && (mission.refit === true || m
 
 // The kit name the flight gets. Unknown names and her unchanged drone
 // are refused: there is no dive without the seals.
-export function refitPreset(name) {
+export function refitPreset(name, drive = "direct") {
   if (name === "none") throw new Error("Her unchanged drone cannot dive: the refit is required.");
   if (!REFIT_KITS.includes(name)) throw new RangeError(`Unknown refit kit: ${name}`);
-  return REFITS[name];
+  if (!DRIVES.includes(drive)) throw new RangeError(`Unknown drive: ${drive}`);
+  return drive === "direct" ? REFITS[name] : withDrive(REFITS[name], drive);
 }
 
 // What the flight is started with (src/ui/screens.js -> startMission).
-export function refitFlightOptions(mission, kit) {
-  refitPreset(kit);
+export function refitFlightOptions(mission, kit, drive = "direct") {
+  refitPreset(kit, drive);
   return {
     strategy: mission.defaultStrategy ?? "Optimized",
     payload: mission.payload,
@@ -51,6 +57,7 @@ export function refitFlightOptions(mission, kit) {
     design: null,
     tutorial: false,
     refit: kit,
+    drive,
   };
 }
 
@@ -81,6 +88,29 @@ function water30A(cfg) {
 }
 export const waterFlatOut = (kit, { ambient = DUBAI_AIR_TEMP } = {}) => water30A(makeAquaticModel({ P: dubaiParams({}, ambient), refit: refitPreset(kit) }));
 
+// The two drives side by side (the workshop's choice), from the model:
+// the top swim speed with the props flat on to the flow (SW2, W19), and a
+// 0.8 m/s swim (both can): current per motor, the battery's power, the
+// energy per metre, a motor's heat. Same kit, same sea.
+export const DRIVE_COMPARE_SPEED = 0.8;
+const driveCache = new Map();
+export function driveFacts(drive, { ambient = DUBAI_AIR_TEMP, kit = DEFAULT_REFIT } = {}) {
+  const key = `${drive}|${ambient}|${kit}`;
+  if (driveCache.has(key)) return driveCache.get(key);
+  const refit = refitPreset(kit, drive), P = dubaiParams({}, ambient), rho = seaRho(DUBAI), v = DRIVE_COMPARE_SPEED;
+  const T = (0.5 * rho * SWIM.cdAVertical * v * v) / P.system.n_motors;
+  const op = propellerOperatingPoint(T, rho, 40, P, CIRCUIT, undefined, undefined, { speed: v, gear_ratio: refit.gear_ratio, gear_eta: refit.gear_eta_water });
+  const powerW = P.system.n_motors * op.branch_power_W;
+  const f = {
+    drive, ratio: refit.gear_ratio, extraKg: refitMass(refit) - refitMass(REFITS[kit]),
+    topSpeed: maxSwimSpeed(DUBAI, P, SWIM.cdAVertical, CIRCUIT, refit),
+    at: v, currentA: op.phase_current_A, powerW, kJPerM: powerW / v / 1000, motorHeatW: op.motor_heat_W,
+    propRpm: op.rpm, motorRpm: op.motor_rpm, gearLossW: P.system.n_motors * op.gear_loss_W,
+  };
+  driveCache.set(key, f);
+  return f;
+}
+
 const factsCache = new Map();
 // Everything the workshop shows about a kit, from the model:
 //   mass, hover throttle and power, T/W (her S1 table, §5.1)
@@ -91,10 +121,10 @@ const factsCache = new Map();
 //     motor settles flat out under water, at the 30 A continuous limit, in
 //     the 33 °C sea (RC-4: aquatic.js steadyWater, the same rates the
 //     flight runs; potting sets it: filled 57.9 °C, unfilled 172.5 °C)
-export function kitFacts(kit, { ambient = DUBAI_AIR_TEMP, seconds = 700 } = {}) {
-  const key = `${kit}|${ambient}|${seconds}`;
+export function kitFacts(kit, { ambient = DUBAI_AIR_TEMP, seconds = 700, drive = "direct" } = {}) {
+  const key = `${kit}|${ambient}|${seconds}|${drive}`;
   if (factsCache.has(key)) return factsCache.get(key);
-  const refit = refitPreset(kit);
+  const refit = refitPreset(kit, drive);
   const P = dubaiParams({}, ambient);
   const limits = { motor: P.motor.temp_limit, esc: P.esc.temp_limit, battery: P.battery.temp_limit };
   const mass = refitMass(refit);
@@ -104,13 +134,14 @@ export function kitFacts(kit, { ambient = DUBAI_AIR_TEMP, seconds = 700 } = {}) 
   const last = rows[rows.length - 1].y;
   const f = {
     kit,
+    drive,
     name: refit.name,
     ambient,
     mass,
     massDelta: mass - refitMass(REFITS[DEFAULT_REFIT]),
     throttle,
     hoverPowerW: rows[0].rates.propulsion_power_W,
-    thrustToWeight: thrustToWeight(mass),
+    thrustToWeight: thrustToWeight(mass, undefined, drive === "direct" ? null : refit),
     limits,
     motorLimitS: crossing(rows, 2, limits.motor),
     escLimitS: crossing(rows, 1, limits.esc),
@@ -179,6 +210,66 @@ export function kitCard(kit, opts) {
   return { kit, facts: f, mass: kg(f.mass), water, ...cards[kit] };
 }
 
+// ------------------------------------------------------------ the water drive (R5b, W20)
+// Pick how the props turn in water: straight on the potted motors (the
+// Loon Copter's way) or through a two-speed gearbox (TJ-FlyingFish's).
+// Both cards show the same model numbers (driveFacts).
+function driveStep(kit, opts) {
+  const at = { ambient: opts.ambient ?? DUBAI_AIR_TEMP, kit };
+  const d = driveFacts("direct", at), g = driveFacts("geared", at);
+  const card = (f) => [[`${f.topSpeed.toFixed(2)} m/s`, "top swim"], [`${f.currentA.toFixed(1)} A`, `a motor, ${f.at} m/s`], [`${Math.round(f.powerW)} W`, `battery, ${f.at} m/s`]];
+  return {
+    id: "drive", kind: "choose", title: "Water drive",
+    ask: "Pick how the props turn under water.",
+    short: `Water is ${Math.round(seaRho(DUBAI) / makeParams().system.air_density)}× denser: the same prop gives the same push turning ~29× slower. Straight on the motor that is a slow, heavy load: lots of current, little power out.`,
+    options: [
+      { id: "direct", title: DRIVE_LABEL.direct, sub: DRIVE_SOURCE.direct, stats: card(d), line: `No extra parts. Flat out it swims ${d.topSpeed.toFixed(2)} m/s.` },
+      { id: "geared", title: DRIVE_LABEL.geared, sub: DRIVE_SOURCE.geared, stats: card(g),
+        line: `A ${g.ratio}:1 water gear lets the motor spin ${g.ratio}× faster at ${Math.round(100 / (g.ratio * refitPreset(kit, "geared").gear_eta_water))} % of the torque. +${Math.round(g.extraKg * 1000)} g.` },
+    ],
+    facts: { direct: d, geared: g },
+  };
+}
+function gearboxStep(kit, P) {
+  const r = refitPreset(kit, "geared"), unit = r.gearbox_mass + r.servo_mass, g = (kg) => `${Math.round(kg * 1000)} g`;
+  return {
+    id: "gearbox", kind: "install", title: "Gearboxes", auto: true,
+    ask: "Fit a gearbox unit under each prop.",
+    short: `Forward the motor drives the prop straight (air, −${Math.round((1 - r.gear_eta_air) * 1000) / 10} %); reversed it goes through the ${r.gear_ratio}:1 water gear (−${Math.round((1 - r.gear_eta_water) * 1000) / 10} %). A servo swivels each unit to steer under water.`,
+    stats: [[`${r.gear_ratio}:1`, "water gear"], [`+${g(P.system.n_motors * unit)}`, "4 units"], [`${Math.round(r.gear_eta_water * 100)} %`, "gear efficiency"]],
+    piles: [{ type: "gearbox", label: "Gearbox unit", spec: `${r.gear_ratio}:1 · ${g(unit)}`, n: P.system.n_motors, mass: unit }],
+    slots: ["a", "b", "c", "d"].map((k) => ({ id: `gearbox-${k}`, accepts: "gearbox", corner: k })),
+  };
+}
+
+// ------------------------------------------------------------ the bird to beat
+// A thick-billed murre (Brünnich's guillemot): a 1 kg seabird that flies
+// and dives on the same wings, the professor's natural baseline.
+// [B1] Elliott et al. 2013, PNAS 110(23):9380: 1.0 kg; flight 141 W
+//      (146 W/kg), cost of transport 0.83 J/(N·m) (metabolic); dive costs
+//      low, 30 % above a penguin's, falling with depth.
+// [B2] Lovvorn et al. 2004, J. Exp. Biol. 207:4679: holds 1.6 ± 0.2 m/s
+//      swimming down and up; dives to 102-135 m.
+export const MURRE = Object.freeze({
+  name: "Thick-billed murre", mass: 1.0, swim: 1.6, swimSd: 0.2, depth: [102, 135], flightW: 141, flightCot: 0.83,
+  sources: ["Elliott et al. 2013, PNAS", "Lovvorn et al. 2004, J. Exp. Biol."],
+});
+
+// The same numbers for each drive, from the model, beside the murre's:
+// only what compares like for like (top swim speed, dive depth, mass).
+// Not flight energy: the murre's 0.83 J/(N·m) is food energy through
+// muscle (~20-25 % efficient), a drone's would be battery energy.
+export function birdCompare({ ambient = DUBAI_AIR_TEMP, kit = DEFAULT_REFIT } = {}) {
+  const out = {};
+  for (const drive of DRIVES) {
+    const refit = refitPreset(kit, drive), df = driveFacts(drive, { ambient, kit });
+    out[drive] = { drive, mass: refitMass(refit), swim: df.topSpeed, depth: refit.hull === "aluminium" ? [400, 400] : [70, 140], swimW: df.powerW, at: df.at };
+  }
+  // closest to the bird: the drive whose top swim speed is nearest the murre's
+  const closest = DRIVES.reduce((a, b) => (Math.abs(out[b].swim - MURRE.swim) < Math.abs(out[a].swim - MURRE.swim) ? b : a));
+  return { ...out, murre: MURRE, closest };
+}
+
 // ------------------------------------------------------------ the build
 // Steps in order. "remove" steps: drag each kind of part off the drone
 // into the bin (the rest of that kind follow). "install" steps: drag the
@@ -186,7 +277,8 @@ export function kitCard(kit, opts) {
 // Every mass is the model's, so the build sheet sums to refitMass().
 export function refitSteps(kit = DEFAULT_REFIT, P = makeParams(), opts = {}) {
   const refit = refitPreset(kit);
-  const f = kitFacts(kit, opts), pod = podFacts(refit, P);
+  const drive = opts.drive ?? null;            // null: not chosen yet (the "drive" step asks)
+  const f = kitFacts(kit, { ambient: opts.ambient ?? DUBAI_AIR_TEMP }), pod = podFacts(refit, P);
   const g = (kg) => `${Math.round(kg * 1000)} g`;
   const hullMass = (refit.hull === "aluminium" ? refit.hull_tube_mass_aluminium : refit.hull_tube_mass_acrylic) + 2 * refit.flange_mass + refit.end_cap_mass + refit.penetrator_mass;
   const potting = P.system.n_motors * refit.potting_mass_per_motor;
@@ -241,6 +333,8 @@ export function refitSteps(kit = DEFAULT_REFIT, P = makeParams(), opts = {}) {
         };
       })(),
     },
+    driveStep(kit, opts),
+    ...(drive === "geared" ? [gearboxStep(kit, P)] : []),
     {
       id: "ballast", kind: "install", title: "Ballast tank",
       ask: "Drop the piston tank into the hull.",
@@ -266,6 +360,7 @@ export function buildSheetMass(steps, done, P = makeParams()) {
   let m = aircraftMass(P, false);
   for (const st of steps) {
     const n = done[st.id] ?? 0;
+    if (st.kind === "choose") continue;      // a choice has no parts of its own
     if (st.kind === "remove") for (const r of st.remove) m += (done[`${st.id}:${r.type}`] ? r.n : 0) * r.mass;
     else for (const p of st.piles) m += Math.min(n, p.n) * p.mass;   // mass is per unit
   }
@@ -283,6 +378,7 @@ export function sealedKit(kit, steps, progress) {
 
 // progress: { [stepId]: count installed, [`${stepId}:${type}`]: true removed }
 export function stepDone(st, progress) {
+  if (st.kind === "choose") return st.options.some((o) => o.id === progress[st.id]);
   if (st.kind === "remove") return st.remove.every((r) => !!progress[`${st.id}:${r.type}`]);
   return (progress[st.id] ?? 0) >= st.slots.length;
 }

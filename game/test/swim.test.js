@@ -5,11 +5,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   SWIM, makeSwim, swimBody, stepSwim, submergedFraction, propDepth, motorsCanSwim, swimEnergy, entryShock,
-  tiltOf, bodyCentres, PARTS_Y, motorsCanSwimTilted, topPropDepth,
+  tiltOf, bodyCentres, PARTS_Y, motorsCanSwimTilted, topPropDepth, tmaxAt,
 } from "../src/physics/swim.js";
 import {
   REFITS, DUBAI, dubaiParams, netBuoyancy, terminalSpeed, maxSwimSpeed, maxWaterThrust, addedMass, refitMass, seaRho,
-  propellerOperatingPoint, makeAquaticModel, simulateHybrid, initialHybridState, stepHybrid,
+  propellerOperatingPoint, makeAquaticModel, simulateHybrid, initialHybridState, stepHybrid, withDrive,
 } from "../src/physics/aquatic.js";
 import { makeFlightState, stepFlight } from "../src/physics/flight.js";
 import { makeParams, aircraftMass } from "../src/physics/params.js";
@@ -73,43 +73,98 @@ test("neutral buoyancy holds depth with the motors stopped; the autopilot holds 
   assert.ok(Math.abs(o3.thrustPerMotor * 4 + heavy.net) < 1e-3, `thrust ${o3.thrustPerMotor * 4} N vs ${-heavy.net} N heavy`);
 });
 
-test("full stick swims at the current-limited top speed, rotor axis along the motion (SW2: 1.8 m/s, not the level body's 2.5); thrust never passes 30 A", () => {
-  const m = model(), b = swimBody(m, { fill: 0.5 });
-  // with the rotor axis horizontal the flow meets the props and arms flat on: C_dA,v (W10)
-  assert.ok(Math.abs(m.maxSpeed - Math.sqrt((2 * 4 * maxWaterThrust(P)) / (seaRho(DUBAI) * SWIM.cdAVertical))) < 1e-12);
-  assert.ok(Math.abs(m.maxSpeed - 1.80) < 0.01, `${m.maxSpeed}`);
-  // (the §5.4 2.5 m/s is the level body's, thrust free: aquatic.js maxSwimSpeed)
-  assert.ok(Math.abs(maxSwimSpeed(DUBAI, makeParams()) - 2.54) < 0.01);
-  const st = deep(-15);
-  let peak = 0, peakMotor = 0;
-  for (let t = 0; t < 30; t += DT) {
-    const o = stepSwim(st, { forward: 1 }, DT, m, b);
-    peak = Math.max(peak, o.thrustPerMotor);
-    peakMotor = Math.max(peakMotor, o.thrustPerMotor + o.trim);
-    // the most loaded motor (mean + the moment trim, SW7) stays inside 30 A
-    assert.ok(o.thrustPerMotor + o.trim <= maxWaterThrust(P) + 1e-9);
-  }
-  const v = Math.hypot(st.vel.x, st.vel.z);
-  assert.ok(v > 0.97 * m.maxSpeed && v <= m.maxSpeed + 1e-9, `${v}`);
-  assert.ok(Math.abs(tiltOf(st.axis) - Math.PI / 2) < 0.02, `tilt ${(tiltOf(st.axis) * 180) / Math.PI} deg`);
-  // the operating point at the highest thrust asked of any motor never extrapolates (it would throw)
-  const op = propellerOperatingPoint(peakMotor, seaRho(DUBAI), 60, P);
-  assert.ok(op.phase_current_A <= 30 + 1e-6, `${op.phase_current_A} A`);
-  // a speed cap (escorting the diver) holds it there
-  const s2 = deep(-15);
-  run(s2, { forward: 1 }, 20, m, b, { maxSpeed: 1.5 });
-  assert.ok(Math.abs(Math.hypot(s2.vel.x, s2.vel.z) - 1.5) < 0.01);
-  // back and down work too: the axis turns (and the props reverse) to push there
-  const s3 = deep(-15);
-  run(s3, { forward: -1, climb: -1 }, 10, m, b);
-  assert.ok(s3.vel.z > 1 && s3.vel.y < -0.4, `${JSON.stringify(s3.vel)}`);
-});
-
-// ---------------------------------------------------------------- the attitude (SW2, SW5-SW7)
-
 const neutral = (m) => { let lo = 0, hi = 1; for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (swimBody(m, { fill: mid }).net > 0) lo = mid; else hi = mid; } return swimBody(m, { fill: (lo + hi) / 2 }); };
 const deg = (r) => (r * 180) / Math.PI;
 const cross = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
+
+test("full stick swims at the current-limited top speed, rotor axis along the motion (SW2, W19: 0.885 m/s on her props); thrust never passes 30 A", () => {
+  const m = model(), b = swimBody(m, { fill: 0.5 }), rho = seaRho(DUBAI);
+  // at rest the most thrust is still §4.4's 41.46 N (the current limit)
+  assert.ok(Math.abs(m.Tmax - maxWaterThrust(P)) < 1e-12 && Math.abs(tmaxAt(m, 0) - 41.46) < 0.01, `${m.Tmax}`);
+  // W19: the top speed is where n T_max(V) meets the drag with the rotor axis horizontal: the flow
+  // meets the props and arms flat on, C_dA,v (W10); against the tabulated T_max and the exact one
+  const drag = 0.5 * rho * SWIM.cdAVertical * m.maxSpeed ** 2;
+  // (the table takes the lower of its neighbours, so the cap is never above the exact limit and at most
+  // one 5 mm/s step low: the top speed is within that step of the exact one)
+  assert.ok(4 * tmaxAt(m, m.maxSpeed) >= drag - 1e-9, `${4 * tmaxAt(m, m.maxSpeed)} N vs ${drag} N`);
+  assert.ok(4 * tmaxAt(m, m.maxSpeed + 0.005) < 0.5 * rho * SWIM.cdAVertical * (m.maxSpeed + 0.005) ** 2);
+  assert.ok(Math.abs(4 * maxWaterThrust(P, undefined, { speed: m.maxSpeed, refit: REFITS.filled }) - drag) < 0.02 * drag);
+  for (let v = 0; v < 1.2; v += 0.0137) assert.ok(tmaxAt(m, v) <= maxWaterThrust(P, undefined, { speed: v, refit: REFITS.filled }) + 1e-9, `cap above the exact limit at ${v} m/s`);
+  // (W19: 0.885 m/s on her props; it was 1.80 m/s with static thrust)
+  assert.ok(Math.abs(m.maxSpeed - 0.885) < 0.01, `${m.maxSpeed}`);
+  // the level body, thrust limited the same way but C_dA 0.05 (aquatic.js maxSwimSpeed): faster than
+  // flat on (W19: 0.969 m/s; it was 2.54 m/s with static thrust)
+  assert.ok(Math.abs(maxSwimSpeed(DUBAI, makeParams()) - 0.969) < 0.01, `${maxSwimSpeed(DUBAI, makeParams())}`);
+  assert.ok(maxSwimSpeed(DUBAI, makeParams()) > m.maxSpeed);
+  const st = deep(-15);
+  let peakI = 0;
+  for (let t = 0; t < 30; t += DT) {
+    const o = stepSwim(st, { forward: 1 }, DT, m, b);
+    // the most loaded motor (mean + the moment trim, SW7) stays inside 30 A at this step's inflow:
+    // the operating point would throw past it
+    assert.ok(o.thrustPerMotor + o.trim <= tmaxAt(m, o.advance) + 1e-9);
+    const op = propellerOperatingPoint(o.thrustPerMotor + o.trim, rho, 60, P, undefined, undefined, undefined, { speed: o.advance });
+    peakI = Math.max(peakI, op.phase_current_A);
+  }
+  assert.ok(peakI <= 30 + 1e-6 && peakI > 29.9, `${peakI} A`);
+  const v = Math.hypot(st.vel.x, st.vel.z);
+  // (just under maxSpeed: the trim, 1.56 N a motor, comes off the limit)
+  assert.ok(v > 0.97 * m.maxSpeed && v <= m.maxSpeed + 1e-9, `${v}`);
+  assert.ok(Math.abs(tiltOf(st.axis) - Math.PI / 2) < 0.02, `tilt ${(tiltOf(st.axis) * 180) / Math.PI} deg`);
+  // a speed cap (escorting the diver) holds it there (0.6 m/s: under the 0.885 top speed; it was 1.5)
+  const s2 = deep(-15);
+  run(s2, { forward: 1 }, 20, m, b, { maxSpeed: 0.6 });
+  assert.ok(Math.abs(Math.hypot(s2.vel.x, s2.vel.z) - 0.6) < 0.01);
+  // back and down work too: the axis turns (and the props reverse) to push there. The command
+  // (0.885 m/s back, 1.5 down) points 59 deg below horizontal, past the 135 deg tilt cap, so on her
+  // props it pushes along it with the props reversed: 0.44 m/s back, 0.75 down (it was z > 1 at 1.8 m/s)
+  const s3 = deep(-15);
+  run(s3, { forward: -1, climb: -1 }, 10, m, b);
+  assert.ok(s3.vel.z > 0.4 && s3.vel.y < -0.6, `${JSON.stringify(s3.vel)}`);
+});
+
+test("W20: the geared drive swims at 1.756 m/s, her props top out at 0.885; both inside 30 A on the most loaded motor", () => {
+  const rho = seaRho(DUBAI);
+  for (const [drive, top] of [["direct", 0.885], ["geared", 1.756]]) {
+    const refit = withDrive(REFITS.filled, drive), m = makeSwim({ P, refit }), b = neutral(m), st = deep(-20);
+    assert.ok(Math.abs(m.maxSpeed - top) < 0.01, `${drive}: ${m.maxSpeed}`);
+    let peakI = 0;
+    for (let t = 0; t < 30; t += DT) {
+      const o = stepSwim(st, { forward: 1 }, DT, m, b);
+      // through the gear (W20): would throw past 30 A
+      const op = propellerOperatingPoint(o.thrustPerMotor + o.trim, rho, 60, P, undefined, undefined, undefined,
+        { speed: o.advance, gear_ratio: refit.gear_ratio, gear_eta: refit.gear_eta_water });
+      peakI = Math.max(peakI, op.phase_current_A);
+    }
+    const v = Math.hypot(st.vel.x, st.vel.z);
+    // full stick: within 1 % of the top speed less the trim's share (0.862 direct, 1.745 geared), axis horizontal
+    assert.ok(v > 0.97 * m.maxSpeed && v <= m.maxSpeed + 1e-9 && Math.abs(v - top) < 0.03, `${drive}: ${v}`);
+    assert.ok(Math.abs(tiltOf(st.axis) - Math.PI / 2) < 0.02, `${drive}: tilt ${deg(tiltOf(st.axis))}`);
+    assert.ok(peakI <= 30 + 1e-6 && peakI > 29.9, `${drive}: ${peakI} A`);
+  }
+});
+
+test("SW5: a part-stick swim is steady: the thrust's sign settles once and never flips, either drive, any tank", () => {
+  for (const drive of ["direct", "geared"]) {
+    const m = makeSwim({ P, refit: withDrive(REFITS.filled, drive) });
+    for (const fill of [0, 0.5, 1]) for (const input of [{ forward: 0.3 }, { right: 0.5 }]) {
+      const b = swimBody(m, { fill }), st = deep(-20);
+      let changes = 0, late = 0, prevSign = 1, prevAlong = 0;
+      for (let k = 0; k < 20 * 60; k++) {
+        stepSwim(st, input, DT, m, b);
+        const along = Math.sign(st.thrust.x * st.axis.x + st.thrust.y * st.axis.y + st.thrust.z * st.axis.z);
+        if (st.thrustSign !== prevSign) changes++;
+        // after 5 s: neither the chosen sign nor the thrust along the axis changes
+        if (k >= 5 * 60 && (st.thrustSign !== prevSign || (along && prevAlong && along !== prevAlong))) late++;
+        prevSign = st.thrustSign; if (along) prevAlong = along;
+      }
+      // (the drone's own velocity in the reverse penalty let the light drone's sign flip at her slow speeds)
+      assert.ok(late === 0 && changes <= 1, `${drive} fill ${fill} ${JSON.stringify(input)}: ${changes} sign changes, ${late} after 5 s`);
+    }
+  }
+});
+
+// ---------------------------------------------------------------- the attitude (SW2, SW5-SW7)
 
 test("SW2: the thrust acts only along the rotor axis, either way, whatever the sticks ask", () => {
   const m = model();
@@ -169,8 +224,9 @@ test("SW2: at a steady swim the axis is the thrust's direction, tan(pitch) = hor
     const Fh = Math.hypot(D.x, D.z), Fv = -D.y - b.net;
     const pitch = Math.atan2(Fh, Fv);
     assert.ok(Math.abs(o.tilt - pitch) < 0.01, `net ${b.net.toFixed(2)} ${JSON.stringify(input)}: tilt ${deg(o.tilt).toFixed(2)} vs atan ${deg(pitch).toFixed(2)} (${Fh.toFixed(1)} N / ${Fv.toFixed(2)} N)`);
-    // and the swim is near flat-out pitched over: the vertical force is a few newtons against tens of drag
-    assert.ok(deg(o.tilt) > 60, `${deg(o.tilt)}`);
+    // at full stick it is pitched over: the trim's few newtons against ~40 N of drag. (Not at part
+    // stick on her props, W19: 0.27-0.53 m/s is only 2-14 N of drag, so the axis sits 23-135 deg)
+    if (input.forward === 1) assert.ok(deg(o.tilt) > 75, `${deg(o.tilt)}`);
     if (Math.abs(b.net) < 1e-6) assert.ok(Math.abs(deg(o.tilt) - 90) < 0.5, "neutral: the axis horizontal, as Loon swims [A1]");
   }
 });
@@ -194,8 +250,9 @@ test("SW5: the attitude turns at most 45 deg/s; from rest a full-stick swim pitc
   assert.ok(deg(tilts[Math.round(1 / DT) - 1]) <= 45 + 1e-6 && deg(tilts[Math.round(1 / DT) - 1]) > 44, `1 s: ${deg(tilts[59])}`);
   assert.ok(deg(tilts[Math.round(2 / DT) - 1]) > 75, `2 s: ${deg(tilts[119])}`);
   assert.ok(deg(tilts[tilts.length - 1]) > 85, `4 s: ${deg(tilts[tilts.length - 1])}`);
-  // while it pitches over, the thrust along the half-turned axis lifts it (the honest cost of the rate limit): 1.2-1.4 m
-  assert.ok(s2.pos.y > -19 && s2.pos.y < -18.5, `${s2.pos.y}`);
+  // while it pitches over, the thrust along the half-turned axis lifts it (the honest cost of the rate limit):
+  // 0.5-0.75 m (W19: the thrust falls as it gathers speed; it was 1.2-1.4 m with static thrust)
+  assert.ok(s2.pos.y > -19.5 && s2.pos.y < -19.25, `${s2.pos.y}`);
 });
 
 test("SW7: centres of mass and buoyancy from the parts: top-heavy by about 2 cm, and the trim that holds it", async () => {
@@ -223,8 +280,11 @@ test("SW7: centres of mass and buoyancy from the parts: top-heavy by about 2 cm,
   const o = run(st, { forward: 1 }, 15, m, b);
   assert.ok(Math.abs(o.trim - (b.buoyancy * b.gb) / (4 * m.arm)) < 0.01, `${o.trim}`);
   assert.ok(o.trim > 1.4 && o.trim < 1.7, `${o.trim} N`);
-  // ...taken off the thrust limit, so the most loaded motor is at 30 A, not over
-  assert.ok(Math.abs(o.thrustPerMotor + o.trim - maxWaterThrust(P)) < 1e-6);
+  // ...taken off the thrust limit at this inflow (W19), so the most loaded motor is at 30 A, not over
+  assert.ok(Math.abs(o.thrustPerMotor + o.trim - tmaxAt(m, o.advance)) < 1e-6, `${o.thrustPerMotor + o.trim} vs ${tmaxAt(m, o.advance)}`);
+  const op = propellerOperatingPoint(o.thrustPerMotor + o.trim, seaRho(DUBAI), 60, P, undefined, undefined, undefined, { speed: o.advance });
+  // (at the cap: 30 A to within the table's one conservative 5 mm/s step, never over)
+  assert.ok(op.phase_current_A > 29.7 && op.phase_current_A <= 30 + 1e-9, `${op.phase_current_A} A`);
   // level, none
   const s2 = deep(-20);
   assert.ok(run(s2, { climb: 1 }, 5, m, b).trim < 1e-3);
@@ -257,7 +317,9 @@ test("SW6: near the surface the highest prop is kept a radius under; tilted or l
     assert.ok(a.minTop >= R - 1e-3 && a.cut === 0, `y0 ${y0} forward: highest prop ${a.minTop.toFixed(3)} m deep, ${a.cut} steps ventilated`);
     const d = drive(y0, { forward: 1, climb: -1 }, 10);
     assert.ok(d.minTop >= R - 1e-3 && d.cut === 0, `y0 ${y0} forward+down: highest prop ${d.minTop.toFixed(3)} m deep`);
-    assert.ok(d.st.pos.y < -5 && Math.hypot(d.st.vel.x, d.st.vel.z) > 0.8, `y0 ${y0}: dived to ${d.st.pos.y.toFixed(2)}, ${Math.hypot(d.st.vel.x, d.st.vel.z).toFixed(2)} m/s`);
+    // (W19: 0.44 m/s across, 0.75 down on her props, the props reversed along the 59 deg-down command;
+    // it was > 0.8 m/s across at the 1.8 m/s top speed)
+    assert.ok(d.st.pos.y < -5 && Math.hypot(d.st.vel.x, d.st.vel.z) > 0.4, `y0 ${y0}: dived to ${d.st.pos.y.toFixed(2)}, ${Math.hypot(d.st.vel.x, d.st.vel.z).toFixed(2)} m/s`);
   }
   // at 0.55 m (the props 5 cm under the zone) the limit is about 13 deg
   assert.ok(deg(drive(-0.55, { forward: 1, climb: -0.3 }, 0.5).maxTilt) < 15);
@@ -290,8 +352,10 @@ test("energy: with no thrust, drag only takes energy out (W9-W11), whatever the 
   const vb = v.x * ax.x + v.y * ax.y + v.z * ax.z;
   const Pdrag = 0.5 * rho * sp * (SWIM.cdA * sp * sp + (SWIM.cdAVertical - SWIM.cdA) * vb * vb);
   const Pthrust = T.x * v.x + T.y * v.y + T.z * v.z;
-  assert.ok(Math.abs(Pthrust - Pdrag) < 1e-3 * Pdrag, `thrust ${Pthrust} W vs drag ${Pdrag} W`);
-  assert.ok(o.saturated && Pdrag > 250, `${Pdrag} W`);
+  // (flat out the cap steps every 5 mm/s of inflow, so "steady" rides a step: within 1 %)
+  assert.ok(Math.abs(Pthrust - Pdrag) < 1e-2 * Pdrag, `thrust ${Pthrust} W vs drag ${Pdrag} W`);
+  // (W19: 33 W at her props' 0.86 m/s; it was over 250 W at 1.8 m/s)
+  assert.ok(o.saturated && Pdrag > 30, `${Pdrag} W`);
 });
 
 test("the seabed stops it; it rests there and lifts off again", () => {
@@ -492,11 +556,16 @@ test("hybrid drone: through air, surface and water, its thermal state is aquatic
   const kinds = new Set(steps.map((a) => a.kind));
   assert.ok(kinds.has("air") && kinds.has("water"), [...kinds].join());
   for (const a of steps) {
-    const input = a.kind === "air" ? a.thr / a.dt : a.kind === "air-stopped" ? 0 : a.kind === "water" ? { thrust: a.thrust / a.dt, speed: a.speed / a.dt, depth: a.depth / a.dt } : null;
+    // (W19: the props' axial inflow, advance, is the drone's own input too; the speed alone overstates it)
+    const input = a.kind === "air" ? a.thr / a.dt : a.kind === "air-stopped" ? 0 : a.kind === "water" ? { thrust: a.thrust / a.dt, speed: a.speed / a.dt, depth: a.depth / a.dt, advance: a.advance / a.dt } : null;
+    // (the drone holds an averaged thrust to the cap at the averaged inflow, hybridDrone.flushThermal)
+    if (a.kind === "water") input.thrust = Math.min(input.thrust, tmaxAt(d.swim, input.advance));
     h = stepHybrid(h, input, a.dt, a.medium, cfg);
   }
   assert.deepEqual(d.y, h.y);
-  // every water input stayed inside the motors' 30 A (the operating point would have thrown)
-  assert.ok(steps.filter((a) => a.kind === "water").every((a) => a.thrust / a.dt <= 41.47));
+  // every water input stayed inside the motors' 30 A at its inflow (the operating point would have thrown)
+  const water = steps.filter((a) => a.kind === "water");
+  assert.ok(water.length > 0 && water.every((a) => a.thrust / a.dt <= 41.47));
+  for (const a of water) assert.ok(propellerOperatingPoint(a.thrust / a.dt, seaRho(DUBAI), 60, cfg.P, undefined, undefined, undefined, { speed: a.advance / a.dt }).phase_current_A <= 30 + 1e-9);
   assert.ok(Math.abs(d.energyResidual) < 1e-4, `${d.energyResidual} J`);
 });

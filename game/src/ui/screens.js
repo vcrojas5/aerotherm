@@ -29,7 +29,7 @@ import { playDidYouKnow } from "./cutscene.js";
 import { needsRefit, refitFlightOptions } from "../sim/refit.js";
 import { mountRefit3D } from "./refit3d.js";
 import { diveFailureDetail } from "../sim/diveTelemetry.js";
-import { KIT_LABEL } from "../sim/refit.js";
+import { KIT_LABEL, DRIVE_LABEL, birdCompare } from "../sim/refit.js";
 
 export const progress = new Progress(browserStorage());
 
@@ -430,10 +430,11 @@ export class Screens {
       mission,
       kicker: num ? `Delivery ${num}` : MAPS[mission.map]?.name ?? "",
       kit: this.refitKit ?? saved?.kit,
+      drive: saved?.drive ?? null,
       skin: skinById(progress.skin()),
       returning: !!saved?.done,
-      onDone: (kit) => progress.update((d) => { d.refit = { done: true, kit }; }),
-      onStart: (kit) => { this.refitKit = kit; progress.update((d) => { d.refit = { done: true, kit }; }); this.actions.startMission(mission, refitFlightOptions(mission, kit)); },
+      onDone: (kit, drive) => progress.update((d) => { d.refit = { done: true, kit, drive }; }),
+      onStart: (kit, { drive } = {}) => { this.refitKit = kit; progress.update((d) => { d.refit = { done: true, kit, drive }; }); this.actions.startMission(mission, refitFlightOptions(mission, kit, drive)); },
       onExit: () => this.roadmap(mission.id),
     });
     this.refitView = r;
@@ -638,7 +639,7 @@ function diveSummary(r) {
   const n = (x) => `${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(1)}`;
   const tile = (v, u, label, title = "") => `<div class="bf-tile"${title ? ` title="${title}"` : ""}><b>${v}${u ? `<small>${u}</small>` : ""}</b><span>${label}</span></div>`;
   const hard = d.entries.filter((e) => e.hard).length;
-  return `<h3>Dive <span class="muted">${KIT_LABEL[d.refit] ?? d.refit}</span></h3>
+  return `<h3>Dive <span class="muted">${DRIVE_LABEL[d.drive ?? "direct"]} · ${KIT_LABEL[d.refit] ?? d.refit}</span></h3>
     <div class="bf-tiles dive-sum">
       ${tile(d.maxDepth.toFixed(1), "m", "Deepest")}
       ${tile(fmtClock(d.waterTime), "", "Under water")}
@@ -646,7 +647,26 @@ function diveSummary(r) {
       ${tile(d.podNet ? `${n(d.podNet.before)}→${n(d.podNet.after)}` : "–", d.podNet ? "N" : "", d.podNet ? "Pod hand-over" : "Pod not handed over", d.podNet ? `Net force in water before and after the hand-over, at ${fmtClock(d.podNet.t)}` : "")}
       ${tile(d.peakThrustN.toFixed(1), "N", "Peak thrust per motor")}
       ${tile(d.peakCurrentA.toFixed(1), "A", "Peak current, of 30")}
-    </div>`;
+    </div>
+    ${birdTable(d.drive ?? "direct", r.ambient)}`;
+}
+
+// Your drone, the other drive and a murre (a seabird that flies and dives
+// on the same wings): only like-for-like numbers (sim/refit.js birdCompare).
+function birdTable(mine, ambient) {
+  const c = birdCompare(Number.isFinite(ambient) ? { ambient } : {}), m = c.murre;
+  const cols = [["direct", c.direct], ["geared", c.geared]];
+  const head = cols.map(([k]) => `<th class="${k === mine ? "me" : ""}">${DRIVE_LABEL[k]}${k === mine ? " <small>you</small>" : ""}</th>`).join("");
+  const row = (label, cells, bird) => `<tr><td>${label}</td>${cells.map(([k, v]) => `<td class="n${k === mine ? " me" : ""}">${v}</td>`).join("")}<td class="n bird">${bird}</td></tr>`;
+  const ratio = Math.round(c[c.closest].mass / m.mass);
+  return `<h3>Drone vs bird <span class="muted">${m.name}</span></h3>
+    <table class="bird-vs"><tr><th></th>${head}<th class="bird">Murre</th></tr>
+      ${row("Top swim speed", cols.map(([k, f]) => [k, `${f.swim.toFixed(2)} m/s`]), `${m.swim} m/s`)}
+      ${row("Dives to", cols.map(([k, f]) => [k, `${f.depth[0]}–${f.depth[1]} m`]), `${m.depth[0]}–${m.depth[1]} m`)}
+      ${row("Mass", cols.map(([k, f]) => [k, `${f.mass.toFixed(2)} kg`]), `${m.mass.toFixed(1)} kg`)}
+      ${row(`Battery at ${c.direct.at} m/s`, cols.map(([k, f]) => [k, `${Math.round(f.swimW)} W`]), "–")}
+    </table>
+    <p class="bird-note">Closest to the bird: the ${DRIVE_LABEL[c.closest].toLowerCase()}, swimming like a murre at ${ratio}× its mass. <span class="muted">${m.sources.join("; ")}</span></p>`;
 }
 
 // Plain-language account of a failure, from the model state at that moment.

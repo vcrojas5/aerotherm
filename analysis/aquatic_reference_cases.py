@@ -143,7 +143,9 @@ def section_water_propulsion():
           f"{(101325+1000*g*0.2-psat_water(25))/(0.5*1000*(math.pi*d12*800/60)**2):.2f}")
     print(f"Loon 8in 'cavitation' at 200 rpm, 0.2 m deep: sigma="
           f"{(101325+1000*g*0.2-psat_water(25))/(0.5*1000*(math.pi*d8*200/60)**2):.1f}")
-    print("spec 4.6, raw circuit (k_cal = 1, copper at 25 C), 6.40 N per motor (swim 1 m/s):")
+    # at rest (V = 0): the props' advance ratio (W19) is left out of this prop-size comparison; 6.40 N was
+    # the old static model's 1 m/s swim, which her props direct cannot reach with W19 (0.97 m/s at most)
+    print("spec 4.6, raw circuit (k_cal = 1, copper at 25 C), 6.40 N per motor, at rest:")
     T = swim(1.0).thrust
     raw = replace(CIRCUIT, calibrated=False)
     for inch in (15, 8, 6):
@@ -201,8 +203,11 @@ def section_budget():
 
 def section_htc():
     hdr("5. HEAT-TRANSFER COEFFICIENTS (spec 3.2, 3.3, 3.5)")
-    for rpm, T, Ts in [(0, 0, 43), (0, 0, 53), (56.4, swim(0.5).thrust, 33.3), (112.9, swim(1.0).thrust, 34.2),
-                       (164.0, 13.99, 53), (287.2, aq.max_water_thrust(), 57.9)]:
+    swims = []
+    for v in (0.5, 0.8):                     # the swims' rpm with the props' advance ratio (W19)
+        s_ = steady_water(swim(v))
+        swims.append((round(s_["op"]["rpm"], 1), swim(v).thrust, round(s_["motor_C"], 1)))
+    for rpm, T, Ts in [(0, 0, 43), (0, 0, 53), *swims, (164.0, 13.99, 53), (287.2, aq.max_water_thrust(), 57.9)]:
         c = aq.motor_convection_water(rpm, T, Ts)
         full = aq.becker_rotation(2 * c["Re_rotational"], SW["Pr"]) * SW["k"] / MOTOR.diameter if rpm else 0
         print(f"motor water {rpm:6.1f} rpm, T {T:5.2f} N, can {Ts} C: h={c['h']:.0f} ({c['mechanism']}; rot {c['h_rotation']:.0f} "
@@ -233,7 +238,7 @@ def section_htc():
 
 def section_steady(deficit_kg):
     hdr("6. STEADY STATES IN 33 C WATER, FILLED POTTING (RC-3, RC-4)")
-    cases = [("swim 0.5 m/s", swim(0.5)), ("swim 1.0 m/s", swim(1.0)),
+    cases = [("swim 0.5 m/s", swim(0.5)), ("swim 0.8 m/s", swim(0.8)),
              (f"no buoyancy hull, hold depth ({deficit_kg:.2f} kg heavy)", WaterInput(deficit_kg * g / 4)),
              ("30 A current limit", WaterInput(aq.max_water_thrust()))]
     for label, wi in cases:
@@ -242,6 +247,13 @@ def section_steady(deficit_kg):
         print(f"{label}: T/motor {wi.thrust:.2f} N rpm {op['rpm']:.0f} I_m {op['phase_current_A']:.2f} A | Q_m "
               f"{op['motor_heat_W']:.2f} W h {s['motor_h']:.0f} G {s['motor_G']:.2f} W/K -> Tm {s['motor_C']:.1f} C | Q_e "
               f"{op['esc_heat_W']:.2f} W -> Te {s['esc_C']:.1f} C | all 4: {s['total_power_W']:.1f} W, duty {op['duty']:.3f}")
+    # W20: the geared drive at the same 0.8 m/s and at 1.5 m/s (her props direct cannot reach it)
+    for v in (0.8, 1.5):
+        s = steady_water(swim(v), aq.REFIT_GEARED)
+        op = s["op"]
+        print(f"geared (G {aq.REFIT_GEARED.gear_ratio:.0f}), swim {v} m/s: prop rpm {op['rpm']:.0f} motor rpm {op['motor_rpm']:.0f} "
+              f"I_m {op['phase_current_A']:.2f} A | Q_m {op['motor_heat_W']:.2f} W -> Tm {s['motor_C']:.1f} C | gear loss "
+              f"{4 * op['gear_loss_W']:.1f} W | all 4: {s['total_power_W']:.1f} W")
 
 
 def section_cooldown():

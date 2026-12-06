@@ -67,7 +67,9 @@ export class DivePilot {
           // into the cave: along its line, 7 m ahead of where the drone is on it (slower in the
           // squeeze: 4 m); at the pool, straight up through the surface (the climb held)
           const q = polylineDist3(p.x, p.y, p.z, line), sq = Z.squeeze, pool = sOf("pool");
-          const inSqueeze = q.s > sq.s0 - 12 && q.s < sq.s1 + 2;
+          // (with 4 m of hysteresis: a slow drone drifting back over the line where the careful
+          // squeeze mode starts would otherwise flip between the two modes for a minute)
+          const inSqueeze = q.s > sq.s0 - (this.squeezing ? 16 : 12) && q.s < sq.s1 + 2;
           if (q.d > 14) tgt = pointAt(0);                                 // not in it yet: to the approach point
           else tgt = pointAt(Math.min(lineLength(line), q.s + (inSqueeze ? 3 : 7)));
           if (q.d < 6 && q.s > pool - 2) { const e = line[line.length - 1]; tgt = { x: e.x, y: 3, z: e.z }; breach = "pocket"; }
@@ -114,7 +116,9 @@ export class DivePilot {
         vert = dy > tol ? 1 : dy < -tol ? -1 : 0;
         if (this.squeezing && this.onLine) {
           const L = this.onLine, ey = L.c.y - p.y, cx = L.c.x - p.x, cz = L.c.z - p.z, cr = cos * cx - sin * cz;
-          vert = ey > 0.25 ? 1 : ey < -0.25 ? -1 : 0;
+          // (a key held only while the drone isn't already heading there at 0.5 m/s: as a
+          // player taps it; held regardless, the slower drive overshoots the band both ways)
+          vert = ey > 0.25 ? (v.y < 0.5 ? 1 : 0) : ey < -0.25 ? (v.y > -0.5 ? -1 : 0) : 0;
           if (L.off > 0.6) { fwd = Math.min(fwd, 0); side = Math.abs(cr) > 0.25 ? Math.sign(cr) : 0; }
           if (sp > 1.5) fwd = Math.min(fwd, 0);
         }
@@ -155,7 +159,14 @@ export class DivePilot {
         if (!sink && p.y < 1.4 && !(over && d < 1.2)) vert = 1;                  // just out of the pool: keep climbing
         if (sink && p.y < 0.6) vert = Math.min(vert, 0);
         // a soft entry (all of the speed counts, §5.6): low over the pool, stop moving first
-        if (sink && p.y < 1.6 && d < 2) { fwd = vFwd > 0.25 ? -1 : vFwd < -0.25 ? 1 : 0; side = 0; if (sp > 0.4) vert = Math.max(vert, 0); }              // down at the pool (under the ledge's top): never back up out of it
+        // (off the pool's centre and all but stopped, creep toward it: resting on the pool's rock
+        // lip, holding down alone never gets it in)
+        if (sink && p.y < 1.6 && d < 2) {
+          const creep = d > 0.8 && sp < 0.25;
+          fwd = vFwd > 0.25 ? -1 : vFwd < -0.25 ? 1 : creep && Math.abs(deg) < 60 ? 1 : 0;
+          side = creep && Math.abs(right) > 0.3 ? Math.sign(right) : 0;
+          if (sp > 0.4) vert = Math.max(vert, 0);
+        }              // down at the pool (under the ledge's top): never back up out of it
         if (!f.airborne && !sink && d < 1.5) { fwd = 0; side = 0; vert = 0; yaw = 0; }   // landed by the diver: keep still
       } else {
         // the boat: climb out, cruise, let down onto the deck
@@ -181,7 +192,7 @@ export class DivePilot {
 // everything else at real time. result.wall: the seconds of wall clock
 // that takes (opts.ff false: no fast-forward).
 export function diveFly(mission, opts = {}) {
-  const s = new Session(mission, { strategy: opts.strategy ?? mission.defaultStrategy, refit: opts.refit ?? null });
+  const s = new Session(mission, { strategy: opts.strategy ?? mission.defaultStrategy, refit: opts.refit ?? null, drive: opts.drive ?? null });
   const pilot = new DivePilot(opts), D = s.player;
   const log = [];
   let wall = 0, ffTime = 0;

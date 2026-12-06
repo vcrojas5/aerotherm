@@ -1,49 +1,49 @@
 parameter,side,value,nominal,output,output_label,result,baseline,change
-k_CT (W4),low,0.73,1.0,steady_motor_swim_C,"Motor steady in water, swim 1.5 m/s (°C)",39.374369155509015,36.778445916056555,2.5959232394524605
+k_CT (W4),low,0.73,1.0,steady_motor_swim_C,"Motor steady in water, swim 0.8 m/s (°C)",46.04229909838182,44.41833934605356,1.6239597523282612
 k_CT (W4),low,0.73,1.0,motor_to_80_air_s,"Refit motor to 80 °C, 41.9 °C air (s)",113.0,113.0,0.0
-k_CT (W4),low,0.73,1.0,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),152.0,152.0,0.0
-k_CT (W4),high,1.0,1.0,steady_motor_swim_C,"Motor steady in water, swim 1.5 m/s (°C)",36.778445916056555,36.778445916056555,0.0
+k_CT (W4),low,0.73,1.0,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),150.0,150.0,0.0
+k_CT (W4),high,1.0,1.0,steady_motor_swim_C,"Motor steady in water, swim 0.8 m/s (°C)",44.41833934605356,44.41833934605356,0.0
 k_CT (W4),high,1.0,1.0,motor_to_80_air_s,"Refit motor to 80 °C, 41.9 °C air (s)",113.0,113.0,0.0
-k_CT (W4),high,1.0,1.0,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),152.0,152.0,0.0
-k_cal (W5),low,1.0,1.6427634678870535,steady_motor_swim_C,"Motor steady in water, swim 1.5 m/s (°C)",35.287926569104926,36.778445916056555,-1.4905193469516291
+k_CT (W4),high,1.0,1.0,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),150.0,150.0,0.0
+k_cal (W5),low,1.0,1.6427634678870535,steady_motor_swim_C,"Motor steady in water, swim 0.8 m/s (°C)",39.83839676037101,44.41833934605356,-4.579942585682545
 k_cal (W5),low,1.0,1.6427634678870535,motor_to_80_air_s,"Refit motor to 80 °C, 41.9 °C air (s)",113.0,113.0,0.0
-k_cal (W5),low,1.0,1.6427634678870535,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),152.0,152.0,0.0
-k_cal (W5),high,1.6427634678870535,1.6427634678870535,steady_motor_swim_C,"Motor steady in water, swim 1.5 m/s (°C)",36.778445916056555,36.778445916056555,0.0
+k_cal (W5),low,1.0,1.6427634678870535,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),151.0,150.0,1.0
+k_cal (W5),high,1.6427634678870535,1.6427634678870535,steady_motor_swim_C,"Motor steady in water, swim 0.8 m/s (°C)",44.41833934605356,44.41833934605356,0.0
 k_cal (W5),high,1.6427634678870535,1.6427634678870535,motor_to_80_air_s,"Refit motor to 80 °C, 41.9 °C air (s)",113.0,113.0,0.0
-k_cal (W5),high,1.6427634678870535,1.6427634678870535,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),152.0,152.0,0.0
-"Potting thickness, mm (W12)",low,0.25,0.5,steady_motor_swim_C,"Motor steady in water, swim 1.5 m/s (°C)",35.47868139820088,36.778445916056555,-1.299764517855678
+k_cal (W5),high,1.6427634678870535,1.6427634678870535,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),150.0,150.0,0.0
+"Potting thickness, mm (W12)",low,0.25,0.5,steady_motor_swim_C,"Motor steady in water, swim 0.8 m/s (°C)",39.88375134314499,44.41833934605356,-4.5345880029085635
 "Potting thickness, mm (W12)",low,0.25,0.5,motor_to_80_air_s,"Refit motor to 80 °C, 41.9 °C air (s)",132.0,113.0,19.0
-"Potting thickness, mm (W12)",low,0.25,0.5,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),173.0,152.0,21.0
-"Potting thickness, mm (W12)",high,1.0,0.5,steady_motor_swim_C,"Motor steady in water, swim 1.5 m/s (°C)",39.414335717954046,36.778445916056555,2.6358898018974912
+"Potting thickness, mm (W12)",low,0.25,0.5,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),172.0,150.0,22.0
+"Potting thickness, mm (W12)",high,1.0,0.5,steady_motor_swim_C,"Motor steady in water, swim 0.8 m/s (°C)",53.944655240437726,44.41833934605356,9.526315894384169
 "Potting thickness, mm (W12)",high,1.0,0.5,motor_to_80_air_s,"Refit motor to 80 °C, 41.9 °C air (s)",95.0,113.0,-18.0
-"Potting thickness, mm (W12)",high,1.0,0.5,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),128.0,152.0,-24.0
-"Potting k, W/(m K)",low,0.5,1.0,steady_motor_swim_C,"Motor steady in water, swim 1.5 m/s (°C)",39.414335717954046,36.778445916056555,2.6358898018974912
+"Potting thickness, mm (W12)",high,1.0,0.5,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),125.0,150.0,-25.0
+"Potting k, W/(m K)",low,0.5,1.0,steady_motor_swim_C,"Motor steady in water, swim 0.8 m/s (°C)",53.944655240437726,44.41833934605356,9.526315894384169
 "Potting k, W/(m K)",low,0.5,1.0,motor_to_80_air_s,"Refit motor to 80 °C, 41.9 °C air (s)",95.0,113.0,-18.0
-"Potting k, W/(m K)",low,0.5,1.0,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),128.0,152.0,-24.0
-"Potting k, W/(m K)",high,2.0,1.0,steady_motor_swim_C,"Motor steady in water, swim 1.5 m/s (°C)",35.47868139820088,36.778445916056555,-1.299764517855678
+"Potting k, W/(m K)",low,0.5,1.0,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),125.0,150.0,-25.0
+"Potting k, W/(m K)",high,2.0,1.0,steady_motor_swim_C,"Motor steady in water, swim 0.8 m/s (°C)",39.88375134314499,44.41833934605356,-4.5345880029085635
 "Potting k, W/(m K)",high,2.0,1.0,motor_to_80_air_s,"Refit motor to 80 °C, 41.9 °C air (s)",132.0,113.0,19.0
-"Potting k, W/(m K)",high,2.0,1.0,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),173.0,152.0,21.0
-"Potting c_p, J/(kg K) (W18)",low,907.0,1100.0,steady_motor_swim_C,"Motor steady in water, swim 1.5 m/s (°C)",36.778445916056555,36.778445916056555,0.0
+"Potting k, W/(m K)",high,2.0,1.0,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),172.0,150.0,22.0
+"Potting c_p, J/(kg K) (W18)",low,907.0,1100.0,steady_motor_swim_C,"Motor steady in water, swim 0.8 m/s (°C)",44.41833934605356,44.41833934605356,0.0
 "Potting c_p, J/(kg K) (W18)",low,907.0,1100.0,motor_to_80_air_s,"Refit motor to 80 °C, 41.9 °C air (s)",110.0,113.0,-3.0
-"Potting c_p, J/(kg K) (W18)",low,907.0,1100.0,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),149.0,152.0,-3.0
-"Potting c_p, J/(kg K) (W18)",high,1400.0,1100.0,steady_motor_swim_C,"Motor steady in water, swim 1.5 m/s (°C)",36.778445916056555,36.778445916056555,0.0
+"Potting c_p, J/(kg K) (W18)",low,907.0,1100.0,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),147.0,150.0,-3.0
+"Potting c_p, J/(kg K) (W18)",high,1400.0,1100.0,steady_motor_swim_C,"Motor steady in water, swim 0.8 m/s (°C)",44.41833934605356,44.41833934605356,0.0
 "Potting c_p, J/(kg K) (W18)",high,1400.0,1100.0,motor_to_80_air_s,"Refit motor to 80 °C, 41.9 °C air (s)",117.0,113.0,4.0
-"Potting c_p, J/(kg K) (W18)",high,1400.0,1100.0,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),156.0,152.0,4.0
-"Sea temperature, °C (W3)",low,30.0,33.0,steady_motor_swim_C,"Motor steady in water, swim 1.5 m/s (°C)",33.769074438338606,36.778445916056555,-3.0093714777179486
+"Potting c_p, J/(kg K) (W18)",high,1400.0,1100.0,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),154.0,150.0,4.0
+"Sea temperature, °C (W3)",low,30.0,33.0,steady_motor_swim_C,"Motor steady in water, swim 0.8 m/s (°C)",41.36883128419679,44.41833934605356,-3.04950806185677
 "Sea temperature, °C (W3)",low,30.0,33.0,motor_to_80_air_s,"Refit motor to 80 °C, 41.9 °C air (s)",113.0,113.0,0.0
-"Sea temperature, °C (W3)",low,30.0,33.0,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),155.0,152.0,3.0
-"Sea temperature, °C (W3)",high,36.0,33.0,steady_motor_swim_C,"Motor steady in water, swim 1.5 m/s (°C)",39.78833258085905,36.778445916056555,3.009886664802494
+"Sea temperature, °C (W3)",low,30.0,33.0,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),154.0,150.0,4.0
+"Sea temperature, °C (W3)",high,36.0,33.0,steady_motor_swim_C,"Motor steady in water, swim 0.8 m/s (°C)",47.468338464484106,44.41833934605356,3.0499991184305486
 "Sea temperature, °C (W3)",high,36.0,33.0,motor_to_80_air_s,"Refit motor to 80 °C, 41.9 °C air (s)",113.0,113.0,0.0
-"Sea temperature, °C (W3)",high,36.0,33.0,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),148.0,152.0,-4.0
-"Film thickness, mm (W16)",low,0.05,0.1,steady_motor_swim_C,"Motor steady in water, swim 1.5 m/s (°C)",36.778445916056555,36.778445916056555,0.0
+"Sea temperature, °C (W3)",high,36.0,33.0,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),146.0,150.0,-4.0
+"Film thickness, mm (W16)",low,0.05,0.1,steady_motor_swim_C,"Motor steady in water, swim 0.8 m/s (°C)",44.41833934605356,44.41833934605356,0.0
 "Film thickness, mm (W16)",low,0.05,0.1,motor_to_80_air_s,"Refit motor to 80 °C, 41.9 °C air (s)",113.0,113.0,0.0
-"Film thickness, mm (W16)",low,0.05,0.1,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),137.0,152.0,-15.0
-"Film thickness, mm (W16)",high,0.2,0.1,steady_motor_swim_C,"Motor steady in water, swim 1.5 m/s (°C)",36.778445916056555,36.778445916056555,0.0
+"Film thickness, mm (W16)",low,0.05,0.1,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),135.0,150.0,-15.0
+"Film thickness, mm (W16)",high,0.2,0.1,steady_motor_swim_C,"Motor steady in water, swim 0.8 m/s (°C)",44.41833934605356,44.41833934605356,0.0
 "Film thickness, mm (W16)",high,0.2,0.1,motor_to_80_air_s,"Refit motor to 80 °C, 41.9 °C air (s)",113.0,113.0,0.0
-"Film thickness, mm (W16)",high,0.2,0.1,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),182.0,152.0,30.0
-"Swim drag area C_dA, m² (W10)",low,0.025,0.05,steady_motor_swim_C,"Motor steady in water, swim 1.5 m/s (°C)",34.35782335189184,36.778445916056555,-2.4206225641647166
+"Film thickness, mm (W16)",high,0.2,0.1,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),180.0,150.0,30.0
+"Swim drag area C_dA, m² (W10)",low,0.025,0.05,steady_motor_swim_C,"Motor steady in water, swim 0.8 m/s (°C)",42.38342807334779,44.41833934605356,-2.03491127270577
 "Swim drag area C_dA, m² (W10)",low,0.025,0.05,motor_to_80_air_s,"Refit motor to 80 °C, 41.9 °C air (s)",113.0,113.0,0.0
-"Swim drag area C_dA, m² (W10)",low,0.025,0.05,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),151.0,152.0,-1.0
-"Swim drag area C_dA, m² (W10)",high,0.075,0.05,steady_motor_swim_C,"Motor steady in water, swim 1.5 m/s (°C)",40.456347095263226,36.778445916056555,3.677901179206671
+"Swim drag area C_dA, m² (W10)",low,0.025,0.05,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),150.0,150.0,0.0
+"Swim drag area C_dA, m² (W10)",high,0.075,0.05,steady_motor_swim_C,"Motor steady in water, swim 0.8 m/s (°C)",46.63806566757003,44.41833934605356,2.2197263215164753
 "Swim drag area C_dA, m² (W10)",high,0.075,0.05,motor_to_80_air_s,"Refit motor to 80 °C, 41.9 °C air (s)",113.0,113.0,0.0
-"Swim drag area C_dA, m² (W10)",high,0.075,0.05,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),152.0,152.0,0.0
+"Swim drag area C_dA, m² (W10)",high,0.075,0.05,motor_to_80_after_exit_s,RC-8: motor to 80 °C after the wet exit (s),150.0,150.0,0.0

@@ -9,7 +9,7 @@ import { rates, makeControl, interp } from "../physics/thermal.js";
 import { hoverThrottle, climbPowerRatio, powerRatio, hoverInducedVelocity, throttleForFlight, FLIGHT } from "../physics/flight.js";
 import {
   REFITS, DUBAI as GULF, seaRho, refitMass, propellerCoefficients, continuityCalibration, propellerOperatingPoint, hydrostaticPressure,
-  sinkConvectionWater, wetBulb, dragForce, dubaiParams,
+  sinkConvectionWater, wetBulb, dragForce, dubaiParams, GEARED,
 } from "../physics/aquatic.js";
 import { heatsinkCooling } from "../physics/thermal.js";
 
@@ -84,6 +84,8 @@ export function waterFacts({ refit = REFITS.filled, sea = GULF, depth = 40 } = {
   const prop = propellerCoefficients(P), cal = continuityCalibration(P);
   const ratio = Math.sqrt(rhoW / rhoA);                                     // same thrust: n_w / n_a = sqrt(rho_a / rho_w)
   const water = propellerOperatingPoint(cal.hover_thrust, rhoW, 25, P);      // her hover thrust, in seawater
+  // the same through the gearbox drive's 5:1 water gear (R5b, W20)
+  const gearedOp = propellerOperatingPoint(cal.hover_thrust, rhoW, 25, P, undefined, undefined, undefined, { gear_ratio: GEARED.gear_ratio, gear_eta: GEARED.gear_eta_water });
   const shaftAir = cal.hover_branch_power * P.esc.efficiency * P.motor.efficiency;
   const mass = refitMass(refit, P);
   const podBuoyancy = refit.pod_volume * rhoW;
@@ -94,7 +96,7 @@ export function waterFacts({ refit = REFITS.filled, sea = GULF, depth = 40 } = {
   const sinkW = sinkConvectionWater(43, 0, sea, P.system, P.heatsink);
   const hAir = P.heatsink.h_natural ?? 5;
   return {
-    rhoA, rhoW, ratio, hoverRpm: cal.hover_rpm, waterRpm: water.rpm, airCurrent: cal.hover_current, waterCurrent: water.phase_current_A,
+    rhoA, rhoW, ratio, hoverRpm: cal.hover_rpm, waterRpm: water.rpm, airCurrent: cal.hover_current, waterCurrent: water.phase_current_A, gearedCurrent: gearedOp.phase_current_A, gearRatio: GEARED.gear_ratio,
     shaftAir, shaftWater: water.shaft_W, prop,
     mass, neutralL: (mass / rhoW) * 1000,
     depth, gaugeKPa: (hydrostaticPressure(depth, sea, P.system) - sea.p_atm) / 1000, absBar: hydrostaticPressure(depth, sea, P.system) / 1e5,
@@ -117,10 +119,10 @@ function waterQuestions() {
     },
     "water-current": {
       concept: "Same push, same current",
-      prompt: "And the motor current for that same thrust, in water instead of air?",
+      prompt: "And the motor current for that same thrust in water, with the prop straight on the motor?",
       options: [`About 1/${r0(w.ratio)} of it`, `The same, about ${r0(w.airCurrent)} A`, `${r0(w.ratio)}× more`],
       answer: 1,
-      explain: `Torque per newton of thrust is (C_Q/C_T)·D in both media, and current follows torque: ${w.airCurrent.toFixed(2)} A in air, ${w.waterCurrent.toFixed(2)} A in water. So the copper heats the same, at 1/${r0(w.ratio)} of the shaft power: under water the motor is a torque source.`,
+      explain: `Torque per newton of thrust is (C_Q/C_T)·D in both media, and current follows torque: ${w.airCurrent.toFixed(2)} A in air, ${w.waterCurrent.toFixed(2)} A in water. So the copper heats the same, at 1/${r0(w.ratio)} of the shaft power: under water the motor is a torque source. (The gearbox drive's ${w.gearRatio}:1 water gear cuts it to ${w.gearedCurrent.toFixed(1)} A.)`,
     },
     "pod-buoyancy": {
       concept: "Buoyancy (Archimedes)",

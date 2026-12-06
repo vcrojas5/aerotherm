@@ -27,10 +27,10 @@ import { aircraftMass } from "../physics/params.js";
 import { MOTORS_STOPPED } from "../physics/thermal.js";
 import { stepFlight } from "../physics/flight.js";
 import {
-  REFITS, DUBAI as GULF, makeAquaticModel, initialHybridState, stepHybrid, ratesHybrid, seaRho, energyResidual as hybridResidual,
+  REFITS, withDrive, DUBAI as GULF, makeAquaticModel, initialHybridState, stepHybrid, ratesHybrid, seaRho, energyResidual as hybridResidual,
   steadyWater, airInput, caveAir,
 } from "../physics/aquatic.js";
-import { SWIM, makeSwim, swimBody, stepSwim, submergedFraction, propDepth, motorsCanSwimTilted, entryShock } from "../physics/swim.js";
+import { SWIM, makeSwim, swimBody, stepSwim, submergedFraction, propDepth, motorsCanSwimTilted, entryShock, tmaxAt } from "../physics/swim.js";
 
 // The ballast pump's running fraction added to a thermal input (W17)
 function withPump(input, medium, pump) {
@@ -43,11 +43,12 @@ export const MEDIUM_LABEL = { air: "Air", water: "Water", surface: "Surface" };
 export const THERMAL_DT = 0.1;   // s: the thermal step (see HybridDroneSim.thermal)
 
 export class HybridDroneSim extends DroneSim {
-  constructor({ refit = "filled", sea = GULF, ...opts } = {}) {
+  constructor({ refit = "filled", drive = "direct", sea = GULF, ...opts } = {}) {
     super(opts);
     if (!REFITS[refit] || refit === "none") throw new RangeError(`Unknown refit kit: ${refit}`);
     this.refitName = refit;
-    this.refit = REFITS[refit];
+    this.drive = drive;
+    this.refit = withDrive(REFITS[refit], drive);   // R5b: her props on the motors, or the two-speed gearbox (W20)
     this.sea = sea;
     this.podAboard = this.refit.pod;
     this.cfg = makeAquaticModel({ P: this.P, refit: this.refit, sea, control: this.control });
@@ -55,7 +56,7 @@ export class HybridDroneSim extends DroneSim {
     this.y = this.h.y;
     this.swim = makeSwim({ P: this.P, refit: this.refit, sea });
     // flight.js reads the mass through aircraftMass(P): a copy whose payload makes the refit's mass
-    this.Pf = { ...this.P, system: { ...this.P.system } };
+    this.Pf = { ...this.P, system: { ...this.P.system, drive_eta: this.refit.gear_eta_air } };
     this.mode = "air";            // which motion model runs: "air" (flight.js) or "water" (swim.js)
     this.medium = "air";          // where the thermal model is: air / water / surface
     this.fill = 0;                // ballast tank, 0 blown .. 1 full (take off blown: no water to lift)
@@ -191,7 +192,7 @@ export class HybridDroneSim extends DroneSim {
         // back up out of the water with no thrust (a bounce): still the water model, in air
         const s = submergedFraction(f.pos.y, level);
         if (s === 0) { medium = "air"; hInput = MOTORS_STOPPED; }
-        else if (motors) { medium = "water"; hInput = { thrust: swimOut.thrustPerMotor, speed: swimOut.speed, depth: swimOut.depth }; }
+        else if (motors) { medium = "water"; hInput = { thrust: swimOut.thrustPerMotor, speed: swimOut.speed, depth: swimOut.depth, advance: swimOut.advance }; }
         else { medium = "surface"; hInput = null; }
       }
     }
@@ -259,11 +260,11 @@ export class HybridDroneSim extends DroneSim {
     const kind = medium === "air" ? (cave ? "cave-" : "") + (thr === MOTORS_STOPPED ? "air-stopped" : "air") : medium;
     const acc = this.acc;
     if (acc && acc.kind !== kind) this.flushThermal();
-    const a = this.acc ??= { kind, medium, dt: 0, thr: 0, thrust: 0, speed: 0, depth: 0 };
+    const a = this.acc ??= { kind, medium, dt: 0, thr: 0, thrust: 0, speed: 0, depth: 0, advance: 0 };
     a.dt += dt;
     a.pump = (a.pump ?? 0) + (this.pumpOn ?? 0) * dt;
     if (kind === "air" || kind === "cave-air") a.thr += thr * dt;
-    else if (kind === "water") { a.thrust += input.thrust * dt; a.speed += input.speed * dt; a.depth += input.depth * dt; }
+    else if (kind === "water") { a.thrust += input.thrust * dt; a.speed += input.speed * dt; a.depth += input.depth * dt; a.advance += (input.advance ?? input.speed) * dt; }
     if (a.dt >= THERMAL_DT - 1e-9) this.flushThermal();
   }
   flushThermal() {
@@ -272,7 +273,10 @@ export class HybridDroneSim extends DroneSim {
     let input = a.kind === "air" ? a.thr / a.dt : a.kind === "air-stopped" ? MOTORS_STOPPED
       : a.kind === "cave-air" ? airInput({ throttle: a.thr / a.dt, ...caveAir(this.sea) })
       : a.kind === "cave-air-stopped" ? airInput({ throttle: MOTORS_STOPPED, ...caveAir(this.sea) })
-      : a.kind === "water" ? { thrust: a.thrust / a.dt, speed: a.speed / a.dt, depth: a.depth / a.dt } : null;
+      : a.kind === "water" ? { thrust: a.thrust / a.dt, speed: a.speed / a.dt, depth: a.depth / a.dt, advance: a.advance / a.dt } : null;
+    // an average of thrusts each inside the limit at its own inflow can sit a hair over the limit
+    // at the averaged inflow (W19): held to it, so the operating point never asks over 30 A
+    if (a.kind === "water") input.thrust = Math.min(input.thrust, tmaxAt(this.swim, input.advance));
     if (a.pump > 0) input = withPump(input, a.medium, Math.min(1, a.pump / a.dt));
     this.h = stepHybrid(this.h, input, a.dt, a.medium, this.cfg);
     this.y = this.h.y;

@@ -21,8 +21,9 @@ import { hoverPoint } from "./explain.js";
 import { prewarmState } from "./session.js";
 import { designParams, checkDesign, BASELINE_DESIGN } from "./design.js";
 import { flightPayload } from "./missions.js";
-import { REFITS, makeAquaticModel, dubaiParams, simulateHybrid, refitMass, hoverThrottle as aquaticHover, waterInput } from "../physics/aquatic.js";
-import { makeSwim, SWIM } from "../physics/swim.js";
+import { REFITS, withDrive, makeAquaticModel, dubaiParams, simulateHybrid, refitMass, hoverThrottle as aquaticHover, waterInput } from "../physics/aquatic.js";
+import { makeSwim, SWIM, tmaxAt } from "../physics/swim.js";
+import { driveFacts, MURRE } from "./refit.js";
 import { waterFacts } from "./quiz.js";
 
 const PASSIVE = makeControl({ mode: "passive", speed: 0 });
@@ -319,35 +320,56 @@ LEVELS["deep-dive"] = (m) => {
         { label: "In seawater", value: w.hoverRpm / w.ratio, tone: "air", sub: `${fmt.one(w.waterCurrent)} A` },
       ], caption: "Propeller speed for the same thrust (her hover)" },
       { airRpm: w.hoverRpm, waterRpm: w.hoverRpm / w.ratio, airA: w.airCurrent, waterA: w.waterCurrent, ratio: w.ratio }),
+    // Drones that copy diving birds. Gannet: up to 24 m/s into the water,
+    // wings folded (Chang et al. 2016, PNAS). AquaMAV folds its wings to
+    // plunge-dive (Siddall & Kovač 2016, Interface Focus). MIT/EPFL's
+    // flapping robot swims at ~1 m/s, then flies out at ~6 m/s (MIT News,
+    // 9 July 2026). The murre: 1.6 m/s (Lovvorn et al. 2004). The two
+    // drives: the swim model (sim/refit.js driveFacts).
+    (() => {
+      const d = driveFacts("direct", { ambient: m.ambient }), g = driveFacts("geared", { ambient: m.ambient });
+      return card("bird-drones", "Drones that dive like birds",
+        `Seabirds fly and swim on the same wings. Imperial's AquaMAV folds its wings to dive like a gannet; MIT's robo-puffin swims, then leaps out to fly.`,
+        { value: "24", unit: "m/s", label: "a gannet hitting the water, wings folded" },
+        { type: "bars", unit: "m/s", rows: [
+          { label: "Murre", value: MURRE.swim, tone: "hot", sub: "seabird, 1 kg" },
+          { label: "Robo-puffin", value: 1.0, tone: "air", sub: "MIT, under 0.3 kg" },
+          { label: "Gearbox drone", value: g.topSpeed, tone: "air", sub: `${fmt.one(g.topSpeed)} m/s` },
+          { label: "Same-prop drone", value: d.topSpeed, tone: "air", sub: `${fmt.one(d.topSpeed)} m/s` },
+        ], caption: "Top swim speed" },
+        { murre: MURRE.swim, geared: g.topSpeed, direct: d.topSpeed });
+    })(),
   ];
 };
 
 // ---------------------------------------------------------------- the slow-water card
 // Shown in flight on the water level, once the first quiz gate is passed,
 // before the rest of the dive plays faster (sim/warp.js).
-// Why a drone swims at walking pace: at its top speed (all four motors at
-// their 30 A limit, the rotor axis along the motion, physics/swim.js SW2)
-// the sea's drag equals all its thrust. Every number is the swim model's,
-// for the standard refit in the level's sea.
-export function slowWaterFacts() {
-  const sw = makeSwim({ P: dubaiParams(), refit: REFITS.filled });
+// Why a drone swims at walking pace: at its top speed (the rotor axis
+// along the motion, physics/swim.js SW2) the sea's drag takes every newton
+// the props can give there, and a prop moving through the water gives less
+// than one standing still (the advance ratio, W19). Every number is the
+// swim model's, for the drone flown (her props, or the 5:1 water gear).
+export function slowWaterFacts({ drive = "direct" } = {}) {
+  const sw = makeSwim({ P: dubaiParams(), refit: withDrive(REFITS.filled, drive) });
   const v = sw.maxSpeed, cdA = SWIM.cdAVertical, rhoA = sw.P.system.air_density;
   const drag = (rho, u) => 0.5 * rho * cdA * u * u;
   return {
-    v, thrust: sw.n * sw.Tmax, amps: sw.circuit.max_current, Tmax: sw.Tmax, n: sw.n, rhoW: sw.rho, rhoA, ratio: sw.rho / rhoA,
+    drive, v, thrust: sw.n * tmaxAt(sw, v), thrustStill: sw.n * sw.Tmax, amps: sw.circuit.max_current, Tmax: sw.Tmax, n: sw.n,
+    rhoW: sw.rho, rhoA, ratio: sw.rho / rhoA,
     dragWater: drag(sw.rho, v), dragAir: drag(rhoA, v), dragDouble: drag(sw.rho, 2 * v),
     powerWater: drag(sw.rho, v) * v, powerDouble: drag(sw.rho, 2 * v) * 2 * v,
   };
 }
-export function slowWaterCard({ rate }) {
-  const f = slowWaterFacts();
+export function slowWaterCard({ rate, drive = "direct" }) {
+  const f = slowWaterFacts({ drive });
   return card("slow-water", "Why it swims so slowly",
-    `Water is **${fmt.int(f.ratio)}× denser** than air. At ${fmt.one(f.v)} m/s its drag already takes all ${f.n} motors at their ${fmt.int(f.amps)} A limit; twice as fast needs 4× the thrust and 8× the power. **For the rest of the dive it plays ×${rate} faster than real** so the level moves; you still fly it. It drops to real speed for each question and the squeeze.`,
-    { value: fmt.int(f.dragWater), unit: "N", label: `of drag at ${fmt.one(f.v)} m/s, the drone's top speed under water` },
+    `Water is **${fmt.int(f.ratio)}× denser** than air. At ${f.v.toFixed(2)} m/s the drag takes all the push the props can give, and a prop moving through water pushes less than one standing still. **For the rest of the dive it plays ×${rate} faster than real** so the level moves; you still fly it. It drops to real speed for each question and the squeeze.`,
+    { value: fmt.int(f.dragWater), unit: "N", label: `of drag at ${f.v.toFixed(2)} m/s, the drone's top speed under water` },
     { type: "bars", unit: "N", rows: [
-      { label: "In air", value: f.dragAir, tone: "air", sub: `${fmt.one(f.v)} m/s` },
-      { label: "In seawater", value: f.dragWater, tone: "hot", sub: `${fmt.one(f.v)} m/s: all ${fmt.int(f.thrust)} N of thrust` },
-      { label: "Twice as fast", value: f.dragDouble, tone: "hot", ghost: true, sub: `${fmt.one(2 * f.v)} m/s: out of reach` },
+      { label: "In air", value: f.dragAir, tone: "air", sub: `${f.v.toFixed(2)} m/s` },
+      { label: "In seawater", value: f.dragWater, tone: "hot", sub: `${f.v.toFixed(2)} m/s: all ${fmt.int(f.thrust)} N the props give there` },
+      { label: "Twice as fast", value: f.dragDouble, tone: "hot", ghost: true, sub: `${(2 * f.v).toFixed(2)} m/s: out of reach` },
     ], caption: "Drag on the drone, nose first" },
     f);
 }

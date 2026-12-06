@@ -44,6 +44,8 @@ const modelFor = (o = {}) => A.makeAquaticModel({
   circuit: o.circuit ?? A.CIRCUIT,
 });
 const P0 = makeParams();
+// a preset by its Python name ("geared": REFIT_GEARED, the standard kit on the R5b drive)
+const preset = (name) => (name === "geared" ? A.REFIT_GEARED : A.REFITS[name]);
 
 // ------------------------------------------------------------ parity
 test("seawater and moist-air properties match the Python (Sharqawy, ASHRAE), 1e-9", () => {
@@ -85,7 +87,7 @@ test("convection correlations, hull, seal, evaporation and wet-bulb match, 1e-9"
     const [h, m, s] = k.split(":");
     close(A.hullConductance(m, refits[h], SEAS[s], P0.system, P0.battery), v, 1e-9, 0, `hull ${k}`);
   }
-  for (const [k, v] of Object.entries(ref.seal)) close(A.sealResistance(A.REFITS[k]), v, 1e-12, 0, `seal ${k}`);
+  for (const [k, v] of Object.entries(ref.seal)) close(A.sealResistance(preset(k)), v, 1e-12, 0, `seal ${k}`);
   for (const c of ref.evaporation) {
     const e = A.evaporationFlux(c.T_s, c.h, A.DUBAI, sysAt(c.air));
     close(e.flux, c.flux, 1e-9, 1e-15, `flux ${c.T_s} ${c.h} ${c.air}`);
@@ -98,7 +100,7 @@ test("convection correlations, hull, seal, evaporation and wet-bulb match, 1e-9"
     close(A.wetBulb(A.DUBAI, sysAt(c.air), c.rh), c.wet_bulb, 1e-9, 0, `wet bulb ${label}`);
     close(A.relativeHumidity(A.DUBAI, sysAt(c.air), c.rh), c.rh_air, 1e-9, 0, `rh ${label}`);
   }
-  for (const [k, v] of Object.entries(ref.potting_capacitance)) close(A.pottingCapacitance(A.REFITS[k]), v, 1e-12, 0, `potting C ${k}`);
+  for (const [k, v] of Object.entries(ref.potting_capacitance)) close(A.pottingCapacitance(preset(k)), v, 1e-12, 0, `potting C ${k}`);
   close(A.wetFilmMass("motor", A.REFITS.filled, P0), ref.films.motor, 1e-12, 0, "film motor");
   close(A.wetFilmMass("sink", A.REFITS.filled, P0), ref.films.sink, 1e-12, 0, "film sink");
 });
@@ -108,7 +110,7 @@ test(`ratesHybrid matches rates_hybrid key by key in every medium and refit (${r
   const skip = new Set(["air_mass_flow_in_kg_s", "air_mass_flow_out_kg_s", "motor_convection_area_m2"]);
   for (const c of ref.rates) {
     const key = `${c.refit}|${c.sea}|${c.air}|${c.control}`;
-    if (!cache.has(key)) cache.set(key, modelFor({ refit: A.REFITS[c.refit], sea: SEAS[c.sea], air: c.air, control: CONTROLS[c.control] }));
+    if (!cache.has(key)) cache.set(key, modelFor({ refit: preset(c.refit), sea: SEAS[c.sea], air: c.air, control: CONTROLS[c.control] }));
     const cfg = cache.get(key);
     const js = A.ratesHybrid(c.y, c.medium, c.input, cfg);
     const label = `${c.medium} ${c.refit} ${c.sea} ${c.air} °C ${c.control} ${JSON.stringify(c.input)} y=${c.y.slice(0, 4)} films=${c.y.slice(8)}`;
@@ -124,18 +126,18 @@ test(`ratesHybrid matches rates_hybrid key by key in every medium and refit (${r
 
 test("steady states under water (RC-3, RC-4) and the buoyancy budget match, 1e-9", () => {
   for (const s of ref.steady) {
-    const js = A.steadyWater(s.input, modelFor({ refit: A.REFITS[s.refit] }));
+    const js = A.steadyWater(s.input, modelFor({ refit: preset(s.refit) }));
     for (const k of ["motor_C", "esc_C", "sink_C", "motor_G", "total_power_W"]) close(js[k], s[k], 1e-9, 1e-12, `${s.refit} ${s.input.thrust} ${k}`);
   }
   const b = ref.buoyancy;
   for (const [k, v] of Object.entries(b)) {
     const [kind, name, fill] = k.split(":");
     let js;
-    if (kind === "mass") js = A.refitMass(A.REFITS[name], P0);
-    else if (kind === "mass_nopod") js = A.refitMass({ ...A.REFITS[name], pod: false }, P0);
-    else if (kind === "volume") js = A.displacedVolume(A.REFITS[name], Number(fill), P0);
-    else if (kind === "net") js = A.netBuoyancy(A.REFITS[name], Number(fill), A.DUBAI, P0);
-    else if (kind === "net_nopod") js = A.netBuoyancy({ ...A.REFITS[name], pod: false }, 0.5, A.DUBAI, P0);
+    if (kind === "mass") js = A.refitMass(preset(name), P0);
+    else if (kind === "mass_nopod") js = A.refitMass({ ...preset(name), pod: false }, P0);
+    else if (kind === "volume") js = A.displacedVolume(preset(name), Number(fill), P0);
+    else if (kind === "net") js = A.netBuoyancy(preset(name), Number(fill), A.DUBAI, P0);
+    else if (kind === "net_nopod") js = A.netBuoyancy({ ...preset(name), pod: false }, 0.5, A.DUBAI, P0);
     else continue;
     close(js, v, 1e-9, 1e-12, k);
   }
@@ -154,13 +156,39 @@ test("steady states under water (RC-3, RC-4) and the buoyancy budget match, 1e-9
   close(A.spinUpTorque(5466).current, b.spin_up_current, 1e-9, 0, "spin-up");
   close(A.outsideSolidsVolume(A.REFITS.filled), b.outside_solids, 1e-12, 0, "solids");
   close(A.hullVolume(A.REFITS.filled), b.hull_volume, 1e-12, 0, "hull volume");
+  // W19/W20: the top swim speeds (level body; props flat on, C_dA 0.10), the geared drive's air path
+  close(A.maxSwimSpeed(A.DUBAI, P0, 0.10), b.max_swim_speed_flat, 1e-9, 0, "max swim, props flat on");
+  close(A.maxSwimSpeed(A.DUBAI, P0, 0.05, A.CIRCUIT, A.REFIT_GEARED), b.max_swim_speed_geared, 1e-9, 0, "max swim geared");
+  close(A.maxSwimSpeed(A.DUBAI, P0, 0.10, A.CIRCUIT, A.REFIT_GEARED), b.max_swim_speed_geared_flat, 1e-9, 0, "max swim geared, flat on");
+  const mg = A.refitMass(A.REFIT_GEARED, P0);
+  close(A.hoverThrottle(mg), b.hover_throttle_geared, 1e-12, 0, "hover throttle geared");
+  close(A.gearedAirThrottle(A.hoverThrottle(mg), A.REFIT_GEARED, P0.system), b.geared_air_throttle_hover, 1e-12, 0, "geared air throttle");
+  close(A.gearedMaxThrottle(A.REFIT_GEARED), b.geared_max_throttle, 1e-12, 0, "geared max throttle");
+  close(A.thrustToWeight(mg, P0.system, A.REFIT_GEARED), b.thrust_to_weight_geared, 1e-12, 0, "T/W geared");
+});
+
+test("W19/W20: the advance ratio and the water gear, every operating point and top thrust, 1e-9", () => {
+  let refused = 0;
+  for (const c of ref.operating_points_w19) {
+    const call = () => A.propellerOperatingPoint(c.thrust, c.rho, c.T_m, P0, A.CIRCUIT, undefined, undefined, { speed: c.speed, gear_ratio: c.gear_ratio, gear_eta: c.gear_eta });
+    const label = `T=${c.thrust} V=${c.speed} ${c.gear} Tm=${c.T_m}`;
+    if (c.error) { assert.throws(call, /continuous rating/, label); refused++; continue; }
+    closeAll(call(), c.out, 1e-9, 1e-12, label);
+  }
+  assert.ok(refused > 0, "the over-current points are refused, as the Python refuses them");
+  for (const c of ref.max_water_thrust_w19) {
+    close(A.maxWaterThrust(P0, A.makeCircuit({ ct_factor: c.kct }), { speed: c.speed, refit: c.refit === "geared" ? A.REFIT_GEARED : null }),
+      c.value, 1e-9, 1e-12, `max thrust ${c.refit} V=${c.speed} kCT ${c.kct}`);
+  }
+  // the geared air path past her data is refused, as in the Python
+  assert.throws(() => A.gearedAirThrottle(1.0, A.REFIT_GEARED, P0.system), /beyond her motor data/);
 });
 
 // RK4 at 0.1 s against solve_ivp, the same rule as flightTest.test.js
 const worst = { temp: 0, film: 0 };
 for (const run of ref.trajectories) {
   test(`trajectory within 0.02 °C at every logged second: ${run.name}`, () => {
-    const refit = { ...A.REFITS[run.refit], ...(run.refit_overrides.film !== undefined ? { film_thickness: run.refit_overrides.film } : {}),
+    const refit = { ...preset(run.refit), ...(run.refit_overrides.film !== undefined ? { film_thickness: run.refit_overrides.film } : {}),
       ...(run.refit_overrides.pod !== undefined ? { pod: run.refit_overrides.pod } : {}) };
     const cfg = modelFor({ refit, sea: SEAS[run.sea], control: CONTROLS[run.control], circuit: A.makeCircuit({ ct_factor: run.kct }) });
     const rows = A.simulateHybrid(run.segments, cfg, { initial: run.initial });

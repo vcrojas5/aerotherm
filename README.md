@@ -36,7 +36,7 @@ The built game is committed (`game/dist/`), so the website needs no Node. To wor
 
 The drone is modelled as four lumped thermal nodes (battery, ESC, motor, heat sink) whose energy balances are integrated with SciPy, using the motor manufacturer's data, a finned heat sink with fans, and a choice of cooling strategies. The analysis scripts validate the model (the First Law closes to about 1e-8 J) and run the investigations and optimizations behind the project's findings. The website reruns the model live, and the game uses a JavaScript copy of it that the tests hold to the Python within 0.0001 °C.
 
-An aquatic extension (`aerotherm_model/aquatic.py`, specified in `docs/aquatic_model.md`) lets the drone dive and fly out wet, in the game's water level, Atlantis Rescue, whose air and sea are the level's reference warm sea: Persian Gulf summer values (41.9 °C air, 33 °C sea at 40 g/kg). The air legs call the validated model unchanged; under water the motors are driven by thrust, cooled by seawater through their potting, and the battery sits in a sealed hull. Its water assumptions W1–W18 sit next to the flight assumptions F1–F8 in `game/README.md`. The website's **06 / DIVE TEST** page runs it live, and `analysis/aquatic_investigations.py` validates it the way her `validation.py` validates the air model.
+An aquatic extension (`aerotherm_model/aquatic.py`, specified in `docs/aquatic_model.md`) lets the drone dive and fly out wet, in the game's water level, Atlantis Rescue, whose air and sea are the level's reference warm sea: Persian Gulf summer values (41.9 °C air, 33 °C sea at 40 g/kg). The air legs call the validated model unchanged; under water the motors are driven by thrust, cooled by seawater through their potting, and the battery sits in a sealed hull. Its water assumptions W1–W20 sit next to the flight assumptions F1–F8 in `game/README.md`. The website's **06 / DIVE TEST** page runs it live, and `analysis/aquatic_investigations.py` validates it the way her `validation.py` validates the air model.
 
 ```
 aerotherm.py         the website (Streamlit)
@@ -46,7 +46,7 @@ results/             generated CSV and PNG files, one folder per script
 archive/             the first version's code and results
 game/                the 3D flight game (Three.js), see game/README.md
 tests/               pytest checks for the model and the website
-docs/aquatic_model.md  the air/water/air extension: physics spec, W1-W18, reference cases, parity, investigations
+docs/aquatic_model.md  the air/water/air extension: physics spec, W1-W20, reference cases, parity, investigations
 docs/images/         these screenshots (node scripts/screenshots.mjs)
 ```
 

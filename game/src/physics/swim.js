@@ -15,8 +15,14 @@
 //  W11 Added mass m_a = 0.5 rho_w V (sphere value, estimate), in the
 //      inertia only: gravity and buoyancy act on m.
 //  W4/W5 via aquatic.js: the thrust per motor is held to the motor's
-//      30 A continuous current, maxWaterThrust (41.5 N at k_CT = 1), so
-//      propellerOperatingPoint never extrapolates.
+//      30 A continuous current and its supply voltage, maxWaterThrust
+//      (41.5 N at rest at k_CT = 1), so propellerOperatingPoint never
+//      extrapolates. W19: that most thrust falls as the water comes into
+//      the props faster (the advance ratio J = V/(nD): a 15x5 prop stops
+//      pushing at J = 0.40), so the top speed is where it meets the drag:
+//      0.89 m/s on her props (direct drive), 1.76 m/s through the R5b
+//      water gear (W20). V is the velocity along the thrust (the axial
+//      inflow), never below 0 (backing into the flow is not credited).
 //  W8  Ventilation: with the props less than one radius (0.19 m) under
 //      the surface, water thrust is not modelled: the motors are stopped
 //      there. A breach (props coming up through that zone with the climb
@@ -60,7 +66,9 @@
 //      (estimate), so it is the controller's limit, not the rotors'. The
 //      sign: the one needing the least turn, plus 5x any part of the force
 //      a 135 deg tilt cap leaves undelivered, plus up to 240 deg for
-//      reversed thrust that pushes along the motion: the props reverse to
+//      reversed thrust that pushes along the commanded horizontal motion
+//      (the stick's, steady; the drone's own velocity wobbles at a slow
+//      swim and let the sign chatter): the props reverse to
 //      brake and to sink, not to swim (fixed-pitch props are cambered for
 //      forward thrust), so it swims nose first; 10 deg of hysteresis. Under
 //      about 1 N of demand (0.25 N a motor, ~23 rpm: under W7's ~50 rpm
@@ -97,6 +105,24 @@
 // ============================================================
 
 import { refitMass, displacedVolume, seaRho, maxWaterThrust, CIRCUIT, DUBAI, entryImpact, inVentilationZone, hullVolume } from "./aquatic.js";
+
+// W19: the most thrust per motor at an axial inflow V, tabulated once per
+// drone every TMAX_DV up to TMAX_VMAX (maxWaterThrust bisects the current
+// and voltage limits, too slow to run every step). Between two entries the
+// LOWER is used: T_max falls with V, so the cap is never above the exact
+// limit (a linear blend overshot it by up to 0.25 N a motor where it
+// reaches zero, asking 30.2 A of a 30 A motor); it is at most one step low.
+const TMAX_DV = 0.005, TMAX_VMAX = 4.0;
+function thrustTable(P, circuit, refit, sea) {
+  const n = Math.round(TMAX_VMAX / TMAX_DV) + 1, t = new Float64Array(n);
+  for (let i = 0; i < n; i++) t[i] = maxWaterThrust(P, circuit, { speed: i * TMAX_DV, refit, sea });
+  return t;
+}
+export function tmaxAt(model, advance) {
+  const t = model.tmaxTable, x = Math.max(0, advance) / TMAX_DV, i = Math.floor(x);
+  if (i >= t.length - 1) return t[t.length - 1];
+  return x === i ? t[i] : Math.min(t[i], t[i + 1]);
+}
 import { sinkMass } from "./params.js";
 import { FLIGHT } from "./flight.js";
 
@@ -121,7 +147,7 @@ export const SWIM = {
   maxTilt: (3 * Math.PI) / 4,     // SW5: 135 deg from upright at most (a steep dive nose first)
   misalignCost: 5,                // SW5: each degree the cap leaves the axis off the force weighs as 5 degrees of turn (it lasts)
   reverseCost: (4 * Math.PI) / 3, // SW5: reversed thrust to swim costs 240 deg of turn (more than any turn: it swims nose first)...
-  reverseForce: 10,               // N    SW5: ...at full weight from 10 N pushing along the motion; braking or sinking from rest, none
+  reverseForce: 10,               // N    SW5: ...at full weight from 10 N pushing along the COMMANDED horizontal motion (not the drone's own velocity, which wobbles at a slow swim and let the sign chatter, W19); braking or sinking, none
   signHold: Math.PI / 18,         // SW5: 10 deg of hysteresis on the thrust's sign
   surfaceMargin: 0.15,            // m    SW6: kept between the highest prop and the ventilation zone
   surfaceHyst: 0.3,               // m    SW6: it leaves the near-surface mode this much deeper than it entered it
@@ -142,14 +168,20 @@ export const PARTS_Y = { frame: 0.26, motor: 0.2913, prop: SWIM.propHeight, hull
 export function makeSwim({ P, refit, sea = DUBAI, circuit = CIRCUIT }) {
   if (refit.hull === "none") throw new Error("The open drone cannot swim: it needs the pressure hull (§5.2).");
   const rho = seaRho(sea), n = P.system.n_motors;
-  const Tmax = maxWaterThrust(P, circuit);
+  const tmaxTable = thrustTable(P, circuit, refit, sea);
+  // m/s, all thrust along the motion with the rotor axis horizontal: the
+  // flow meets the props and arms flat on (SW2, C_dA,v): where n T_max(V)
+  // meets the drag (W19): 0.89 m/s direct, 1.76 m/s geared
+  let lo = 0, hi = TMAX_VMAX;
+  for (let k = 0; k < 60; k++) {
+    const v = 0.5 * (lo + hi);
+    if (n * tmaxAt({ tmaxTable }, v) >= 0.5 * rho * SWIM.cdAVertical * v * v) lo = v; else hi = v;
+  }
   return {
     P, refit, sea, circuit, rho, n, g: P.system.gravity,
-    Tmax,                                   // N per motor (30 A)
-    // m/s, all thrust along the motion with the rotor axis horizontal: the
-    // flow meets the props and arms flat on (SW2, C_dA,v); 1.8 m/s. (A level
-    // body with the thrust free would reach the §5.4 2.5 m/s.)
-    maxSpeed: Math.sqrt((2 * n * Tmax) / (rho * SWIM.cdAVertical)),
+    tmaxTable,
+    Tmax: tmaxTable[0],                     // N per motor at rest (the current or voltage limit)
+    maxSpeed: lo,
     arm: P.system.wheelbase / 2 / Math.SQRT2,   // m: each motor's offset along the body's x and z (X frame)
     // m (SW6): how far under the ventilation zone the props (level) must be to
     // pitch over anywhere: the highest prop's largest rise (a diagonal lean,
@@ -262,11 +294,14 @@ export const motorsCanSwimTilted = (state, level, body, model) => topPropDepth(s
 // props reverse to brake and to sink, not to swim (fixed-pitch props are
 // cambered for forward thrust). The sign held now gets 10 deg of
 // hysteresis. Every term is continuous in F, so the choice cannot chatter.
-function steer(F, b, signPrev, v) {
+function steer(F, b, signPrev, cmd) {
   const Fm = Math.hypot(F.x, F.y, F.z);
   if (Fm < 1e-9) return { dir: UP, sign: signPrev };
   const u = { x: F.x / Fm, y: F.y / Fm, z: F.z / Fm };
-  const sp = Math.hypot(v.x, v.y, v.z), along = sp > 1e-9 ? Math.max(0, dot(F, v) / sp) : 0;
+  // "to swim": along the pilot's commanded horizontal motion (the drone's
+  // own velocity wobbles at a slow swim; the command does not). No command
+  // (braking) or a vertical one (sinking): reversing costs nothing.
+  const ch = Math.hypot(cmd.x, cmd.z), along = ch > 1e-9 ? Math.max(0, (F.x * cmd.x + F.z * cmd.z) / ch) : 0;
   let best = null;
   const reverse = SWIM.reverseCost * Math.min(1, along / SWIM.reverseForce);
   for (const s of [1, -1]) {
@@ -344,7 +379,8 @@ export function entryShock(speed, mass, model) {
 // depth (props, m), saturated, net, tilt (rad), trim (N per motor, SW7),
 // demand (N, the force the autopilot asked for) }.
 export function stepSwim(state, input, dt, model, body, { level = 0, motors = true, ground = () => -Infinity, maxSpeed = Infinity } = {}) {
-  const { rho, n, Tmax } = model;
+  const { rho, n } = model;
+  let advance = 0;
   const v = state.vel;
   if (!state.axis) { state.axis = { ...UP }; state.thrustSign = 1; }
   state.yaw += (input.yaw ?? 0) * SWIM.yawRate * dt;
@@ -402,7 +438,7 @@ export function stepSwim(state, input, dt, model, body, { level = 0, motors = tr
     // the thrust (tapering to 1x over the next metre): pitching over cannot
     // lift it back up there
     weight = 1 + (SWIM.depthWeight - 1) * Math.min(1, Math.max(0, (need + SWIM.surfaceHyst + 1 - under) / 1));
-    const st = steer(Fs, b0, state.thrustSign ?? 1, v);
+    const st = steer(Fs, b0, state.thrustSign ?? 1, { x: cx, z: cz });
     state.thrustSign = st.sign;
     target = st.dir;
   }
@@ -419,7 +455,9 @@ export function stepSwim(state, input, dt, model, body, { level = 0, motors = tr
     // allocation is done [Fossen 2011]; weight 1, in open water, is
     // Mellinger & Kumar's projection Fs . b)
     Tn = (Fs.x * b.x + Fs.z * b.z + weight * Fs.y * b.y) / (b.x * b.x + b.z * b.z + weight * b.y * b.y);
-    const cap = n * Math.max(0, Tmax - trim) * (1 - 1e-9);
+    // W19: the water coming in along the thrust lowers what the props can give
+    advance = Math.max(0, Math.sign(Tn || 1) * dot(v, b));
+    const cap = n * Math.max(0, tmaxAt(model, advance) - trim) * (1 - 1e-9);
     if (Math.abs(Tn) > cap) { Tn = Math.sign(Tn) * cap; saturated = true; }
   }
   const T = { x: Tn * b.x, y: Tn * b.y, z: Tn * b.z };
@@ -440,7 +478,7 @@ export function stepSwim(state, input, dt, model, body, { level = 0, motors = tr
   state.powerRatio = 1;
   state.belowData = false;
   return {
-    thrustPerMotor: Math.abs(Tn) / n, speed: Math.hypot(v.x, v.y, v.z), depth: propDepth(state.pos.y, level), saturated, net: hydro,
+    thrustPerMotor: Math.abs(Tn) / n, speed: Math.hypot(v.x, v.y, v.z), advance, depth: propDepth(state.pos.y, level), saturated, net: hydro,
     tilt, trim: motors ? trim : 0, demand: Math.hypot(F.x, F.y, F.z),
   };
 }

@@ -90,7 +90,7 @@ export const fastStick = (stick, rate) => (rate > 1 && stick?.yaw ? { ...stick, 
 // than real, or real speed and why. `vTop`: the drone's true top swim speed.
 const REAL_WHY = { quiz: "read the question", squeeze: "the squeeze", surface: "surfacing", breach: "surfacing", hot: "motors hot" };
 export function ffLabel(playing, reason, user = true, vTop = 1.8) {
-  if (playing) return `<b>×${FF_RATE} faster than real</b> · true top speed ${vTop.toFixed(1)} m/s`;
+  if (playing) return `<b>×${FF_RATE} faster than real</b> · true top speed ${vTop.toFixed(2)} m/s`;
   if (!user) return `Real speed · Z for ×${FF_RATE}`;
   return `<b>Real speed</b> · ${REAL_WHY[reason] ?? "for now"}`;
 }

@@ -18,7 +18,9 @@ const SHOTS = process.env.AEROTHERM_SHOTS ?? null;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: join(SHOTS, `${name}.png`) }); };
 
-const start = (page) => page.evaluate(() => { const A = window.__aerotherm; A.beginFlight(A.missionById("deep-dive"), { refit: "filled" }); });
+// (the gearbox drive, 1.76 m/s top: "fast" here is over 1.5 m/s, flat out; her props top out at 0.89 m/s, W19,
+// and their pitch-over is checked in Node, test/dive.test.js, at 85 % of each drive's top speed)
+const start = (page) => page.evaluate(() => { const A = window.__aerotherm; A.beginFlight(A.missionById("deep-dive"), { refit: "filled", drive: "geared" }); });
 
 // What is drawn now: the model's rotor axis (its local up) against the
 // simulated one, and the chase camera against the drone.
@@ -97,7 +99,10 @@ describe("The swimming attitude in Chrome", { skip: SKIP, timeout: 10 * 60 * 100
     assert.ok(all.every((q) => q.axisErr < 0.5), `drawn vs simulated axis: ${Math.max(...all.map((q) => q.axisErr)).toFixed(2)} deg`);
     // the chase camera: behind the drone, the drone in frame, never in rock
     assert.equal(all.filter((q) => q.camInRock).length, 0, "camera in rock");
-    assert.ok(all.every((q) => q.behind > 0), "the camera stayed behind the drone");
+    // (not up the cave's vertical shaft, over 50 m in: there the cave camera rides the shaft's line under
+    // the drone, so "behind its heading" means nothing; it is still held in frame, checked below)
+    const horiz = all.filter((q) => !(q.job === "pod" && q.cave > 50));
+    assert.ok(horiz.every((q) => q.behind > 0), `the camera stayed behind the drone: ${horiz.filter((q) => !(q.behind > 0)).length} of ${horiz.length} not, e.g. ${JSON.stringify(horiz.filter((q) => !(q.behind > 0)).slice(0, 3).map((q) => ({ job: q.job, behind: q.behind, speed: q.speed, cave: q.cave, depth: q.depth })))}`);
     const out = all.filter((q) => !q.inFrame);
     assert.ok(out.length <= all.length * 0.01, `drone out of frame in ${out.length} of ${all.length} samples`);
     assert.ok(shotSide && shotRing && shotCave, `screenshots: side ${shotSide}, ring ${shotRing}, cave ${shotCave}`);

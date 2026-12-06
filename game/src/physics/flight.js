@@ -285,7 +285,9 @@ export const powerForThrustAndClimb = (thrustPerMotor, vAxial, P) => powerForFli
 export function maxThrustPerMotor(va, ve, P) {
   const k = P.system.newtons_per_kgf;
   let lo = THRUST_DATA[0] * k, hi = THRUST_DATA[THRUST_DATA.length - 1] * k;
-  const pMax = POWER_DATA[POWER_DATA.length - 1];
+  // drive_eta: the water level's geared drive passes her motor's full power
+  // through a 94.9 % direct path (aquatic.js W20); every other drone: 1
+  const pMax = POWER_DATA[POWER_DATA.length - 1] * (P.system.drive_eta ?? 1);
   if (powerForFlight(hi, va, ve, P) <= pMax) return hi;
   for (let i = 0; i < 60; i++) {
     const mid = 0.5 * (lo + hi);

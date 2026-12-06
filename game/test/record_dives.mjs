@@ -20,7 +20,8 @@ import { missionById } from "../src/sim/missions.js";
 import { Session } from "../src/sim/session.js";
 import { DivePilot } from "../src/sim/divePilot.js";
 
-export const KITS = ["filled", "unfilled", "aluminium", "fans"];
+// the four kits on her props, and the standard kit on the R5b gearbox drive ("geared")
+export const KITS = ["filled", "unfilled", "aluminium", "fans", "geared"];
 const SIG = 12;   // significant digits kept (the replay then agrees with the game to ~1e-10 °C)
 const num = (v) => (v === null || v === undefined ? null : Number(v.toPrecision(SIG)));
 const inputJson = (v) => {
@@ -33,7 +34,7 @@ const inputJson = (v) => {
 
 export function recordDive(refit, { seed = 7919, limit = 900 } = {}) {
   const M = missionById("deep-dive");
-  const s = new Session(M, { refit });
+  const s = new Session(M, refit === "geared" ? { refit: "filled", drive: "geared" } : { refit });
   const pilot = new DivePilot({ react: 0.15, yawTol: 5, seed });
   const d = s.player;
   const control = { ...d.cfg.control };

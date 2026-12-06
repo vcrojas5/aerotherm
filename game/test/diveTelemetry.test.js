@@ -20,7 +20,9 @@ const close = (a, b, tol = 1e-9) => Math.abs(a - b) <= tol * Math.max(1, Math.ab
 test("under water: phase current, duty, rpm and thrust per motor from ratesHybrid; no throttle, no momentum theory, no fans", () => {
   const d = make();
   hold(d, "air", 0.65, 20);
-  const input = { thrust: 30, speed: 1.6, depth: 8 };
+  // full stick early in a swim: 30 N a motor at 0.3 m/s inflow (W19: her props give at most 32.9 N
+  // there; it was 1.6 m/s, where they now give none)
+  const input = { thrust: 30, speed: 0.3, depth: 8 };
   hold(d, "water", input, 30);
   assert.equal(d.hMedium, "water");
   const direct = ratesHybrid(d.y, "water", d.hInput, d.cfg);
@@ -38,7 +40,7 @@ test("under water: phase current, duty, rpm and thrust per motor from ratesHybri
   assert.match(R.motor_h_W_m2K.u, /Becker/);
   assert.ok(close(R.motor_Re.n, m.Re_rotational));
   assert.ok(close(R.motor_Pr.n, seawater(d.cfg.sea.sea_temp, d.cfg.sea.salinity).Pr));
-  const s = sinkConvectionWater(d.y[3], 1.6, d.cfg.sea, d.P.system, d.P.heatsink);
+  const s = sinkConvectionWater(d.y[3], 0.3, d.cfg.sea, d.P.system, d.P.heatsink);
   assert.ok(close(s.h, direct.sink_h_W_m2K));
   assert.ok(close(R.sink_Re.n, s.Re_L));
   assert.match(R.sink_h_W_m2K.u, /flat plate, laminar/);
@@ -80,7 +82,8 @@ test("the IP68-fans kit in the air keeps its fan rows and its cooling points", (
 test("after a wet exit: film, latent heat and wet-bulb from the model; gone once dry", () => {
   const d = make();
   hold(d, "air", 0.65, 5);
-  hold(d, "water", { thrust: 20, speed: 1, depth: 5 }, 10);
+  // (W19: 20 N a motor at 0.5 m/s, inside the 26.0 N her props give there; at the old 1 m/s, 4.5 N)
+  hold(d, "water", { thrust: 20, speed: 0.5, depth: 5 }, 10);
   hold(d, "air", 0.7, 0.5);
   assert.ok(d.y[8] > 0 && d.y[9] > 0, "fresh film after the exit");
   const direct = ratesHybrid(d.y, "air", 0.7, d.cfg);

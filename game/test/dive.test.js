@@ -22,9 +22,9 @@ import { CAVE, PAD, BOAT, BREACH, DIVE, LANDING, inAirPocket } from "../src/loca
 import { fastForwardState, playFrame, FF_RATE, FastForward, quizZone, toGatePlane, fastStick, ffLabel, FF_SQUEEZE } from "../src/sim/warp.js";
 import { quizLead, QUIZ_CUE } from "../src/ui/quizCue.js";
 import { slowWaterCard, slowWaterFacts } from "../src/sim/didyouknow.js";
-import { makeSwim, SWIM } from "../src/physics/swim.js";
+import { makeSwim, SWIM, tmaxAt } from "../src/physics/swim.js";
 import { DivePilot } from "../src/sim/divePilot.js";
-import { REFITS, DUBAI, refitMass, seaRho, makeAquaticModel, dubaiParams, simulateHybrid, hoverThrottle } from "../src/physics/aquatic.js";
+import { REFITS, DUBAI, refitMass, seaRho, makeAquaticModel, dubaiParams, simulateHybrid, hoverThrottle, withDrive } from "../src/physics/aquatic.js";
 import { makeParams } from "../src/physics/params.js";
 import { motorsCanSwim } from "../src/physics/swim.js";
 
@@ -98,26 +98,32 @@ test("the jobs run in order: dive, three quiz gates, the pod to the diver, then 
   assert.ok(M.quiz.every((id) => WATER_QUIZ_IDS.includes(id)));
 });
 
-test("swimming the level, the drone pitches over like a quadrotor must (physics/swim.js SW2, SW5)", () => {
-  // the same pilot, sampled every step under water
-  const s = new Session(M), pilot = new DivePilot({ ...STYLES.quick, seed: SEEDS[0] });
-  const fast = [];
-  while (!s.done && s.time < 400) {
-    s.step(pilot.input(s));
-    const p = s.player, f = p.flight;
-    if (!(p.mode === "water" && p.underwater && p.depth > 3)) continue;
-    const sp = Math.hypot(f.vel.x, f.vel.z), ax = f.axis, tilt = (Math.acos(Math.min(1, ax.y)) * 180) / Math.PI;
-    // thrust along the axis only
-    const T = f.thrust, c = Math.hypot(T.y * ax.z - T.z * ax.y, T.z * ax.x - T.x * ax.z, T.x * ax.y - T.y * ax.x);
-    assert.ok(c < 1e-6, `thrust off the axis by ${c} N`);
-    if (sp > 1.5 && Math.abs(f.vel.y) < 0.2) fast.push({ tilt, lean: (ax.x * f.vel.x + ax.z * f.vel.z) / sp });
+test("swimming the level, the drone pitches over like a quadrotor must (physics/swim.js SW2, SW5), on either drive", () => {
+  for (const drive of ["direct", "geared"]) {
+    // the same pilot, sampled every step under water
+    const s = new Session(M, { drive }), pilot = new DivePilot({ ...STYLES.quick, seed: SEEDS[0] });
+    const top = s.player.swim.maxSpeed, fast = [];
+    while (!s.done && s.time < 450) {
+      s.step(pilot.input(s));
+      const p = s.player, f = p.flight;
+      if (!(p.mode === "water" && p.underwater && p.depth > 3)) continue;
+      const sp = Math.hypot(f.vel.x, f.vel.z), ax = f.axis, tilt = (Math.acos(Math.min(1, ax.y)) * 180) / Math.PI;
+      // thrust along the axis only
+      const T = f.thrust, c = Math.hypot(T.y * ax.z - T.z * ax.y, T.z * ax.x - T.x * ax.z, T.x * ax.y - T.y * ax.x);
+      assert.ok(c < 1e-6, `thrust off the axis by ${c} N`);
+      // cruising: over 85 % of the drive's own top speed (W19: 0.89 m/s her props, 1.76 geared), level
+      if (sp > 0.85 * top && Math.abs(f.vel.y) < 0.2) fast.push({ tilt, lean: (ax.x * f.vel.x + ax.z * f.vel.z) / sp });
+    }
+    assert.equal(s.result.status, "delivered", drive);
+    assert.ok(fast.length > 1500, `${drive}: ${fast.length}`);
+    // cruising flat out: the rotor axis near horizontal, leaning into the motion (nose down)
+    const mean = fast.reduce((a, q) => a + q.tilt, 0) / fast.length;
+    // (her props' 40 N of drag flat out is a few times the net buoyancy, not tens of times as at the old 1.8 m/s,
+    // so a heavy or light moment pulls the axis further from horizontal: 95 % over 70 deg, none under 45)
+    const steep = fast.filter((q) => q.tilt > 70).length;
+    assert.ok(mean > 80 && steep >= 0.95 * fast.length && fast.every((q) => q.tilt > 45), `${drive} cruise tilt: mean ${mean.toFixed(1)}, ${steep} of ${fast.length} over 70, min ${Math.min(...fast.map((q) => q.tilt)).toFixed(1)}`);
+    assert.ok(fast.filter((q) => q.lean > 0.5).length >= 0.98 * fast.length, `${drive}: nose down: ${fast.filter((q) => q.lean > 0.5).length} of ${fast.length}`);
   }
-  assert.equal(s.result.status, "delivered");
-  assert.ok(fast.length > 3000, `${fast.length}`);
-  // cruising flat out: the rotor axis near horizontal (it was drawn level before), leaning into the motion (nose down)
-  const mean = fast.reduce((a, q) => a + q.tilt, 0) / fast.length;
-  assert.ok(mean > 80 && fast.every((q) => q.tilt > 60), `cruise tilt: mean ${mean.toFixed(1)}, min ${Math.min(...fast.map((q) => q.tilt)).toFixed(1)}`);
-  assert.ok(fast.filter((q) => q.lean > 0.5).length >= 0.98 * fast.length, `nose down, props facing the way it swims: ${fast.filter((q) => q.lean > 0.5).length} of ${fast.length}; ${JSON.stringify(fast.filter((q) => q.lean <= 0.5).slice(0, 3))}`);
 });
 
 test("a full run: what each job does to the drone, the diver and the clock", () => {
@@ -209,26 +215,39 @@ test("the air pocket: the drone surfaces in it, its air is the cave's (33 °C, s
 
 // ---------------------------------------------------------------- the pilots (measured)
 
-test("keyboard pilots: quick and sloppy rescue the diver on every seed; the quick one never touches rock", () => {
-  for (const [name, style] of Object.entries(STYLES)) for (const seed of SEEDS) {
-    const r = kbRun(M, { ...style, seed });
-    assert.equal(r.status, "delivered", `${name}/${seed}: ${JSON.stringify(r.failure)}`);
+// measured (2026-12-04, Atlantis, the fast-forward at x6 flown by the pilot, the propeller's
+// advance ratio W19): sim time and wall clock (the slow-water card aside), for each drive
+const MEASURED = {
+  direct: { quick: [310, 335], sloppy: [330, 390], wall: [175, 260], par: 340 },
+  geared: { quick: [185, 228], sloppy: [210, 305], wall: [120, 245], par: 230 },
+};
+test("keyboard pilots: quick and sloppy rescue the diver on every seed, on either drive; the quick one barely touches rock", () => {
+  for (const drive of ["direct", "geared"]) for (const [name, style] of Object.entries(STYLES)) for (const seed of SEEDS) {
+    const r = kbRun(M, { ...style, seed, drive }), at = `${drive}/${name}/${seed}`;
+    assert.equal(r.status, "delivered", `${at}: ${JSON.stringify(r.failure)}`);
+    assert.equal(r.dive.drive, drive);
     assert.equal(r.quizCorrect, 3);
     // (a knock: the rock of the squeeze or the pocket, or a hard entry into its pool)
-    // (the sloppy pilot's knocks are all at real time, fumbling the ledge in the air pocket)
-    if (name === "quick") assert.ok(r.bumps <= 1, `${name}/${seed} bumps ${r.bumps}`);
-    else assert.ok(r.bumps <= 8, `${name}/${seed} bumps ${r.bumps}`);
-    // measured (2026-12-04, Atlantis, the air pocket, the fast-forward at x6 flown by the pilot):
-    // quick 193-202 s, sloppy 220-268 s of sim time
-    assert.ok(r.time > 180 && r.time < (name === "quick" ? 210 : 290), `${name}/${seed}: ${r.time} s`);
-    // and on the wall clock (the slow-water card aside): quick 133-143 s, sloppy 154-204 s
-    assert.ok(r.wall > 120 && r.wall < 215 && r.wall < r.time - 50, `${name}/${seed}: wall ${r.wall} s`);
-    // the time star (par 3:30) is the quick pilot's; a sloppy one may miss it
-    if (name === "quick") assert.ok(r.stars[2].earned, `${name}/${seed}: ${r.time} s over the par`);
-    // the motors run hottest swimming flat out: 56 °C
-    assert.ok(peak(r, "Motor") > 52 && peak(r, "Motor") < 62, `${name}/${seed}: motor ${peak(r, "Motor")}`);
-    assert.ok(r.stars[0].earned && r.stars[1].earned, `${name}/${seed}`);
+    if (name === "quick") assert.ok(r.bumps <= 2, `${at} bumps ${r.bumps}`);
+    else assert.ok(r.bumps <= 8, `${at} bumps ${r.bumps}`);
+    const [lo, hi] = MEASURED[drive][name];
+    assert.ok(r.time > lo && r.time < hi, `${at}: ${r.time} s`);
+    assert.equal(r.par, MEASURED[drive].par, `${at}: the par is the drive's`);
+    const [wlo, whi] = MEASURED[drive].wall;
+    assert.ok(r.wall > wlo && r.wall < whi && r.wall < r.time - 50, `${at}: wall ${r.wall} s`);
+    // the time star (the drive's par) is the quick pilot's; a sloppy one may miss it
+    if (name === "quick") assert.ok(r.stars[2].earned, `${at}: ${r.time} s over the par ${r.par}`);
+    // the motors run hottest on the air leg and swimming flat out: 52-62 °C (sloppy, up to 68)
+    assert.ok(peak(r, "Motor") > 52 && peak(r, "Motor") < (name === "quick" ? 62 : 68.5), `${at}: motor ${peak(r, "Motor")}`);
+    assert.ok(r.stars[0].earned && r.stars[1].earned, `${at}`);
   }
+});
+
+test("the drives compared on the level: the gearbox is about 1.6x faster, the same props leave more battery", () => {
+  const d = kbRun(M, { ...STYLES.quick, seed: SEEDS[0], drive: "direct" }), g = kbRun(M, { ...STYLES.quick, seed: SEEDS[0], drive: "geared" });
+  assert.ok(d.time / g.time > 1.35 && d.time / g.time < 1.8, `${d.time} vs ${g.time} s`);
+  // it swims twice as fast: the drag power goes as v^3, so the faster drive spends more battery per second
+  assert.ok(g.soc < d.soc, `soc ${g.soc} vs ${d.soc}`);
 });
 
 test("the hot air is the danger: loitering before the dive cooks the sealed motors", () => {
@@ -249,7 +268,7 @@ test("the hot air is the danger: loitering before the dive cooks the sealed moto
   assert.ok(s.result.failure.t > 95 && s.result.failure.t < 115, `${s.result.failure.t} s`);
 });
 
-test("the refit kits: aluminium and fans finish; unfilled potting can't swim flat out", () => {
+test("the refit kits: aluminium and fans finish; unfilled potting cooks on either drive", () => {
   for (const kit of ["fans", "aluminium"]) {
     const r = kbRun(M, { ...STYLES.quick, seed: SEEDS[0], refit: kit });
     assert.equal(r.status, "delivered", kit);
@@ -260,11 +279,19 @@ test("the refit kits: aluminium and fans finish; unfilled potting can't swim fla
   assert.equal(full.status, "overheated");
   assert.equal(full.failure.component, "Motor");
   assert.ok(full.dive.divedAt !== null && full.failure.t > full.dive.divedAt, "it cut out under water");
-  // a pilot who eases off when the motors near their limit gets there, slowly
-  const eased = kbRun(M, { ...STYLES.quick, seed: SEEDS[0], refit: "unfilled" });
-  assert.equal(eased.status, "delivered");
-  // (measured 4:55; the standard kit takes 3:10)
-  assert.ok(eased.time > 240 && eased.time < M.timeLimit, `${eased.time} s`);
+  // eased off near the limit it still cooks (W19, measured): her props draw 20+ A at any useful swim speed,
+  // over what the 0.83 K/W seal sheds even in 33 °C water (cut-out under water at 3:43); the gearbox
+  // drive swims cooler but carries that heat, 340 g heavier, into the 42 °C air (cut-out there at 5:01)
+  for (const [drive, medium, lo, hi] of [["direct", "water", 200, 250], ["geared", "air", 280, 320]]) {
+    const eased = kbRun(M, { ...STYLES.quick, seed: SEEDS[0], refit: "unfilled", drive });
+    assert.equal(eased.status, "overheated", drive);
+    assert.equal(eased.failure.component, "Motor");
+    assert.equal(eased.failure.rates.medium, medium, `${drive}: where it cut out`);
+    assert.ok(eased.failure.t > lo && eased.failure.t < hi, `${drive}: ${eased.failure.t} s`);
+  }
+  // and flat out the gearbox drive cooks under water too
+  const fullG = kbRun(M, { ...STYLES.quick, seed: SEEDS[0], refit: "unfilled", drive: "geared", ease: false });
+  assert.ok(fullG.status === "overheated" && fullG.failure.rates.medium === "water");
 });
 
 test("a hard water entry is a knock; a slow one is not", () => {
@@ -376,7 +403,9 @@ test("the player flies the fast-forward: steering never stops it; the yaw stick 
   // in the pilot's own run, every x6 step had its yaw scaled
   assert.ok(log.filter((x) => x.on).every((x) => Math.abs(x.yaw) <= 1 / FF_RATE + 1e-12));
   // the tag
-  assert.equal(ffLabel(true, null, true, 1.8), `<b>×${FF_RATE} faster than real</b> · true top speed 1.8 m/s`);
+  // (the drive's own top speed, two decimals: 0.89 m/s her props, 1.76 geared, W19)
+  assert.equal(ffLabel(true, null, true, 0.885), `<b>×${FF_RATE} faster than real</b> · true top speed 0.89 m/s`);
+  assert.equal(ffLabel(true, null, true, 1.756), `<b>×${FF_RATE} faster than real</b> · true top speed 1.76 m/s`);
   assert.equal(ffLabel(false, "quiz"), "<b>Real speed</b> · read the question");
   assert.equal(ffLabel(false, "squeeze"), "<b>Real speed</b> · the squeeze");
   assert.equal(ffLabel(false, "hot"), "<b>Real speed</b> · motors hot");
@@ -410,20 +439,24 @@ test("fast-forward changes only the playback: the same steps give the same fligh
   assert.ok(r.ffTime > 50, `${r.ffTime} s of sim time at x6`);
 });
 
-test("the slow-water card: its numbers are the swim model's (top speed, drag = all four motors' 30 A thrust, density ratio)", () => {
-  const f = slowWaterFacts(), sw = makeSwim({ P: dubaiParams(), refit: REFITS.filled });
-  // re-derived: drag at the top speed along the rotor axis equals all the thrust there is
-  assert.ok(Math.abs(f.v - sw.maxSpeed) < 1e-12 && Math.abs(f.v - 1.80) < 0.01);
-  assert.ok(Math.abs(0.5 * seaRho(DUBAI) * SWIM.cdAVertical * f.v ** 2 - 4 * sw.Tmax) < 1e-9);
-  assert.ok(Math.abs(f.dragWater - 165.86) < 0.01 && Math.abs(f.thrust - f.dragWater) < 1e-9);
-  assert.ok(Math.abs(f.ratio - seaRho(DUBAI) / makeParams().system.air_density) < 1e-12 && Math.round(f.ratio) === 865);
-  assert.ok(Math.abs(f.dragDouble / f.dragWater - 4) < 1e-12 && Math.abs(f.powerDouble / f.powerWater - 8) < 1e-12);
-  assert.equal(f.amps, 30);
-  const c = slowWaterCard({ rate: FF_RATE });
-  assert.equal(c.stat.value, "166"); assert.equal(c.stat.unit, "N");
-  assert.match(c.body, /you still fly it/); assert.doesNotMatch(c.body, /utopilot/);
-  assert.match(c.body, /865× denser/); assert.match(c.body, /1\.8 m\/s/); assert.match(c.body, /30 A/); assert.match(c.body, new RegExp(`×${FF_RATE}`));
-  assert.deepEqual(c.fig.rows.map((r) => Math.round(r.value)), [0, 166, 663]);
+test("the slow-water card: its numbers are the swim model's (top speed, drag = all the props give there, density ratio), for each drive", () => {
+  for (const [drive, v0, drag0] of [["direct", 0.885, 40.1], ["geared", 1.756, 157.9]]) {
+    const f = slowWaterFacts({ drive }), sw = makeSwim({ P: dubaiParams(), refit: withDrive(REFITS.filled, drive) });
+    // re-derived: at the top speed along the rotor axis the drag takes every newton the props give there (W19)
+    assert.ok(Math.abs(f.v - sw.maxSpeed) < 1e-12 && Math.abs(f.v - v0) < 0.01, `${drive} ${f.v}`);
+    // (the cap is tabulated conservatively, one 5 mm/s step: the props give the drag there, to 2 %)
+    assert.ok(4 * tmaxAt(sw, f.v) >= 0.5 * seaRho(DUBAI) * SWIM.cdAVertical * f.v ** 2 - 1e-9, `${drive}: drag = thrust there`);
+    assert.ok(Math.abs(f.dragWater - drag0) < 0.5 && Math.abs(f.thrust - f.dragWater) < 0.02 * f.dragWater, `${drive} ${f.dragWater} ${f.thrust}`);
+    // a moving prop gives far less than a standing one (her props: 40 N moving against 166 N still)
+    assert.ok(f.thrust < 0.3 * f.thrustStill, `${drive}: ${f.thrust} N moving vs ${f.thrustStill} N still`);
+    assert.ok(Math.abs(f.ratio - seaRho(DUBAI) / makeParams().system.air_density) < 1e-12 && Math.round(f.ratio) === 865);
+    assert.ok(Math.abs(f.dragDouble / f.dragWater - 4) < 1e-12 && Math.abs(f.powerDouble / f.powerWater - 8) < 1e-12);
+    const c = slowWaterCard({ rate: FF_RATE, drive });
+    assert.equal(c.stat.value, String(Math.round(f.dragWater))); assert.equal(c.stat.unit, "N");
+    assert.match(c.body, /you still fly it/); assert.doesNotMatch(c.body, /utopilot/);
+    assert.match(c.body, /865× denser/); assert.match(c.body, new RegExp(`${f.v.toFixed(2).replace(".", "\\.")} m/s`)); assert.match(c.body, new RegExp(`×${FF_RATE}`));
+    assert.match(c.body, /moving through water pushes less/);
+  }
 });
 
 // ---------------------------------------------------------------- the quiz, the cards, the coaching
@@ -457,7 +490,7 @@ test("the water quiz: every answer re-derived from the spec's numbers (§11.3)",
 
 test("the cards: the refit's 112 s to 80 °C in the 41.9 °C air (RC-7), 51 s from 80 to 45 °C in the sea (RC-5)", () => {
   const cards = didYouKnow(M);
-  assert.deepEqual(cards.map((c) => c.key), ["sealed", "sea-sink", "same-current"]);
+  assert.deepEqual(cards.map((c) => c.key), ["sealed", "sea-sink", "same-current", "bird-drones"]);
   const sealed = cards[0].nums, sea = cards[1].nums;
   // (the potted motor node carries the epoxy's 11 J/K, spec W18)
   assert.ok(Math.abs(sealed.tHit - 112.2) < 1, `${sealed.tHit}`);

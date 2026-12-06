@@ -136,8 +136,8 @@ function fixedForecast(d, { horizon = 900, dt = 0.5, only = null } = {}) {
   return null;
 }
 // a drone in `medium` at `input`, after `pre` s of `preMedium` at `preInput`
-function state({ refit = "filled", ambient = 41.9, pre = 0, preMedium = "air", preInput = 0.6, medium, input }) {
-  const d = new HybridDroneSim({ refit, ambient, params: makeParams({ system: { payload_mass: 2.0 } }) });
+function state({ refit = "filled", drive = "direct", ambient = 41.9, pre = 0, preMedium = "air", preInput = 0.6, medium, input }) {
+  const d = new HybridDroneSim({ refit, drive, ambient, params: makeParams({ system: { payload_mass: 2.0 } }) });
   let st = { ...d.h };
   for (let i = 0; i < pre * 2; i++) st = stepHybrid(st, preInput, 0.5, preMedium, d.cfg);
   d.h = st; d.y = st.y; d.hMedium = medium; d.hInput = input; d.medium = medium;
@@ -149,8 +149,11 @@ test("forecast: the early stop and the slices give the full fixed-step answer", 
   const cases = [
     { medium: "air", input: 0.55 }, { medium: "air", input: 0.7 }, { medium: "air", input: 0.85 }, { medium: "air", input: 0.7, ambient: 25 },
     { medium: "air", input: 0.55, pre: 120 }, { medium: "air", input: MOTORS_STOPPED, pre: 60 },
-    { medium: "water", input: water(1, 0.3, 3) }, { medium: "water", input: water(14, 2, 5), pre: 60, preInput: 0.8 },
-    { medium: "water", input: water(30, 2.5, 30), refit: "aluminium" }, { medium: "surface", input: null, pre: 90, preInput: 0.8 },
+    // (W19: the water inputs inside what the props give at that inflow: 26.0 N at 0.5 m/s, 32.9 N at 0.3 on
+    // her props, 16.0 N at 2 m/s geared; it was 14 N at 2 m/s and 30 N at 2.5 m/s on her props)
+    { medium: "water", input: water(1, 0.3, 3) }, { medium: "water", input: water(14, 0.5, 5), pre: 60, preInput: 0.8 },
+    { medium: "water", input: water(30, 0.3, 30), refit: "aluminium" }, { medium: "surface", input: null, pre: 90, preInput: 0.8 },
+    { medium: "water", input: water(14, 2, 5), pre: 60, preInput: 0.8, drive: "geared" },
     { medium: "air", input: 0.6, pre: 120, preMedium: "water", preInput: water(4, 1, 10), refit: "fans" },
   ];
   for (const c of cases) {

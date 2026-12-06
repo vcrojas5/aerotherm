@@ -229,7 +229,7 @@ function start() {
     game.setup = { mission, opts };
     game.session = new Session(mission, opts);
     // the water level's drone wears its waterproof refit (opts.refit)
-    scene.load(game.session, { refit: refitFor(mission, opts) });
+    scene.load(game.session, { refit: refitFor(mission, opts), drive: opts?.drive ?? game.session.drive });
     scene.setXray(false);
     hud.engineer = true;
     hud.build(game.session);
@@ -274,7 +274,7 @@ function start() {
     game.slowCard = true;
     game.state = "howto";
     playDidYouKnow(screenRoot, s.mission, {
-      cards: [slowWaterCard({ rate: FF_RATE })], finalLabel: "OK", skippable: false,
+      cards: [slowWaterCard({ rate: FF_RATE, drive: game.session.drive ?? "direct" })], finalLabel: "OK", skippable: false,
       onDone: () => { game.ff.armed = true; if (game.session === s && game.state === "howto") { game.state = "play"; input.reset(); canvas.focus(); } },
     });
   }

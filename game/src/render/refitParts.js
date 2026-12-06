@@ -228,6 +228,28 @@ export function pottingGeometry(P) {
   lip.translate(0, -hh + 0.0011, 0);
   return merge([g, lip]);
 }
+// The geared drive's unit (R5b, W20; TJ-FlyingFish's two-speed gearbox):
+// a flat planetary housing in the 6 mm between the bell's top and the
+// prop hub (45 g: 46 mm across), and the swivel servo on the arm, inboard
+// of the motor (it turns the unit about the arm to steer under water).
+// Both in the motor's own frame (origin at its centre, +z out along the arm).
+export function gearboxGeometry(P) {
+  const hh = P.motor.height / 2, R = 0.023;
+  const body = new THREE.CylinderGeometry(R, R, 0.0052, 40);
+  body.translate(0, hh + 0.0028, 0);
+  const ring = new THREE.TorusGeometry(R - 0.0006, 0.0011, 8, 40);
+  ring.rotateX(Math.PI / 2); ring.translate(0, hh + 0.0056, 0);
+  return merge([body, ring]);
+}
+export function servoGeometry(P) {
+  const hh = P.motor.height / 2;
+  const box = new THREE.BoxGeometry(0.013, 0.02, 0.026);
+  box.translate(0, -hh + 0.002, -0.05);
+  const horn = new THREE.BoxGeometry(0.003, 0.016, 0.006);
+  horn.translate(0, -hh + 0.006, -0.034);
+  return merge([box, horn]);
+}
+
 export const POTTING_LOOK = {
   filled: { color: 0x262c35, roughness: 0.5, metalness: 0.05 },      // filled (thermally conductive) compound
   unfilled: { color: 0xe0962c, roughness: 0.22, metalness: 0.0 },    // clear amber epoxy
@@ -252,4 +274,6 @@ export const REFIT_MATERIALS = {
   pod: () => new THREE.MeshStandardMaterial({ color: 0xf08a1c, vertexColors: true, roughness: 0.42, metalness: 0.05, transparent: true, opacity: 1 }),
   potting: (kind = "filled") => { const l = POTTING_LOOK[kind] ?? POTTING_LOOK.filled; return new THREE.MeshStandardMaterial({ color: l.color, roughness: l.roughness, metalness: l.metalness, vertexColors: true, side: THREE.DoubleSide }); },
   ip68Fan: () => new THREE.MeshStandardMaterial({ color: 0x24282e, roughness: 0.6, vertexColors: true }),
+  gearbox: () => new THREE.MeshStandardMaterial({ color: 0x8a6a2c, roughness: 0.38, metalness: 0.85, vertexColors: true }),
+  servo: () => new THREE.MeshStandardMaterial({ color: 0x1d4f8a, roughness: 0.5, metalness: 0.15, vertexColors: true }),
 };

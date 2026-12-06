@@ -48,7 +48,8 @@ test("the dive summary: depth, time under water, entries and exits, the pod hand
   assert.ok(d.podNet.t > d.entries[0].t && d.podNet.t <= S.player.t, `${d.podNet.t} s`);
   // peaks within the motor's continuous rating (30 A) and the thrust it allows
   assert.ok(d.peakCurrentA > 20 && d.peakCurrentA <= 30 + 1e-9, `${d.peakCurrentA} A`);
-  assert.ok(d.peakThrustN > 20 && d.peakThrustN <= maxWaterThrust(S.player.P) + 1e-6, `${d.peakThrustN} N`);
+  // (W19: her props give their 41.5 N only at rest; moving, far less: a few times 10 N at most)
+  assert.ok(d.peakThrustN > 8 && d.peakThrustN <= maxWaterThrust(S.player.P) + 1e-6, `${d.peakThrustN} N`);
 });
 
 test("CSV export, water level: the water columns, throttle blank (not 0) in the water, ambient = the medium's temperature", () => {

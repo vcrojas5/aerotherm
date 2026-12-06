@@ -31,6 +31,7 @@ import {
 import { REFITS } from "../physics/aquatic.js";
 import {
   refitBranches, hullGeometries, strapGeometry, hullEscGeometry, capSinkGeometry, capFanGeometry, capFanRotorGeometry,
+  gearboxGeometry, servoGeometry,
   batteryInHull, tankGeometry, tankPosition, rescuePodGeometry, rescuePodPosition, pottingGeometry, gpsMastGeometry, REFIT_MATERIALS,
 } from "./refitParts.js";
 
@@ -39,6 +40,9 @@ import {
 // blades show only when the prop is stopped or barely turning.
 const VISUAL_MAX_RPM = 380;   // disc / fan rotation drawn slower (avoids strobing)
 const BLADES_BELOW_RPM = 400;
+// the geared drive's unit swivel (TJ-FlyingFish rotates its units over
+// [30, 150] deg about the arms for yaw, [A38]): 45 deg at the full yaw rate
+const SWIVEL_MAX = Math.PI / 4, SWIVEL_FULL_RATE = 1.5;
 const ARM_BOTTOM = 0.012;   // just under the 20 mm arm tube
 
 function thermalMaterial(look) {
@@ -194,27 +198,46 @@ export function createDrone({ color = 0xc34b30, accent = 0xf2efe8, params, pod =
   const discGeo = propDiscGeometry(P);
   const rotorGeo = fanRotorGeometry(), rotorMat = MATERIALS.fanRotor();
   const lampCol = [];
+  // the geared drive (R5b, W20): each motor, its potting and its gearbox are
+  // one unit that a servo swivels about the arm to steer under water
+  // (TJ-FlyingFish, [A38]); the prop turns with it
+  const geared = !!R && R.drive === "geared";
+  const pottingGeo = geared ? pottingGeometry(P) : null, gbGeo = geared ? gearboxGeometry(P) : null, svGeo = geared ? servoGeometry(P) : null;
+  const pottingMat = geared ? REFIT_MATERIALS.potting(R.potting) : null, gearMat = geared ? REFIT_MATERIALS.gearbox() : null, servoMat = geared ? REFIT_MATERIALS.servo() : null;
   for (const { sx, sz, dir } of corners) {
     const b = { dir: dir === "CW" ? -1 : 1 };
     const ang = armAngle(sx, sz);
     const m = new THREE.Matrix4().makeRotationY(ang);
     const place = (geo, y, z) => geo.clone().applyMatrix4(new THREE.Matrix4().makeTranslation(0, y, z).premultiply(m));
-    motors.push(place(motorGeo, L.motorY, half));
+    if (!geared) motors.push(place(motorGeo, L.motorY, half));
     if (!R) {
       escs.push(place(escGeo, L.escY, ESC_Z));
       sinks.push(place(sinkGeo, L.sinkY, ESC_Z));
       fans.push(place(fanGeo, L.fanY, L.fanZ));
-    } else if (R.potting !== "none") potting.push(place(pottingGeometry(P), L.motorY, half));
+    } else if (R.potting !== "none" && !geared) potting.push(place(pottingGeometry(P), L.motorY, half));
 
     const arm = new THREE.Group();
     arm.rotation.y = ang;          // local +z points out along the arm
     group.add(arm);
     b.arm = arm;
 
+    b.unit = null;
+    if (geared) {
+      b.unit = new THREE.Group();
+      b.unit.position.set(0, L.motorY, half);
+      b.unit.add(new THREE.Mesh(motorGeo, motorMat), new THREE.Mesh(gbGeo, gearMat));
+      if (R.potting !== "none") b.unit.add(new THREE.Mesh(pottingGeo, pottingMat));
+      arm.add(b.unit);
+      const servo = new THREE.Mesh(svGeo, servoMat);
+      servo.position.set(0, L.motorY, half);
+      arm.add(servo);
+    }
+    b.swivel = 0;
+
     // Propeller: blades + motion-blur disc, spinning together
     b.prop = new THREE.Group();
-    b.prop.position.set(0, L.propY, half);
-    arm.add(b.prop);
+    if (b.unit) { b.prop.position.set(0, L.propY - L.motorY, 0); b.unit.add(b.prop); }
+    else { b.prop.position.set(0, L.propY, half); arm.add(b.prop); }
     b.blades = new THREE.Mesh(blades[b.dir], bladeMat);
     b.prop.add(b.blades);
     b.disc = new THREE.Mesh(discGeo, discMat);
@@ -243,7 +266,7 @@ export function createDrone({ color = 0xc34b30, accent = 0xf2efe8, params, pod =
     navLights.push({ arm, color: navColor, strobe: sz > 0, z: lampZ });
     branches.push(b);
   }
-  group.add(new THREE.Mesh(merge(motors), motorMat));
+  if (motors.length) group.add(new THREE.Mesh(merge(motors), motorMat));
   if (!R) {
     group.add(new THREE.Mesh(merge(escs), escMat));
     group.add(new THREE.Mesh(merge(sinks), sinkMat));
@@ -333,6 +356,7 @@ export function createDrone({ color = 0xc34b30, accent = 0xf2efe8, params, pod =
 
   let xrayOn = false;
   let lastTemps = null;
+  let lastYaw = null;
 
   let lastAmbient = 25, lastLimits = { battery: P.battery.temp_limit, esc: P.esc.temp_limit, motor: P.motor.temp_limit };
   function applyThermal() {
@@ -437,7 +461,17 @@ export function createDrone({ color = 0xc34b30, accent = 0xf2efe8, params, pod =
     const spin = Math.min(1, rpm / 1500);
     discMat.opacity = spin * (0.7 + 0.3 * Math.min(1, rpm / 6700));
     const showBlades = rpm < BLADES_BELOW_RPM;
+    // the geared drive steers its yaw under water by swivelling its units
+    // about the arms (TJ-FlyingFish's yaw mode): the tilt follows the turn
+    // rate, up to 45 deg at the full rate; level again in the air
+    let swivelTo = 0;
+    if (geared) {
+      const yaw = sim.flight.yaw, rate = lastYaw === null || !(dt > 0) ? 0 : (yaw - lastYaw) / dt;
+      lastYaw = yaw;
+      if (sim.mode === "water") swivelTo = Math.max(-1, Math.min(1, rate / SWIVEL_FULL_RATE)) * SWIVEL_MAX;
+    }
     for (const b of branches) {
+      if (b.unit) { b.swivel += (swivelTo - b.swivel) * Math.min(1, dt * 6); b.unit.rotation.z = b.swivel; }
       const vis = Math.min(rpm, VISUAL_MAX_RPM);
       b.propAngle += b.dir * (vis / 60) * Math.PI * 2 * dt;
       b.prop.rotation.y = b.propAngle;
@@ -483,6 +517,6 @@ export function createDrone({ color = 0xc34b30, accent = 0xf2efe8, params, pod =
 
   setXray(false);
   // (payload: the pod or parcel mesh; the water level's diver takes the rescue pod from it, render/divePieces.js)
-  return { group, update, setYaw, setXray, setColors, anchors, partAnchors, beacon, payload, refit: R ? { ...R } : null, get xray() { return xrayOn; } };
+  return { group, update, setYaw, setXray, setColors, anchors, partAnchors, beacon, payload, refit: R ? { ...R } : null, get xray() { return xrayOn; }, get swivel() { return branches.map((b) => b.swivel); } };
 }
 

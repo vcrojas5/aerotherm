@@ -27,11 +27,13 @@ function numbers(v, out = []) {
 
 // ---------------------------------------------------------------- coverage and shape
 
-test("every flight level has 2-3 cards, and nothing else does", () => {
+test("every flight level has 2-3 cards (the water level 4: the drones that copy diving birds), and nothing else does", () => {
   assert.ok(FLIGHTS.length >= 5);
   for (const m of FLIGHTS) {
     const cards = didYouKnow(m);
-    assert.ok(cards.length >= 2 && cards.length <= 3, `${m.id}: ${cards.length} cards`);
+    // the water level adds the professor's ask (12/3): real hybrid drones and the diving birds they copy
+    const most = m.id === "deep-dive" ? 4 : 3;
+    assert.ok(cards.length >= 2 && cards.length <= most, `${m.id}: ${cards.length} cards`);
     assert.equal(new Set(cards.map((c) => c.key)).size, cards.length, `${m.id}: card keys unique`);
   }
   // content exists only for real levels (a removed level leaves no orphan)

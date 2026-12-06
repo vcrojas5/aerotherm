@@ -3,6 +3,7 @@
 // chase camera and the picture-in-picture x-ray camera.
 // ============================================================
 
+import { REFITS, withDrive } from "../physics/aquatic.js";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { createDrone } from "./droneModel.js";
@@ -333,8 +334,10 @@ export class GameScene {
   }
 
   // Build the static world for a session. refit: the player's waterproof
-  // refit kit on the water level (a REFITS name, src/sim/refit.js), else null.
-  load(session, { refit = null } = {}) {
+  // refit kit on the water level (a REFITS name, src/sim/refit.js), else
+  // null; drive: its water drive ("geared": the gearbox units, R5b).
+  load(session, { refit = null, drive = null } = {}) {
+    if (refit && drive === "geared") refit = withDrive(REFITS[refit], "geared");
     // a new world starts without x-ray (its veil and tags would otherwise linger)
     this.xrayVeil?.classList.remove("on");
     this.xrayLines?.classList.remove("on");

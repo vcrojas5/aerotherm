@@ -66,11 +66,16 @@ function applyPrewarm(drone, spec, cond) {
 }
 
 export class Session {
-  constructor(mission, { strategy = mission.defaultStrategy, payload = mission.payload, ambient = mission.ambient, design = null, refit = null } = {}) {
+  constructor(mission, { strategy = mission.defaultStrategy, payload = mission.payload, ambient = mission.ambient, design = null, refit = null, drive = null } = {}) {
     validateSetup({ payload, ambient });
     // The water level flies the waterproof refit (a REFITS preset name,
     // chosen in the hangar's refit step; the standard kit if none came)
     this.refit = mission.aquatic ? refit ?? "filled" : null;
+    // and its water drive (R5b, W20): her props on the motors ("direct") or the two-speed gearbox ("geared")
+    this.drive = mission.aquatic ? drive ?? "direct" : null;
+    // the time limit and the par can depend on the drive (the water level)
+    this.timeLimit = mission.timeLimitBy?.[this.drive] ?? mission.timeLimit;
+    this.par = mission.parBy?.[this.drive] ?? mission.par;
     // Heat-sink design (the website's three inputs): any level can fly
     // one, as long as the model accepts it (laminar fin channels, inputs
     // on the website's grid). The baseline design is simply "no design".
@@ -105,7 +110,7 @@ export class Session {
     const start = mission.route.start, yaw0 = start.yaw ?? 0;
     const make = (name, strat, dx) => new (mission.aquatic && name === "You" ? HybridDroneSim : DroneSim)({
       name,
-      ...(mission.aquatic && name === "You" ? { refit: this.refit } : {}),
+      ...(mission.aquatic && name === "You" ? { refit: this.refit, drive: this.drive } : {}),
       params: design && name === "You" ? designParams(design, { payload_mass: payload }) : makeParams({ system: { payload_mass: payload } }),
       strategy: strat,
       ambient,
@@ -440,7 +445,7 @@ export class Session {
     if (!this.mission.free && !p.finished) this.checkWarnings();
     // after a cut-out the mission ends when the drone hits the ground
     if (p.falling) return;
-    if (p.finished || (!this.mission.free && this.time >= this.mission.timeLimit)) {
+    if (p.finished || (!this.mission.free && this.time >= this.timeLimit)) {
       if (!p.finished) this.emit("timeout");
       this.finish();
     }
@@ -569,7 +574,7 @@ export class Session {
     if (this.done) return;
     this.done = true;
     let guard = 0;
-    const maxSteps = Math.round(this.mission.timeLimit === Infinity ? 0 : this.mission.timeLimit / DT);
+    const maxSteps = Math.round(this.timeLimit === Infinity ? 0 : this.timeLimit / DT);
     while (this.racers.some((r) => !r.isPlayer && (!r.drone.finished || r.drone.falling)) && guard++ < maxSteps) {
       for (const racer of this.racers) {
         if (racer.isPlayer) continue;
@@ -630,7 +635,7 @@ export class Session {
       bumps: -25 * p.bumps,
     } : delivered ? {
       delivery: 1000,
-      speed: Math.max(0, Math.round((this.mission.par - p.t) * 5)),
+      speed: Math.max(0, Math.round((this.par - p.t) * 5)),
       thermal: Math.round(Math.max(0, Math.min(40, minMargin)) * 10),
       cooling: Math.round(Math.max(0, coolingSaved) * 200),
       quiz: quizCorrect * 150,
@@ -654,7 +659,7 @@ export class Session {
       labChanges: this.labLog.length, ambient: this.ambient, payload: this.payload,
       // the water level: the refit, the dive and the rescue
       dive: this.diver ? {
-        refit: this.refit, entries: p.entries.map((e) => ({ ...e })), breaches: p.breaches.map((e) => ({ ...e })), maxDepth: p.maxDepth,
+        refit: this.refit, drive: this.drive, entries: p.entries.map((e) => ({ ...e })), breaches: p.breaches.map((e) => ({ ...e })), maxDepth: p.maxDepth,
         waterTime: p.waterTime, podDelivered: this.dive.podAt !== null, diverSafe: this.dive.safeAt !== null,
         divedAt: this.dive.divedAt, podAt: this.dive.podAt, safeAt: this.dive.safeAt, endMargins: p.margins().map((m) => ({ label: m.label, margin: m.margin })),
         // the pod hand-over (net force in water before and after) and the swim's peaks
@@ -665,7 +670,9 @@ export class Session {
         strategy: r.drone.strategy, peakMotor: r.drone.peak[2], peakEsc: r.drone.peak[1], coolingWh: r.drone.coolingEnergyWh, crash: r.drone.crash,
       })),
     };
-    result.stars = this.mission.stars.map((s) => ({ label: s.label, earned: !!s.test(result) }));
+    result.par = this.par;
+    result.timeLimit = this.timeLimit;
+    result.stars = this.mission.stars.map((s) => ({ label: s.resultLabel ? s.resultLabel(result) : s.label, earned: !!s.test(result) }));
     return result;
   }
 }

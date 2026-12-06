@@ -10,6 +10,9 @@ import { BRIDGES as PARIS_BRIDGES, SEINE } from "../locations/paris.js";
 import { PAD as ISLAND_PAD, DIVE as ISLAND_DIVE, CAVE, LANDING as BOAT_DECK } from "../locations/atlantis.js";
 import { DUBAI_AIR_TEMP } from "../physics/aquatic.js";
 
+// m:ss, for a par in seconds
+const fmtPar = (t) => `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, "0")}`;
+
 // ---------------------------------------------------------------- routes
 // Every route runs along the streets of its district (see the map's grid
 // in maps.js): gates sit on street centre lines, every turn is at an
@@ -673,8 +676,17 @@ export const MISSIONS = [
     // stick its motors pass 80 °C under water at 1:18; easing off as the
     // "Motors hot" line says, it finishes in 4:55. The fans and aluminium
     // kits finish like the standard one.
+    // Per drive (R5b, W20; measured 2026-12-04 with the propeller's advance
+    // ratio, W19, the same pilots and seeds, the fast-forward on): her props
+    // on the motors swim at most 0.89 m/s: quick 5:14-5:29 of sim time
+    // (3:05-3:17 of wall clock), sloppy 5:39-6:19; through the 5:1 water
+    // gear, 1.76 m/s: quick 3:10-3:41 (2:10-2:40), sloppy 3:37-4:55. Par:
+    // the quick pilot's slowest plus 9-11 s; the limit leaves the sloppy
+    // pilot over a minute.
     timeLimit: 360,
-    par: 210,
+    par: 230,
+    timeLimitBy: { direct: 450, geared: 360 },
+    parBy: { direct: 340, geared: 230 },
     brief: [
       "A cave diver is lost in the Cave of Poseidon, under drowned Atlantis. Hop off the island to the marker, drop into the sea, swim three quiz gates over the temple to the cave.",
       "Through the squeeze, up into the air pocket: land by the diver on the ledge to hand over the rescue pod. Drop back into the pool, out by the sea door, breach and land on the research boat.",
@@ -683,7 +695,7 @@ export const MISSIONS = [
     stars: [
       { label: "Get the pod to the diver and land on the boat", test: (r) => r.delivered },
       { label: "Keep the motors 10 °C under their limit", test: (r) => r.delivered && r.peakMargins.find((m) => m.label === "Motor").margin >= 10 },
-      { label: "Finish within 3:30", test: (r) => r.delivered && r.time <= 210 },
+      { label: "Finish within the par (3:50 gearbox, 5:40 same props)", resultLabel: (r) => `Finish within ${fmtPar(r.par)}`, test: (r) => r.delivered && r.time <= r.par },
     ],
   },
 ];

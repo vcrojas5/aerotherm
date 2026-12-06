@@ -26,7 +26,8 @@ from aerotherm_model.model import CoolingControl  # noqa: E402
 from aerotherm_model.parameters import SYSTEM  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
-KITS = {"filled": aq.REFIT, "unfilled": aq.REFIT_UNFILLED, "aluminium": aq.REFIT_ALUMINIUM, "fans": aq.REFIT_FANS}
+KITS = {"filled": aq.REFIT, "unfilled": aq.REFIT_UNFILLED, "aluminium": aq.REFIT_ALUMINIUM, "fans": aq.REFIT_FANS,
+        "geared": aq.REFIT_GEARED}
 
 
 def to_input(medium, inp):

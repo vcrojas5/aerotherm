@@ -22,12 +22,12 @@ import { makeControl } from "../src/physics/thermal.js";
 
 const rec = JSON.parse(readFileSync(new URL("./dive_inputs.json", import.meta.url)));
 const ref = JSON.parse(readFileSync(new URL("./dive_reference.json", import.meta.url)));
-const KITS = ["filled", "unfilled", "aluminium", "fans"];
+const KITS = ["filled", "unfilled", "aluminium", "fans", "geared"];
 
 // the game's thermal model for this recording (HybridDroneSim's makeAquaticModel call)
 function gameModel(r) {
   return A.makeAquaticModel({
-    P: makeParams({ system: r.system }), refit: A.REFITS[r.refit], sea: A.makeSea(r.sea), control: makeControl(r.control),
+    P: makeParams({ system: r.system }), refit: r.refit === "geared" ? A.REFIT_GEARED : A.REFITS[r.refit], sea: A.makeSea(r.sea), control: makeControl(r.control),
   });
 }
 
@@ -45,17 +45,20 @@ function replay(r) {
 
 const worst = { temp: 0, film: 0, energy: 0, rejected: 0, game: 0 };
 
-test("the recording covers the four kits and every kind of step the level makes", () => {
+test("the recording covers the four kits, the geared drive, and every kind of step the level makes", () => {
   assert.deepEqual(Object.keys(rec.kits).sort(), [...KITS].sort());
   for (const k of KITS) {
     const r = rec.kits[k];
-    assert.equal(r.status, "delivered", `${k}: the pilot finished the level`);
+    // unfilled potting on her props cooks under water even eased off (W19: her props draw 20+ A at
+    // any useful swim speed, more than its 0.83 K/W seal can shed in 33 °C water): recorded to its cut-out
+    if (k === "unfilled") { assert.equal(r.status, "overheated", "unfilled on her props: a cut-out under water"); assert.equal(r.failure.component, "Motor"); }
+    else assert.equal(r.status, "delivered", `${k}: the pilot finished the level`);
     const media = new Set(r.segs.map((s) => s[0]));
     for (const m of ["air", "water", "surface"]) assert.ok(media.has(m), `${k}: some ${m} steps`);
     const stopped = r.segs.some(([m, , i]) => m === "air" && (i === 0 || i?.throttle === 0));
     const cave = r.segs.some(([m, , i]) => m === "air" && i?.rh === 1);
     assert.ok(stopped, `${k}: the motors stopped in the air (bobbing up, or parked)`);
-    assert.ok(cave, `${k}: the cave's air pocket (saturated, at the sea temperature)`);
+    if (r.status === "delivered") assert.ok(cave, `${k}: the cave's air pocket (saturated, at the sea temperature)`);
   }
   assert.ok(KITS.some((k) => rec.kits[k].segs.some(([, , i]) => i?.pump > 0)), "the ballast pump runs in some dive");
 });

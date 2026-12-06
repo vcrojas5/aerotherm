@@ -138,19 +138,21 @@ describe("The water level in Chrome", { skip: SKIP, timeout: 20 * 60 * 1000 }, (
       if (r.state !== "play") break;
     }
     assert.ok(took, "the take-over was tried");
-    assert.ok(slow && slow.gate === 1 && /slowly/.test(slow.title) && /166\s*N/.test(slow.stat) && /OK/.test(slow.button), JSON.stringify(slow));
+    // (her props, the default drive: 40 N of drag at its 0.89 m/s top, W19)
+    assert.ok(slow && slow.gate === 1 && /slowly/.test(slow.title) && /40\s*N/.test(slow.stat) && /OK/.test(slow.button), JSON.stringify(slow));
     assert.equal(r.status, "delivered", JSON.stringify(r));
     assert.deepEqual(Object.keys(r.out.cards).sort(), ["0", "1", "2"], "a card for each of the three quiz gates");
     assert.deepEqual(r.out.ringHits, [], "a card covered its rings");
     for (const l of ["Depth", "Motor current", "Ballast B", "Throttle", "Altitude"]) assert.ok(r.out.labels.includes(l), `${l} in ${r.out.labels}`);
     assert.equal(r.out.camInRock, 0, `the chase camera went into rock or a ruin: ${JSON.stringify(r.out.rockAt)}`);
     // sim time as measured in Node; fewer seconds of play (each sample is 0.2 s of wall clock)
-    assert.ok(r.t > 180 && r.t < 235, `${r.t} s`);
+    // (her props: 5:14-5:29 of sim time, W19)
+    assert.ok(r.t > 300 && r.t < 345, `${r.t} s`);
     const wall = r.out.frames * 0.2;
     assert.ok(wall < r.t - 45, `played ${wall} s for ${r.t} s of flight`);
     // x6 played after the first gate, never before it, in the air or near a quiz ring
     assert.ok(r.out.ff > 20 && r.out.ffFrames > 20, `x6 tag seen ${r.out.ff} times`);
-    assert.match(r.out.ffText, /×6 faster than real · true top speed 1\.8 m\/s/);
+    assert.match(r.out.ffText, /×6 faster than real · true top speed 0\.89 m\/s/);
     assert.equal(r.out.ffBeforeFirstGate, 0);
     assert.equal(r.out.ffInAir, 0);
     assert.equal(r.out.ffInQuiz, 0);

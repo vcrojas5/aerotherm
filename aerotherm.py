@@ -3589,7 +3589,7 @@ if page == "04 / FIELD MANUAL":
 # 16A. FIELD MANUAL: THE WATER EXTENSION
 # ============================================================
 
-# The assumptions W1-W18 are read from the specification itself
+# The assumptions W1-W20 are read from the specification itself
 # (docs/aquatic_model.md §9), so the manual and the document cannot
 # drift apart; W17 and W18 are given here if the document predates them.
 
@@ -3617,7 +3617,8 @@ SWIM_ASSUMPTIONS = [
     ("SW1", "The sticks command a velocity through the same first-order autopilot as F6 (τ = 0.6 s)."),
     ("SW2", "Thrust acts only along the rotor axis, either way (fixed-pitch props, reversible 3D-mode ESCs); "
             "to swim the drone pitches the axis toward horizontal, as the Loon Copter does [A1]. Drag is "
-            "quadratic in body axes; flat out it swims at 1.8 m/s, current-limited at 30 A."),
+            "quadratic in body axes; flat out on its own props it swims at 0.89 m/s (the props' advance ratio "
+            "and the 30 A limit, W19), 2.2 m/s through the geared drive (W20)."),
     ("SW3", "Geometry from the gear bottom: buoyancy, added mass and drag grow over the 0.24 m wetted span; "
             "the motors are cut 0.05 m above the water and restart once the props are 0.19 m deep (W8)."),
     ("SW4", "The piston-tank pump moves 20 ml/s (estimate), only with its inlet wet."),
@@ -3632,7 +3633,7 @@ SWIM_ASSUMPTIONS = [
 
 def water_assumptions():
 
-    """W1-W18 as (id, assumption, justification, effect) rows."""
+    """W1-W20 as (id, assumption, justification, effect) rows."""
 
     rows = {}
     path = ROOT / "docs" / "aquatic_model.md"
@@ -3674,7 +3675,7 @@ def water_reference_cases():
     n_air = 4825.0
     rpm_w = n_air * math.sqrt(SYSTEM.air_density / w["rho"])
     hold = aq.steady_water(aq.WaterInput(4.43))
-    steady = {v: aq.steady_water(aq.swim(v)) for v in (0.5, 1.0)}
+    steady = {v: aq.steady_water(aq.swim(v)) for v in (0.5, 0.8)}
     sprint = aq.steady_water(aq.WaterInput(aq.max_water_thrust()))
 
     cool = aq.simulate_hybrid([("water", 140.0, aq.WaterInput(0.0))], initial=[33.0, 85.0, 80.0, 81.0],
@@ -3714,7 +3715,7 @@ def water_reference_cases():
          f"(motor steady at {hold['motor_C']:.1f} °C)"),
         ("RC-4", "Steady motor / ESC in 33 °C water, filled potting",
          f"0.5 m/s {steady[0.5]['motor_C']:.1f} / {steady[0.5]['esc_C']:.1f} °C; "
-         f"1.0 m/s {steady[1.0]['motor_C']:.1f} / {steady[1.0]['esc_C']:.1f} °C; "
+         f"0.8 m/s {steady[0.8]['motor_C']:.1f} / {steady[0.8]['esc_C']:.1f} °C; "
          f"30 A {sprint['motor_C']:.1f} / {sprint['esc_C']:.1f} °C"),
         ("RC-5", "Cool-down in the sea, props stopped",
          f"motor 80 → 45 °C in {to45:.1f} s; ESC 85 → 45 °C in {esc45:.1f} s"),
@@ -3870,7 +3871,7 @@ if page == "04 / FIELD MANUAL":
     )
 
     st.markdown(
-        "### Water assumptions W1–W18"
+        "### Water assumptions W1–W20"
     )
 
     st.table(
@@ -4656,7 +4657,7 @@ if page == DIVE_PAGE:
 
         swim_v = c3.slider(
             "Swim speed (m/s)",
-            0.0, 1.5,
+            0.0, 0.9,          # her props direct reach 0.97 m/s at most (W19)
             float(ss.dive_cfg["swim_v"]),
             step=0.05,
             key="dive_swim_v"
@@ -5324,7 +5325,7 @@ if page == DIVE_PAGE:
     )
 
     st.caption(
-        "Model: aerotherm_model/aquatic.py (assumptions W1–W18 in the "
+        "Model: aerotherm_model/aquatic.py (assumptions W1–W20 in the "
         "Field Manual). Logged once a second by SciPy's solve_ivp; the "
         "game's water level runs the same model in JavaScript."
     )

@@ -32,9 +32,11 @@ for (const m of FLIGHTS.filter((x) => !SPECIAL.includes(x.id))) {
         // (Dinner Rush: the leg out of the drive-in threads the giant donut's
         // hole; the quick pilot may clip its rim once on a seed, never a wall;
         // Atlantis Rescue: once, the air pocket's low dome or a firm drop into its pool)
-        if (name === "quick") assert.ok(r.bumps <= (m.id === "dinner-rush" || m.id === "deep-dive" ? 1 : 0), `${name}/${seed} bumps ${r.bumps}`);
+        // (Atlantis on her props, W19: up to twice, crawling through the squeeze at 0.9 m/s)
+        if (name === "quick") assert.ok(r.bumps <= (m.id === "dinner-rush" ? 1 : m.id === "deep-dive" ? 2 : 0), `${name}/${seed} bumps ${r.bumps}`);
         else assert.ok(r.bumps <= 8, `${name}/${seed} bumps ${r.bumps}`);
-        assert.ok(r.time < m.timeLimit * 0.75, `${name}/${seed} took ${r.time} s of ${m.timeLimit}`);
+        // (the limit is the session's: on the water level it is the drive's; her props there: within 85 %)
+        assert.ok(r.time < r.timeLimit * (m.id === "deep-dive" ? 0.85 : 0.75), `${name}/${seed} took ${r.time} s of ${r.timeLimit}`);
       }
     }
   });
@@ -48,11 +50,12 @@ test("every level is a short, dense flight: 1 to about 4 minutes for a quick pil
     // First Delivery (the first hop) and Street Race (one lap) take about
     // 2 minutes; the San Francisco relay (1.4 km and its pickup) about 2:35;
     // Dinner Rush (four orders, 2.1 km) a little over 4 (measured 4:22).
-    // Atlantis Rescue, compacted, about 3:32 (2:33 on the wall clock with its
-    // fast-forward): 0.13 km in the air, 0.2 km swum at most 1.8 m/s (the
-    // motors' 30 A, pitched over with the props flat on to the flow,
-    // physics/swim.js) and 68 m at the diver's scooter speed (test/dive.test.js)
-    const cap = { "dinner-rush": 290 }[m.id] ?? 240;
+    // Atlantis Rescue: 0.13 km in the air, 0.2 km swum (at most 0.89 m/s on her
+    // props, 1.76 m/s through the gearbox: pitched over with the props flat on
+    // to the flow, physics/swim.js) and 68 m at the diver's scooter speed
+    // Atlantis on her props (the default drive) swims at most 0.89 m/s (W19, the propeller's advance
+    // ratio): about 5:20 of sim time, 3:10 on the wall clock; through the gearbox, about 3:20
+    const cap = { "dinner-rush": 290, "deep-dive": 340 }[m.id] ?? 240;
     assert.ok(r.time > (["first-delivery", "street-race"].includes(m.id) ? 60 : 90) && r.time < cap, `${m.id}: ${r.time} s`);
   }
 });

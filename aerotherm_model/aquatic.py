@@ -153,6 +153,8 @@ class MotorCircuitParameters:
     stator_height: float = 0.014         # m [A15]
     ct_factor: float = 1.0               # k_CT in [0.73, 1] (W4) [A1]
     calibrated: bool = True              # k_cal from continuity (W5); False: datasheet only
+    j_zero: float = 0.40                 # advance ratio of zero thrust, 15x5 prop (W19) [A37]
+    cq_drop: float = 0.55                # fraction of C_Q lost at j_zero (W19) [A37]
 
 
 CIRCUIT = MotorCircuitParameters()
@@ -202,12 +204,36 @@ class RefitParameters:
     pod_volume: float = 0.002367           # m^3, closes neutral buoyancy (§5.2)
     film_thickness: float = 1.0e-4         # m (W16), range 0.05-0.2 mm
     film_density: float = 1000.0           # kg/m^3, nominal (W16)
+    drive: str = "direct"                  # "direct": her props on the motors | "geared": R5b two-speed gearbox (W20)
+    gear_ratio: float = 1.0                # water gear, motor turns per prop turn (W20)
+    gear_eta_water: float = 1.0            # water gear's efficiency (W20) [A38]
+    gear_eta_air: float = 1.0              # direct (air) path's efficiency (W20) [A38]
+    gearbox_mass: float = 0.0              # kg per motor [A38]
+    servo_mass: float = 0.0                # kg per unit, the swivel servo (estimate, W20)
 
 
 REFIT = RefitParameters(name="refit, filled potting")
 REFIT_UNFILLED = replace(REFIT, name="refit, unfilled potting", potting="unfilled")
 REFIT_FANS = replace(REFIT, name="refit, IP68 fans kept", fans=True)
 REFIT_ALUMINIUM = replace(REFIT, name="refit, aluminium hull", hull="aluminium")
+# R5b: the two-speed gearbox drive (W20), on any kit: with_drive(kit, "geared")
+GEARED = dict(drive="geared", gear_ratio=5.0, gear_eta_water=0.787, gear_eta_air=0.949,
+              gearbox_mass=0.045, servo_mass=0.040)
+
+
+def with_drive(refit, drive):
+    """The kit with her props on the motors ("direct") or the R5b gearbox drive ("geared")."""
+    if drive == "direct":
+        return replace(refit, drive="direct", gear_ratio=1.0, gear_eta_water=1.0, gear_eta_air=1.0,
+                       gearbox_mass=0.0, servo_mass=0.0)
+    if drive == "geared":
+        if refit.hull == "none":
+            raise ValueError("Her unchanged drone has no water drive.")
+        return replace(refit, **GEARED)
+    raise ValueError(f"Unknown drive: {drive!r} (expected 'direct' or 'geared')")
+
+
+REFIT_GEARED = with_drive(replace(REFIT, name="refit, geared drive"), "geared")
 NONE = RefitParameters(
     name="her drone, unchanged", potting="none", fans=True, hull="none",
     ballast=False, film_thickness=0.0,
@@ -222,6 +248,7 @@ class WaterInput:
     speed: float = 0.0        # m/s through the water (sink forced flow)
     depth: float = 0.2        # m, prop depth (cavitation number only)
     pump: float = 0.0         # fraction of the step the ballast pump runs, 0-1 (W17)
+    advance: float = None     # m/s of water into the props along their axis (W19); None: speed
 
 
 @dataclass(frozen=True)
@@ -587,23 +614,76 @@ def coefficients(circuit=CIRCUIT, system=SYSTEM, battery=BATTERY, motor=MOTOR, e
     return c
 
 
-def max_water_thrust(circuit=CIRCUIT, system=SYSTEM, motor=MOTOR, esc=ESC):
-    """Thrust per motor at the continuous current limit (§4.4) [N]."""
+def _prop_speed(thrust, rho, D, ct, advance, j_zero):
+    """Prop turns per second for a thrust T at an axial inflow V (W19):
+    T = k_CT C_T rho n^2 D^4 (1 - J/J0), J = V/(nD), so
+    a n^2 - b n - T = 0 with a = k_CT C_T rho D^4, b = a V/(J0 D)."""
+    a = ct * rho * D**4
+    b = a * max(0.0, advance) / (j_zero * D)
+    return (b + math.sqrt(b * b + 4 * a * thrust)) / (2 * a)
+
+
+def max_water_thrust(circuit=CIRCUIT, system=SYSTEM, motor=MOTOR, esc=ESC, speed=0.0, refit=None,
+                     battery=BATTERY, T_m=None):
+    """
+    Most thrust per motor in water at an axial inflow `speed` [N] (§4.4,
+    W19, W20): the prop speed n is raised until the motor reaches its
+    30 A continuous current or its supply voltage (duty 1), whichever
+    first; the thrust there is k_CT C_T rho n^2 D^4 (1 - J/J0).
+
+    Direct drive at rest this is the §4.4 41.5 N (the current binds at
+    287 rpm, duty 13 %). Through the water gear (R5b) the motor turns G
+    times faster at 1/(G eta) of the torque, so the voltage can bind
+    first. T_m: copper temperature for the voltage check (default: the
+    motor's limit, the worst case).
+    """
+    rho = seawater(DUBAI.sea_temp, DUBAI.salinity)["rho"]
     prop = propeller_coefficients(system, motor, esc)
-    q_per_t = prop["CQ"] / (circuit.ct_factor * prop["CT"]) * system.propeller_diameter
-    return (circuit.max_current - circuit.no_load_current) * torque_constant(motor) / q_per_t
+    D = system.propeller_diameter
+    ct = circuit.ct_factor * prop["CT"]
+    G = 1.0 if refit is None else refit.gear_ratio
+    eta = 1.0 if refit is None else refit.gear_eta_water
+    Kt = torque_constant(motor)
+    T_m = motor.temp_limit if T_m is None else T_m
+    R = circuit.resistance * (1 + circuit.temp_coefficient * (T_m - circuit.reference_temp))
+    V = max(0.0, speed)
+
+    def ok(n):
+        J = V / (n * D)
+        Q = prop["CQ"] * (1 - circuit.cq_drop * min(J, circuit.j_zero) / circuit.j_zero) * rho * n**2 * D**5
+        I = Q / (G * eta * Kt) + circuit.no_load_current
+        return I <= circuit.max_current and (2 * math.pi * n * G * Kt + I * R) <= battery.voltage
+
+    lo, hi = 1e-6, 1.0
+    while ok(hi):
+        hi *= 2
+    for _ in range(80):
+        mid = 0.5 * (lo + hi)
+        lo, hi = (mid, hi) if ok(mid) else (lo, mid)
+    n = lo
+    return max(0.0, ct * rho * n**2 * D**4 * (1 - V / (n * D) / circuit.j_zero))
 
 
 def propeller_operating_point(thrust, rho, T_m=25.0, circuit=CIRCUIT, system=SYSTEM, battery=BATTERY,
-                              motor=MOTOR, esc=ESC, fan=FAN, heatsink=HEATSINK, prop=None, cal=None):
+                              motor=MOTOR, esc=ESC, fan=FAN, heatsink=HEATSINK, prop=None, cal=None,
+                              speed=0.0, gear_ratio=1.0, gear_eta=1.0):
     """
     Per-motor operating point for a thrust T [N] in a fluid of density
     rho (§4.4). Works in air too, to show the similarity laws (RC-2):
 
-        n = sqrt(T / (k_CT C_T rho D^4)),   Q = C_Q / (k_CT C_T) D T
-        I_m = Q / K_t + I_0,                V_emf = omega K_t
-        Q_m = k_cal [I_m^2 R(T_m) + I_0 V_emf],  Q_e = R_esc I_m^2  (W13)
-        P_branch = Q omega + Q_m + Q_e
+        J = V/(nD),  T = k_CT C_T rho n^2 D^4 (1 - J/J0)            (W19)
+        Q = C_Q (1 - c_q J/J0) rho n^2 D^5                           (W19)
+        motor: omega_m = G omega,  Q_m = Q/(G eta)                   (W20)
+        I_m = Q_m / K_t + I_0,              V_emf = omega_m K_t
+        Q_m,heat = k_cal [I_m^2 R(T_m) + I_0 V_emf],  Q_e = R_esc I_m^2  (W13)
+        P_branch = Q_m omega_m + Q_m,heat + Q_e
+
+    V is the water's axial speed into the prop (the drone's speed along
+    its thrust; 0 at rest, the §4.4 static case: Q = C_Q/(k_CT C_T) D T,
+    unchanged). G = 1, eta = 1 is her motor on her prop (direct drive);
+    the geared drive's loss (1 - eta) Q_m omega_m leaves at the flooded
+    gearbox to the sea, so it is in the shaft power (work leaving the
+    nodes), reported as gear_loss_W.
 
     The ESC is assumed to commutate and control torque down to about
     50 rpm (sensored or FOC, W7); the rpm is reported for that check.
@@ -620,19 +700,22 @@ def propeller_operating_point(thrust, rho, T_m=25.0, circuit=CIRCUIT, system=SYS
         cal = c_ if cal is None else cal
     D = system.propeller_diameter
     ct = circuit.ct_factor * prop["CT"]
-    n = math.sqrt(thrust / (ct * rho * D**4))
+    driven = thrust > 0
+    n = _prop_speed(thrust, rho, D, ct, speed, circuit.j_zero) if driven else 0.0
+    J = max(0.0, speed) / (n * D) if driven else 0.0
     omega = 2 * math.pi * n
     Kt = torque_constant(motor)
-    Q = prop["CQ"] / ct * D * thrust
-    driven = thrust > 0
-    I_m = Q / Kt + (circuit.no_load_current if driven else 0.0)
+    Q = prop["CQ"] * (1 - circuit.cq_drop * J / circuit.j_zero) * rho * n**2 * D**5
+    Qm = Q / (gear_ratio * gear_eta)
+    omega_m = omega * gear_ratio
+    I_m = Qm / Kt + (circuit.no_load_current if driven else 0.0)
     if I_m > circuit.max_current + 1e-9:
         raise ValueError(
             f"Thrust {thrust:.2f} N needs {I_m:.1f} A, over the motor's "
             f"{circuit.max_current:.0f} A continuous rating.")
     R = circuit.resistance * (1 + circuit.temp_coefficient * (T_m - circuit.reference_temp))
-    V_emf = omega * Kt
-    shaft = Q * omega
+    V_emf = omega_m * Kt
+    shaft = Qm * omega_m
     q_m = cal["k_cal"] * (I_m**2 * R + circuit.no_load_current * V_emf) if driven else 0.0
     q_e = cal["R_esc"] * I_m**2
     p = shaft + q_m + q_e
@@ -640,7 +723,8 @@ def propeller_operating_point(thrust, rho, T_m=25.0, circuit=CIRCUIT, system=SYS
         thrust_N=thrust, rpm=60 * n, omega=omega, torque_Nm=Q, phase_current_A=I_m,
         back_emf_V=V_emf, shaft_W=shaft, motor_heat_W=q_m, esc_heat_W=q_e,
         branch_power_W=p, duty=(V_emf + I_m * R) / battery.voltage,
-        electrical_rpm=60 * n * circuit.pole_pairs, tip_speed=math.pi * D * n,
+        electrical_rpm=60 * n * gear_ratio * circuit.pole_pairs, tip_speed=math.pi * D * n,
+        advance_ratio=J, motor_rpm=60 * n * gear_ratio, gear_loss_W=shaft - Q * omega, prop_W=Q * omega,
     )
 
 
@@ -856,9 +940,41 @@ def her_rates(y, throttle, control, system=SYSTEM, battery=BATTERY, motor=MOTOR,
     return model.rates(y, throttle, control, system, battery, motor, esc, fan, heatsink)
 
 
+def geared_air_throttle(throttle, refit=REFIT, system=SYSTEM):
+    """
+    The throttle on her table whose electrical power drives her prop
+    through the geared drive's direct path (W20): the same thrust needs
+    the motor to give P_shaft / eta_air, so P(thr_eff) = P(thr) / eta_air
+    (her ESC and motor efficiencies unchanged). Direct drive: unchanged.
+    Above her table (thr_eff > 1) the thrust is not available: raises.
+    """
+    if throttle == MOTORS_STOPPED or refit.gear_eta_air >= 1.0:
+        return throttle
+    target = model.propulsion(throttle, system)[0] / refit.gear_eta_air
+    if target > POWER_DATA[-1] + 1e-9:
+        raise ValueError("That thrust is beyond her motor data through the gearbox.")
+    return float(np.interp(target, POWER_DATA, THROTTLE_DATA))
+
+
+def geared_max_throttle(refit=REFIT):
+    """Her throttle whose thrust the geared drive can still give at full power (W20)."""
+    if refit.gear_eta_air >= 1.0:
+        return THROTTLE_DATA[-1]
+    return float(np.interp(POWER_DATA[-1] * refit.gear_eta_air, POWER_DATA, THROTTLE_DATA))
+
+
 def _rates_air(y, throttle, control, refit, sea, system, battery, motor, esc, fan, heatsink, rh=None):
     ctrl = control if refit.fans else PASSIVE   # R2: no fans, her passive branch
-    r = her_rates(y[:4], throttle, ctrl, system, battery, motor, esc, fan, heatsink)
+    thr_eff = geared_air_throttle(throttle, refit, system)
+    r = her_rates(y[:4], thr_eff, ctrl, system, battery, motor, esc, fan, heatsink)
+    if thr_eff != throttle:
+        # her rates at the motor's real power; the thrust and rpm are the
+        # prop's (the gear loss, P_shaft (1/eta - 1), leaves at the gearbox
+        # to the air with the shaft work; her motor convection is taken at
+        # the effective point, 1-2 % more rpm: slightly optimistic, W20)
+        p0, thrust0, rpm0 = model.propulsion(throttle, system)
+        r = dict(r, throttle=throttle, thrust_N=thrust0, rpm=rpm0,
+                 gear_loss_W=system.n_motors * (r["branch_power_W"] - p0) * esc.efficiency * motor.efficiency)
     Tb, Te, Tm, Th = (float(v) for v in y[:4])
     Ta = system.ambient_temp
     film_m, film_s = _films(y)
@@ -891,6 +1007,7 @@ def _rates_air(y, throttle, control, refit, sea, system, battery, motor, esc, fa
         hull_conductance("air", refit, sea, system, battery),
         r["motor_conductance_W_K"] if R_seal == 0 else 1 / (R_seal + 1 / r["motor_conductance_W_K"]),
         None))
+    out["gear_loss_W"] = r.get("gear_loss_W", 0.0)
     return out
 
 
@@ -919,6 +1036,9 @@ def _common_new_keys(medium, T_motor_env, T_sink_env, Ts, R_seal, sens_m, lat_m,
         cavitation_number=np.nan,
         swim_speed_m_s=0.0,
         sink_conductance_W_K=np.nan,
+        advance_ratio=np.nan,
+        motor_rpm=np.nan,
+        gear_loss_W=0.0,
     )
     if op is not None:
         keys.update(op)
@@ -932,7 +1052,9 @@ def _rates_water(y, wi, refit, sea, system, battery, motor, esc, fan, heatsink, 
     Tw = sea.sea_temp
     G_batt = hull_conductance("water", refit, sea, system, battery)
     op = water_propulsion(wi.thrust, Tm, sea, circuit=circuit, system=system, battery=battery, motor=motor,
-                          esc=esc, fan=fan, heatsink=heatsink)
+                          esc=esc, fan=fan, heatsink=heatsink,
+                          speed=wi.speed if wi.advance is None else wi.advance,
+                          gear_ratio=refit.gear_ratio, gear_eta=refit.gear_eta_water)
     p = op["branch_power_W"]
     p_prop = system.n_motors * p
     I = p_prop / battery.voltage            # fans stopped in water (R2b), none in R2
@@ -944,7 +1066,8 @@ def _rates_water(y, wi, refit, sea, system, battery, motor, esc, fan, heatsink, 
     A = motor_lateral_area(motor)
 
     def conv(T_s):
-        return motor_convection_water(op["rpm"], wi.thrust, T_s, sea, system, motor)
+        # the outrunner's can turns at the motor's speed: G x the prop's through the gear (W20)
+        return motor_convection_water(op["motor_rpm"], wi.thrust, T_s, sea, system, motor)
 
     if R_seal == 0:
         Ts = Tm
@@ -997,7 +1120,9 @@ def _rates_water(y, wi, refit, sea, system, battery, motor, esc, fan, heatsink, 
         1 / (R_seal + 1 / (c["h"] * A)),
         dict(phase_current_A=op["phase_current_A"], torque_Nm=op["torque_Nm"], back_emf_V=op["back_emf_V"],
              duty=op["duty"], cavitation_number=cavitation_number(op["rpm"], wi.depth, sea, system),
-             swim_speed_m_s=wi.speed, sink_conductance_W_K=sink["conductance"])))
+             swim_speed_m_s=wi.speed, sink_conductance_W_K=sink["conductance"],
+             advance_ratio=op["advance_ratio"], motor_rpm=op["motor_rpm"],
+             gear_loss_W=system.n_motors * op["gear_loss_W"])))
     return out
 
 
@@ -1323,7 +1448,8 @@ def steady_water(wi, refit=REFIT, sea=DUBAI, system=SYSTEM, motor=MOTOR, esc=ESC
 
     Tm = _bisect_increasing(motor_balance, Tw - 1.0, Tw + 400.0)
     op = water_propulsion(wi.thrust, Tm, sea, circuit=circuit, system=system, motor=motor, esc=esc,
-                          heatsink=heatsink)
+                          heatsink=heatsink, speed=wi.speed if wi.advance is None else wi.advance,
+                          gear_ratio=refit.gear_ratio, gear_eta=refit.gear_eta_water)
     q_e = op["esc_heat_W"]
     Th = _bisect_increasing(
         lambda T: sink_convection_water(T, wi.speed, sea, system, heatsink)["conductance"] * (T - Tw) - q_e,
@@ -1354,6 +1480,7 @@ def refit_mass(refit=REFIT, system=SYSTEM, battery=BATTERY, esc=ESC, fan=FAN, he
         m += tube + 2 * refit.flange_mass + refit.end_cap_mass + refit.penetrator_mass
     if refit.ballast:
         m += refit.ballast_mass
+    m += system.n_motors * (refit.gearbox_mass + refit.servo_mass)      # R5b (W20)
     return m + water
 
 
@@ -1367,6 +1494,9 @@ def outside_solids_volume(refit=REFIT, system=SYSTEM, heatsink=HEATSINK):
          + system.mounting_mass / 2000.0)
     if refit.ballast:
         v += refit.ballast_mass / 2000.0
+    # R5b (W20): flooded gearbox (steel and plastic gears, 4000 kg/m^3) and
+    # sealed servo (1800 kg/m^3), estimates
+    v += system.n_motors * (refit.gearbox_mass / 4000.0 + refit.servo_mass / 1800.0)
     return v
 
 
@@ -1416,10 +1546,20 @@ def added_mass(refit=REFIT, sea=DUBAI, Ca=0.5):
     return Ca * seawater(sea.sea_temp, sea.salinity)["rho"] * displaced_volume(refit)
 
 
-def max_swim_speed(sea=DUBAI, system=SYSTEM, CdA=0.05, circuit=CIRCUIT):
-    """All motors at the current limit, thrust horizontal (§5.4) [m/s]."""
-    return math.sqrt(2 * system.n_motors * max_water_thrust(circuit, system)
-                     / (seawater(sea.sea_temp, sea.salinity)["rho"] * CdA))
+def max_swim_speed(sea=DUBAI, system=SYSTEM, CdA=0.05, circuit=CIRCUIT, refit=None):
+    """All motors flat out, thrust along the motion (§5.4, W19) [m/s]: the
+    speed where n T_max(V) (the props' thrust falls as the water comes in
+    faster, W19) meets the drag 1/2 rho CdA V^2. CdA 0.05: a level body
+    (§5.4); the game's swim pitches the props flat on, 0.10 (SW2)."""
+    rho = seawater(sea.sea_temp, sea.salinity)["rho"]
+    lo, hi = 0.0, 10.0
+    for _ in range(80):
+        v = 0.5 * (lo + hi)
+        if system.n_motors * max_water_thrust(circuit, system, speed=v, refit=refit) >= 0.5 * rho * CdA * v * v:
+            lo = v
+        else:
+            hi = v
+    return lo
 
 
 def entry_impact(speed, radius, mass, sea=DUBAI, system=SYSTEM):
@@ -1438,9 +1578,11 @@ def hover_throttle(mass, system=SYSTEM):
     return float(np.interp(kgf, THRUST_DATA, THROTTLE_DATA))
 
 
-def thrust_to_weight(mass, system=SYSTEM):
-    """Maximum published static thrust over weight."""
-    return system.n_motors * THRUST_DATA[-1] * system.newtons_per_kgf / (mass * system.gravity)
+def thrust_to_weight(mass, system=SYSTEM, refit=None):
+    """Maximum published static thrust over weight (through the geared
+    drive's direct path, W20: the thrust at geared_max_throttle)."""
+    top = THRUST_DATA[-1] if refit is None else float(np.interp(geared_max_throttle(refit), THROTTLE_DATA, THRUST_DATA))
+    return system.n_motors * top * system.newtons_per_kgf / (mass * system.gravity)
 
 
 def spin_up_torque(rpm, sea=DUBAI, system=SYSTEM, motor=MOTOR, esc=ESC):
