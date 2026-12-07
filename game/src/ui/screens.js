@@ -17,7 +17,9 @@ import { LESSONS } from "../sim/lessons.js";
 import { mountWidget, widgetNote } from "./widgets.js";
 import { mountHangar3D } from "./hangar3d.js";
 import { mountSinkView } from "./sinkView3d.js";
-import { ROADMAP, MAP_SVG, unlockedIds, pinHead, legPath, LANDMARKS } from "./roadmap.js";
+import { ROADMAP, MAP_SVG, unlockedIds, pinHead, legPath, LANDMARKS, CHALLENGE_PINS, challengeOpen } from "./roadmap.js";
+import { challengeById } from "../sim/missions.js";
+import { mountMurreSprint } from "./murreRace.js";
 import { icon, medallion, ICON_PATHS } from "./icons.js";
 import { flightCsv, csvFilename } from "../sim/export.js";
 import * as classboard from "../net/classboard.js";
@@ -28,6 +30,7 @@ import { openTestLab } from "./labSim.js";
 import { playDidYouKnow } from "./cutscene.js";
 import { needsRefit, refitFlightOptions } from "../sim/refit.js";
 import { mountRefit3D } from "./refit3d.js";
+import { mountDroneSelect } from "./droneSelect.js";
 import { diveFailureDetail } from "../sim/diveTelemetry.js";
 import { KIT_LABEL, DRIVE_LABEL, birdCompare } from "../sim/refit.js";
 
@@ -202,7 +205,9 @@ export class Screens {
     const open = unlockedIds(stars, progress.unlockAll());
     // the next stop: the first open delivery not yet delivered
     const next = ROADMAP.find((r) => open.has(r.id) && stars(r.id) === 0) ?? ROADMAP[0];
-    const sel = ROADMAP.find((r) => r.id === selectId) ?? next;
+    // a side challenge's pin selected: its own card (Screens.challengeCard)
+    const selC = CHALLENGE_PINS.find((c) => c.id === selectId) ?? null;
+    const sel = selC ? next : ROADMAP.find((r) => r.id === selectId) ?? next;
     // the route is lit as far as you have travelled, dim beyond; a little
     // drone flies the leg into the next stop
     const reach = ROADMAP.reduce((n, r, i) => (open.has(r.id) ? i : n), 0);
@@ -221,7 +226,7 @@ export class Screens {
       const ny = up ? hy - 36 : hy + 42;            // city name
       const sy = up ? hy - 55 : hy + 60;            // stars
       const m0 = MISSIONS.find((m) => m.id === r.id);
-      return `<g class="rm-pin ${done ? "done" : ""} ${locked ? "locked" : ""} ${r === next ? "next" : ""} ${r === sel ? "sel" : ""}" data-id="${r.id}" tabindex="0" role="button" aria-label="${i + 1}. ${r.city}: ${m0?.title ?? r.id}, ${locked ? "locked" : `${st} of 3 stars`}">
+      return `<g class="rm-pin ${done ? "done" : ""} ${locked ? "locked" : ""} ${r === next ? "next" : ""} ${r === sel && !selC ? "sel" : ""}" data-id="${r.id}" tabindex="0" role="button" aria-label="${i + 1}. ${r.city}: ${m0?.title ?? r.id}, ${locked ? "locked" : `${st} of 3 stars`}">
         ${stem ? `<line class="rm-stem" x1="${r.x}" y1="${r.y}" x2="${hx}" y2="${hy}"/>` : ""}
         <circle class="rm-city" cx="${r.x}" cy="${r.y}" r="4.5"/>
         ${r === next ? `<circle class="rm-pulse" cx="${hx}" cy="${hy}" r="32"/>` : ""}
@@ -232,6 +237,20 @@ export class Screens {
           : `<text x="${hx + 20}" y="${hy - 14.2}" class="rm-num">${i + 1}</text>`}</g>
         <text x="${hx}" y="${ny}" class="rm-name">${r.city}</text>
         ${locked ? "" : `<text x="${hx}" y="${sy}" class="rm-stars">${[0, 1, 2].map((k) => `<tspan class="${k < st ? "on" : ""}">★</tspan>`).join("")}</text>`}
+      </g>`;
+    }).join("");
+    // the challenge pins: a different head (gold ring), no number, off the route
+    const cpins = CHALLENGE_PINS.map((r) => {
+      const st = stars(r.id), locked = !challengeOpen(r.id, stars, progress.unlockAll());
+      const [hx, hy] = pinHead(r), c0 = challengeById(r.id);
+      return `<g class="rm-cpin ${st > 0 ? "done" : ""} ${locked ? "locked" : ""} ${r === selC ? "sel" : ""}" data-id="${r.id}" tabindex="0" role="button" aria-label="Challenge, ${r.city}: ${c0.title}, ${locked ? "locked" : `${st} of 3 stars`}">
+        <line class="rm-stem" x1="${r.x}" y1="${r.y}" x2="${hx}" y2="${hy}"/>
+        <circle class="rm-city" cx="${r.x}" cy="${r.y}" r="4.5"/>
+        <circle class="rm-head" cx="${hx}" cy="${hy}" r="25"/>
+        <path class="rm-ico" transform="translate(${hx - 14.4} ${hy - 14.4}) scale(1.2)" d="${LANDMARKS[r.icon]}"/>
+        ${locked ? `<g class="rm-badge"><circle cx="${hx + 20}" cy="${hy - 19}" r="11"/><path class="rm-lock" transform="translate(${hx + 20 - 7.2} ${hy - 19 - 7.6}) scale(0.6)" d="${ICON_PATHS.lock}"/></g>` : ""}
+        <text x="${hx}" y="${hy + 42}" class="rm-name">${c0.title}</text>
+        ${locked ? "" : `<text x="${hx}" y="${hy + 60}" class="rm-stars">${[0, 1, 2].map((k) => `<tspan class="${k < st ? "on" : ""}">★</tspan>`).join("")}</text>`}
       </g>`;
     }).join("");
     const m = MISSIONS.find((x) => x.id === sel.id);
@@ -250,9 +269,10 @@ export class Screens {
           ${MAP_SVG}
           ${legs}
           ${pins}
+          ${cpins}
           ${flyer}
         </svg>
-        <div class="rm-card">
+        ${selC ? this.challengeCard(selC, stars) : `<div class="rm-card">
           <div class="rm-kicker">Delivery ${ROADMAP.indexOf(sel) + 1} of ${ROADMAP.length} · ${m.title}</div>${ftTag(m)}
           <h2>${sel.place}</h2>
           <p class="rm-goal">${sel.goal}</p>
@@ -268,10 +288,10 @@ export class Screens {
             ? `<div class="rm-locked">${icon("lock", "ico")}<span>Deliver in <b>${before.city}</b> first to unlock this one.</span></div>
           <button class="btn primary rm-fly" data-a="go-next" autofocus>Go to delivery ${ROADMAP.indexOf(next) + 1}</button>`
             : `<button class="btn primary rm-fly" data-a="begin" autofocus>Begin</button>`}
-        </div>
+        </div>`}
       </div>
 `, "roadmap-sheet");
-    el.querySelectorAll(".rm-pin").forEach((g) => {
+    el.querySelectorAll(".rm-pin, .rm-cpin").forEach((g) => {
       const pick = () => this.roadmap(g.dataset.id);
       g.addEventListener("click", pick);
       g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
@@ -279,8 +299,51 @@ export class Screens {
     el.querySelector('[data-a="back"]').addEventListener("click", () => this.menu());
     this.wireToolbar(el, () => this.roadmap(sel.id));
     el.querySelector('[data-a="begin"]')?.addEventListener("click", () => this.begin(m));
+    el.querySelector('.rm-challenge [data-a="sprint"]')?.addEventListener("click", () => this.murreSprint(selC.id));
     el.querySelector('[data-a="go-next"]')?.addEventListener("click", () => this.roadmap(next.id));
     this.wireTabs(el);
+  }
+
+  // A side challenge's card on the map (the Murre Sprint): what it is, its
+  // stars, and Begin; locked until the delivery it follows is delivered.
+  challengeCard(pin, stars) {
+    const c = challengeById(pin.id), open = challengeOpen(pin.id, stars, progress.unlockAll());
+    const after = ROADMAP.find((r) => r.id === c.after);
+    const got = stars(c.id);
+    return `<div class="rm-card rm-challenge">
+          <div class="rm-kicker">Challenge · ${c.title}</div>
+          <h2>${pin.place}</h2>
+          <p class="rm-goal">${pin.goal}</p>
+          <div class="rm-chips">
+            <span class="chipx">${icon("wave", "ico")} ${c.sea.sea_temp} °C sea</span>
+            <span class="chipx">${c.distance} m, ${c.depth} m down</span>
+            <span class="chipx">vs a murre, ${c.birdTime.toFixed(2)} s</span>
+          </div>
+          <ul class="rm-goals">${c.stars.map((g, k) => `<li class="${k < got ? "got" : ""}"><span class="st">★</span>${g.label}</li>`).join("")}</ul>
+          ${open ? `<button class="btn primary rm-fly" data-a="sprint" autofocus>Begin</button>`
+            : `<div class="rm-locked">${icon("lock", "ico")}<span>Deliver in <b>${after.city}</b> first to unlock this one.</span></div>`}
+        </div>`;
+  }
+
+  // The Murre Sprint (src/ui/murreRace.js): tune, race, results, all in
+  // one overlay. Each finished race is recorded like a delivery's (its
+  // stars; the tie-break is the energy, less is better).
+  murreSprint(id = "murre-sprint", initial = null) {
+    this.clear();
+    this.actions.setOverlay?.(true);
+    const saved = progress.load().sprint ?? null;
+    const v = mountMurreSprint(document.body, {
+      kicker: `Challenge · ${challengeById(id).place}`,
+      skin: skinById(progress.skin()),
+      initial: initial ?? saved,
+      onResult: (r, stars) => {
+        progress.record(id, { stars, total: -Math.round(r.energy) });
+        progress.update((d) => { d.sprint = { ...r.setup }; });
+      },
+      onExit: () => this.roadmap(id),
+    });
+    this.sprintView = v;
+    this.cleanup = () => { v.dispose(); this.sprintView = null; this.actions.setOverlay?.(false); };
   }
 
   // Begin: the level's "Did you know?" cards every time (skippable), then
@@ -410,7 +473,7 @@ export class Screens {
   // (src/ui/setup.js). The Test Lab has its own setup.
   briefing(mission) {
     if (mission.free) return this.testLab();
-    if (needsRefit(mission)) return this.refit(mission);
+    if (needsRefit(mission)) return this.droneSelect(mission);
     const stop = ROADMAP.find((r) => r.id === mission.id);
     const num = stop ? ROADMAP.indexOf(stop) + 1 : null;
     return levelSetup(this, mission, { progress, kicker: `${num ? `Delivery ${num} · ` : ""}${placeOf(mission)}`, ftTag: ftTag(mission) });
@@ -420,7 +483,27 @@ export class Screens {
   // The water level's setup: strip what can't get wet, fit the sealed
   // parts, pick the kit (src/ui/refit3d.js). Start flight needs a sealed
   // drone; the kit goes to the flight as options.refit.
-  refit(mission) {
+  // The water level's drone select (src/ui/droneSelect.js): which drone
+  // to build, as a game's character select; then the build of that drone.
+  droneSelect(mission) {
+    this.clear();
+    this.actions.setOverlay?.(true);
+    const stop = ROADMAP.find((r) => r.id === mission.id);
+    const num = stop ? ROADMAP.indexOf(stop) + 1 : null;
+    const saved = progress.load().refit;
+    const v = mountDroneSelect(document.body, {
+      mission,
+      kicker: `${num ? `Delivery ${num} · ` : ""}${mission.title ?? ""}`,
+      skin: skinById(progress.skin()),
+      picked: this.refitDrive ?? saved?.drive ?? null,
+      onPick: (drive) => { this.refitDrive = drive; this.refit(mission, drive); },
+      onExit: () => this.roadmap(mission.id),
+    });
+    this.selectView = v;
+    this.cleanup = () => { v.dispose(); this.selectView = null; this.actions.setOverlay?.(false); };
+  }
+
+  refit(mission, picked = null) {
     this.clear();
     this.actions.setOverlay?.(true);
     const stop = ROADMAP.find((r) => r.id === mission.id);
@@ -431,11 +514,13 @@ export class Screens {
       kicker: num ? `Delivery ${num}` : MAPS[mission.map]?.name ?? "",
       kit: this.refitKit ?? saved?.kit,
       drive: saved?.drive ?? null,
+      picked,
       skin: skinById(progress.skin()),
       returning: !!saved?.done,
       onDone: (kit, drive) => progress.update((d) => { d.refit = { done: true, kit, drive }; }),
       onStart: (kit, { drive } = {}) => { this.refitKit = kit; progress.update((d) => { d.refit = { done: true, kit, drive }; }); this.actions.startMission(mission, refitFlightOptions(mission, kit, drive)); },
-      onExit: () => this.roadmap(mission.id),
+      // back: to the drone select it came from (or the map)
+      onExit: () => (picked ? this.droneSelect(mission) : this.roadmap(mission.id)),
     });
     this.refitView = r;
     this.cleanup = () => { r.dispose(); this.refitView = null; this.actions.setOverlay?.(false); };

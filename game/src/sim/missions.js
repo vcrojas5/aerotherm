@@ -8,7 +8,8 @@
 import { LA_STOPS, BURGER as LA_BURGER, USC as LA_USC } from "../locations/los-angeles.js";
 import { BRIDGES as PARIS_BRIDGES, SEINE } from "../locations/paris.js";
 import { PAD as ISLAND_PAD, DIVE as ISLAND_DIVE, CAVE, LANDING as BOAT_DECK } from "../locations/atlantis.js";
-import { DUBAI_AIR_TEMP } from "../physics/aquatic.js";
+import { DUBAI_AIR_TEMP, DUBAI } from "../physics/aquatic.js";
+import { SPRINT_STARS, RACE as SPRINT_RACE, MURRE_TIME, ENERGY_BUDGET_J } from "./murreRace.js";
 
 // m:ss, for a par in seconds
 const fmtPar = (t) => `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, "0")}`;
@@ -699,6 +700,42 @@ export const MISSIONS = [
     ],
   },
 ];
+
+// ---------------------------------------------------------------- challenges
+// Side challenges: on the map, but not deliveries (not in MISSIONS: no
+// route, no Session; their stars are kept apart from the deliveries'
+// total). Each opens once the delivery it follows has been delivered.
+//
+// Murre Sprint (src/sim/murreRace.js, src/ui/murreRace.js): the
+// professor's 12/3 ask, "set two or three drones to compete, the bird as
+// the baseline: which artificial drone gets closer to the bird?" A 50 m
+// lane 2 m down in the water level's reference sea, against a
+// thick-billed murre at its measured 1.6 m/s. The player tunes the water
+// props (W21), the water gear (W20) and the pace. Measured (2026-12-06,
+// test/murreRace.test.js): her props flat out 59.94 s, the Atlantis
+// gearbox 30.63 s, 6 in water props 25.20 s; the least battery energy to
+// beat the bird is the 6 in props at 1.75 m/s, 23.83 kJ (the star: 5 %
+// over it, 25.0 kJ).
+export const MURRE_SPRINT = {
+  id: "murre-sprint",
+  kind: "challenge",
+  title: "Murre Sprint",
+  place: "Dubai sea trial",
+  after: "deep-dive",
+  sea: DUBAI,
+  distance: SPRINT_RACE.distance,
+  depth: SPRINT_RACE.depth,
+  birdTime: MURRE_TIME,
+  energyBudget: ENERGY_BUDGET_J,
+  tagline: `Tune her sealed drone and race a thick-billed murre over ${SPRINT_RACE.distance} m under water.`,
+  brief: [
+    `A seabird that flies and dives on the same wings holds ${SPRINT_RACE.distance / MURRE_TIME} m/s under water. Can her drone keep up?`,
+    "Pick the water props, the water gear and the pace. Every number is the model's, and faster always costs energy and heat.",
+  ],
+  stars: SPRINT_STARS,
+};
+export const CHALLENGES = [MURRE_SPRINT];
+export const challengeById = (id) => CHALLENGES.find((c) => c.id === id);
 
 // The levels you fly. (Every level is a flight now; FT-05's heat-sink
 // work is part of each level's setup, so this is the same list.)

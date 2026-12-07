@@ -20,7 +20,9 @@ async function openSetup(page, id) {
 async function opensRefit(page, id) {
   await page.evaluate((id) => { window.__aerotherm.progress.setUnlockAll(true); window.__aerotherm.toMenu(); window.__aerotherm.screens.roadmap(id); }, id);
   await page.click('#screen [data-a="begin"]');
-  await page.waitForSelector("#screen .setup-sheet, .refit3d");
+  await page.waitForSelector("#screen .setup-sheet, .refit3d, .dsel");
+  // (the water level opens its drone select, then the refit workshop: its own setup)
+  if (await page.$(".dsel")) { await page.click('.dsel [data-a="exit"]'); await page.waitForSelector("#screen .roadmap-sheet"); return true; }
   if (!(await page.$(".refit3d"))) return false;
   await page.click('.refit3d [data-a="exit"]');
   await page.waitForSelector("#screen .roadmap-sheet");

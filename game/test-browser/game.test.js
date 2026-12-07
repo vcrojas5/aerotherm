@@ -52,7 +52,9 @@ describe("AeroTherm in Chrome", { skip: SKIP, timeout: 15 * 60 * 1000 }, () => {
     await page.close();
   });
 
-  for (const id of MISSION_IDS) {
+  // real key presses end to end on two levels (the fans prompt's and the four orders'); every level is
+  // flown to its finish in Chrome by test-browser/reveal.test.js, and with keys in Node (playability)
+  for (const id of ["cool-budget", "dinner-rush"]) {
     test(`${id}: played to the end with real key presses`, async () => {
       const page = await h.page({ width: 1280, height: 800 });
       await addPilot(page);

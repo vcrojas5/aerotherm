@@ -3589,7 +3589,7 @@ if page == "04 / FIELD MANUAL":
 # 16A. FIELD MANUAL: THE WATER EXTENSION
 # ============================================================
 
-# The assumptions W1-W20 are read from the specification itself
+# The assumptions W1-W21 are read from the specification itself
 # (docs/aquatic_model.md §9), so the manual and the document cannot
 # drift apart; W17 and W18 are given here if the document predates them.
 
@@ -3633,7 +3633,7 @@ SWIM_ASSUMPTIONS = [
 
 def water_assumptions():
 
-    """W1-W20 as (id, assumption, justification, effect) rows."""
+    """W1-W21 as (id, assumption, justification, effect) rows."""
 
     rows = {}
     path = ROOT / "docs" / "aquatic_model.md"
@@ -3871,7 +3871,7 @@ if page == "04 / FIELD MANUAL":
     )
 
     st.markdown(
-        "### Water assumptions W1–W20"
+        "### Water assumptions W1–W21"
     )
 
     st.table(
@@ -5325,7 +5325,7 @@ if page == DIVE_PAGE:
     )
 
     st.caption(
-        "Model: aerotherm_model/aquatic.py (assumptions W1–W20 in the "
+        "Model: aerotherm_model/aquatic.py (assumptions W1–W21 in the "
         "Field Manual). Logged once a second by SciPy's solve_ivp; the "
         "game's water level runs the same model in JavaScript."
     )

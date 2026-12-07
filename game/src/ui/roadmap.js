@@ -14,7 +14,7 @@
 // over the Pacific on a short stem so they don't overlap.
 // ============================================================
 
-import { MISSIONS } from "../sim/missions.js";
+import { MISSIONS, CHALLENGES } from "../sim/missions.js";
 
 // ---------------------------------------------------------------- projection
 const LON0 = -148, LON1 = 64;                  // the crop, west to east (the Pacific coast to Arabia)
@@ -45,6 +45,21 @@ export const ROADMAP = [
   { id: "deep-dive", city: "Atlantis", lon: -25, lat: 33, icon: "trident", head: [0, 0], label: "below",
     place: "Atlantis", goal: `A cave diver is lost under drowned Atlantis. Your drone is sealed for the sea: take off from the island in ${Math.round(M["deep-dive"].ambient)} °C air, drop into the sea, answer ${n(M["deep-dive"].quiz.length)} quiz gates and hand the diver the rescue pod.` },
 ].map((r) => { const [x, y] = project(r.lon, r.lat); return { ...r, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }; });
+
+// Side challenges: their own pins, off the delivery route. The Murre
+// Sprint is a sea trial in the water level's reference sea (Dubai's, §2),
+// so its pin is on Dubai; its head is pulled in from the map's east edge.
+const C = Object.fromEntries(CHALLENGES.map((c) => [c.id, c]));
+export const CHALLENGE_PINS = [
+  { id: "murre-sprint", city: "Dubai", lon: 55.3, lat: 25.2, icon: "murre", head: [-58, 46], label: "below",
+    place: "Dubai sea trial", goal: `${C["murre-sprint"].distance} m under water against a thick-billed murre at its measured 1.6 m/s. Tune her sealed drone's props, gear and pace: which drone gets closest to the bird, and at what cost in energy and heat?` },
+].map((r) => { const [x, y] = project(r.lon, r.lat); return { ...r, challenge: true, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }; });
+
+// A challenge opens once the delivery it follows has been delivered.
+export function challengeOpen(id, starsOf, unlockAll = false) {
+  const c = C[id];
+  return !!c && (unlockAll || starsOf(c.after) > 0 || starsOf(id) > 0);
+}
 
 // Which deliveries can be flown. `starsOf(id)` gives the best stars so
 // far. The first is always open; each next one opens once the one before
@@ -83,6 +98,8 @@ export const LANDMARKS = {
   eiffel: "M12 2v3M10.6 5h2.8M10.6 5 8.4 13.5M13.4 5l2.2 8.5M7.4 13.5h9.2M8.2 13.5 5 22M15.8 13.5 19 22M9.7 9.4h4.6M9.2 22c.6-3.2 1.6-4.6 2.8-4.6s2.2 1.4 2.8 4.6",
   // Poseidon's trident rising out of the waves
   trident: "M12 21V8M6.5 8.5h11M6.5 8.5V3.5M12 8.5V2M17.5 8.5V3.5M5 5l1.5-1.5L8 5M10.5 3.5 12 2l1.5 1.5M16 5l1.5-1.5L19 5M2.5 20c1.6-1.1 3.2-1.1 4.8 0s3.2 1.1 4.8 0 3.2-1.1 4.8 0 3.2 1.1 4.8 0",
+  // a murre diving: streamlined body, half-open wing, over the waves
+  murre: "M3.5 10.5c3.2-2.6 8.6-3.4 13.6-2.1l3.9-1.9-1.6 3.6c-2.3 3.6-7.6 5-12.7 3.9-1.4-.3-2.4-1.2-3.2-3.5zM9.8 10.2l2.9-4.6 2.4 4M16.3 8.9a.5.5 0 1 0 0 .01M2.5 19c1.6-1.1 3.2-1.1 4.8 0s3.2 1.1 4.8 0 3.2-1.1 4.8 0 3.2 1.1 4.8 0",
   // two pyramids on the sand
   pyramids: "M1.5 21h21M2.5 21 9 10.5 15.5 21M9 10.5l1.6 10.5M12.5 21l4.2-7 4.8 7M16.7 14l.8 7",
 };

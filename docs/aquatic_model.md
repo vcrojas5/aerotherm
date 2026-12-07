@@ -64,6 +64,7 @@ aerotherm_model/aquatic.py            imports parameters.py and model.py read-on
         MOTORS_STOPPED, cave_air(), her_rates (model.rates incl. stopped), potting_capacitance, capacitances(refit)
         DUBAI, DUBAI_FEBRUARY; CIRCUIT; REFIT, REFIT_UNFILLED, REFIT_FANS, REFIT_ALUMINIUM, NONE
         GEARED, with_drive(refit, "direct"|"geared"), REFIT_GEARED; geared_air_throttle, geared_max_throttle   W20
+        water_prop_system(system, refit)   her system at the water props' diameter   W21
     dubai_system()                          her SystemParameters at 41.9 C, heat-soaked
     seawater(t, S), psat_water, hfg_water   Sharqawy et al. 2010 [A8], ASHRAE [A9]
     propeller_operating_point(T, rho, T_m, speed=V, gear_ratio=G, gear_eta=eta)  §4.4-4.5, W19, W20 (water_propulsion: rho = seawater)
@@ -83,6 +84,10 @@ game/test/aquatic.test.js             JS vs Python parity, like flightTest.test.
 game/test/record_dives.mjs            records the game's own dives (4 kits) -> dive_inputs.json
 game/test/make_dive_reference.py      replays them through simulate_hybrid -> dive_reference.json
 game/test/diveParity.test.js          the game's stepping vs the Python, every second (§10.5)
+game/src/sim/murreRace.js             Murre Sprint (§5.8): setups, the race, the bird, the stars (MR1-MR6)
+game/test/record_race.mjs             records five races -> race_inputs.json
+game/test/make_race_reference.py      replays them through simulate_hybrid, and the 20-setup grid -> race_reference.json
+game/test/raceParity.test.js          the race's stepping and setup sheet vs the Python (§5.8)
 analysis/aquatic_investigations.py    AV3-AV13, AI4, AI8, AI9 -> results/aquatic_investigations/ (§10.6)
 tests/test_aquatic_investigations.py  the numbers those figures rely on
 ```
@@ -472,6 +477,67 @@ The motor peak is set by the air hop before the dive, so it does not change; und
 
 ---
 
+### 5.8 Murre Sprint: her drone against a thick-billed murre (W21, game assumptions MR1–MR6, `game/src/sim/murreRace.js`)
+
+**The ask (12/3).** "Set two or three drones to compete, the bird as the baseline: which artificial drone gets closer to the bird?" The challenge is a straight 50 m swim, 2 m down, in the level's sea (§2), against a thick-billed murre (*Uria lomvia*) holding its measured **1.6 ± 0.2 m/s** [B2], i.e. **31.25 s**. The player tunes three things, the only ones whose physics the model can defend:
+
+| Knob | Values | Physics | Why only these |
+|---|---|---|---|
+| Water props | 6, 8, 10, 12, 15 in, all at her 15×5's P/D | W21 (new), W19 | Larger than 15 in would overlap on her frame (adjacent motors 0.46 m apart). Other pitches need C_T(J), C_Q(J) we do not have |
+| Water gear | direct, 3:1, 5:1, 8:1 | W20 (TJ-FlyingFish's η 0.787 at every ratio) | The two-speed gearbox already in the model |
+| Pace | 0.5 m/s up to the setup's top speed in 0.05 m/s steps, or flat out | SW1 (the autopilot holds the asked speed) | — |
+
+Rejected: a fairing or any change of C_dA (no sourced drag build-up for her frame, and the props must stay open), and prop pitch (needs measured coefficients at other P/D).
+
+**The drag balance sets the props' advance ratio.** Swimming steadily, props flat on (SW2), the four props' thrust equals the drag: 4 C_T ρ n² D⁴ (1 − J/J₀) = ½ ρ C_dA,v V², and with V = J n D,
+
+  **J² C_dA,v / (8 D²) = C_T (1 − J/J₀)**
+
+so the steady J, and with it the props' efficiency η_p = T V/(Q ω) = k_CT C_T J (1 − J/J₀) / (2π C_Q (1 − c_q J/J₀)), depends **only on the prop diameter**, not on the gear or the speed. Her 15 in props swim at J 0.350, η_p 0.311; the 6 in props at J 0.245, η_p 0.525, next to the fit's peak (J 0.239, η_p 0.526, `propEfficiencyPeak`). A gear only moves the motor's operating point (rpm up, current down); matching the prop to the body is what halves the power:
+
+| Setup (props / gear) | Top swim speed | At 1.6 m/s: battery power | phase current | prop rpm | J | η_p | motor steady |
+|---|---|---|---|---|---|---|---|
+| 6 in / direct | 2.17 m/s | **633 W** | 16.9 A | 2567 | 0.245 | 0.525 | 41.4 °C |
+| 6 in / 3:1 | 1.78 | 711 | 7.9 | 2567 | 0.245 | 0.525 | 41.3 |
+| 8 in / 3:1 | **2.55** | 735 | 12.1 | 1665 | 0.284 | 0.496 | 40.6 |
+| 10 in / 5:1 | 2.17 | 808 | 11.2 | 1216 | 0.311 | 0.444 | 41.1 |
+| 12 in / 5:1 | 2.26 | 945 | 15.7 | 954 | 0.330 | 0.388 | 42.5 |
+| 15 in / 5:1 (Atlantis gearbox) | 1.76 | 1341 | 25.1 | 720 | 0.350 | 0.311 | 49.8 |
+| 15 in / 8:1 | 2.20 | 1147 | 16.2 | 720 | 0.350 | 0.311 | 43.7 |
+| 15 in / direct (her drone) | 0.89 | cannot swim 1.6 m/s | | | | | |
+
+(Every one of the 20 setups is in `game/test/race_reference.json`, from `max_swim_speed` and `steady_water`; the game's sheet matches it to 1e-9.) Burrill [A39] at each setup's top speed, 2 m down, with the blade area scaled by (D/0.381)²: **cavitation never binds**; the closest is the 6 in direct drive at about 85 % of the limit.
+
+**The race.** `MurreRace` steps `swim.js` every 1/120 s (the Atlantis dive's point mass, drag, added mass, autopilot and attitude, unchanged) and `stepHybrid` in "water" every 0.1 s with the averaged inputs, as `hybridDrone.js` does. The three entrants and two tuned setups (`game/test/murreRace.test.js`):
+
+| Setup | 50 m | Battery energy | Cost of transport | Motor / ESC / battery peak |
+|---|---|---|---|---|
+| Murre (1.0 kg, 1.6 m/s, flying start) | 31.25 s | ~0.84 kJ of food | 1.7 J/(N·m) (food) | — |
+| Same props (15 in, direct, flat out) | 59.94 s | 36.8 kJ | 10.6 | 53.1 / 50.4 / 33.4 °C |
+| Gearbox (15 in, 5:1, flat out) | 30.63 s | 51.5 kJ | 14.1 | 51.7 / 50.2 / 34.4 °C |
+| Water props (6 in, direct, flat out) | **25.20 s** | 37.7 kJ | 10.9 | 49.6 / 49.0 / 33.9 °C |
+| 6 in, direct, paced 1.75 m/s | 30.54 s | **23.8 kJ** (the least that wins) | 6.9 | 42.2 / 40.8 / 33.3 °C |
+| 8 in, 3:1, flat out (fastest) | 21.73 s | 57.9 kJ | 15.9 | 50.2 / 46.9 / 35.4 °C |
+
+Faster always costs more for a given drive (drag ∝ v², power ∝ v³, the pack's I²R ∝ I²; checked on three drives); the results screen splits the battery energy into the work on the water (drag and the props' wake), motor, ESC, gearbox and battery I²R from `rates_hybrid`. No limit is reached in a 50 m sprint (motor < 55 °C, 30 A never exceeded).
+
+**Why the bird is faster.** Not its propulsor: a gentoo penguin's wing is about 27 % efficient over a wingbeat (quasi-steady, [B4]), the matched 6 in props 53 %. It is **drag**. Its drag at 1.6 m/s cannot exceed what its muscles deliver over the speed (MR5): 0.23 × 27 W / 1.6 m/s = **3.9 N** (5.6 N at +1 SE), a drag area of at most **30 cm²** (0.0030 m²). The drone, props and arms flat on (C_dA,v 0.10 m², W10), drags **131 N**: at least 34× (23× at +1 SE). Mass is the third factor: 7.1–7.4 kg against 1.0 kg. The cost-of-transport column compares food energy (bird, whole-animal metabolism [B1]) with battery energy (drone): not like for like, which the results screen says; even so the best drone costs 6× the bird per newton and metre.
+
+**Validation.** `game/test/raceParity.test.js`: five races (the three entrants, the energy-star race and the fastest) recorded by `record_race.mjs` and replayed through `simulate_hybrid` (`make_race_reference.py`): **worst node temperature 6.7×10⁻⁸ °C, worst relative energy 2×10⁻⁸** (tolerances 0.02 °C, 0.05 %); the Python First Law residual is below 2×10⁻¹⁰ J; the live peaks match the replay to 0.02 °C; the 20-setup grid (top speed, power, current, rpm, J, η_p, motor at 1.6 m/s) to 1e-9 relative. `tests/test_aquatic.py` checks W21 by hand (similarity at her diameter unchanged, J independent of the gear) and the grid's top speeds, power and Burrill. `game/test-browser/murreSprint.test.js` plays it in Chrome.
+
+**Race assumptions (game, not thermal model):**
+
+| # | Assumption | Justification | Effect |
+|---|---|---|---|
+| **MR1** | Straight 50 m lane, prop discs 2 m down, the level's sea; the drone starts from rest, level, the murre at its steady 1.6 m/s (flying start); a drone not home in 120 s has not finished. | 2 m is below the W8 ventilation zone and SW6's near-surface mode (the minimum prop depth in a race is 1.21 m, tested). No published murre acceleration from rest. | Favours the bird by the drone's run-up: 2.0–2.2 s against swimming 50 m at its pace throughout (e.g. 30.54 s at 1.75 m/s, not 28.57 s); shown, not hidden. |
+| **MR2** | The standard kit (filled potting, acrylic hull, tank, rescue pod aboard) with the chosen drive, trimmed neutral by the tank (`neutralFill`). Water props have her props' mass and volume. | The Atlantis kit; the pod makes it neutral at half tank (§5.2). | The geared kit is heavy at half tank: the tank is almost blown (fill 0.004). Prop mass differences (a few grams) neglected. |
+| **MR3** | The pilot steers straight down the lane and holds depth with the climb stick at 1.0 (m/s)/m of error. | SW1 holds a velocity, not a depth: pitched over, the drone drifted up 0.6–1.4 m in a race. Gains 2 and 3 were slower. | Depth within 0.8 m (0.4–0.8 m during the pitch-over), never in SW6's mode. |
+| **MR4** | The drone starts heat-soaked at the sea's 33 °C. | It waited in the water on the line. | Peaks are sea + race heating only. |
+| **MR5** | The murre's drag at 1.6 m/s ≤ η_muscle P_met / v with η_muscle ≤ 0.23 [B3] and P_met = 27 ± 12 W while diving [B1]; every other loss (wing efficiency [B4], basal metabolism, keeping warm, buoyancy work) only lowers it. | No measured murre drag was obtainable (frozen birds had 2–6× the drag of cast models [B6]). An upper bound is what the comparison needs. | A bound, not a value: the true drag is likely well under 3.9 N. [B1]'s 27 W is the constant-dive-cost model (ΔAIC 3.09, not the best-ranked). Starling muscle [B3] stands in for murre muscle. |
+| **MR6** | Stars: swim the 50 m; beat 31.25 s; beat it on ≤ 25.0 kJ, 5 % over the least energy any offered setup needs to win (23.83 kJ, 6 in direct at 1.75 m/s). | A game tolerance. A sweep of every setup and pace (`murreRace.test.js`) finds one winner under budget and no race within 1 % of it. | Changes to the model move the least win; the test fails rather than the star silently changing. |
+
+---
+
 ## 6. Wet exit: evaporative cooling and extra mass
 
 ### 6.1 Model
@@ -540,7 +606,7 @@ Overall **the refit makes the drone worse in air and much better in water**: in 
 
 ---
 
-## 9. Assumptions W1–W20
+## 9. Assumptions W1–W21
 
 Each assumption gives a justification and its expected error or effect. F1–F8 from `flight.js` still apply in air.
 
@@ -566,6 +632,7 @@ Each assumption gives a justification and its expected error or effect. F1–F8 
 | **W18** | Potting heat capacity: the **10 g of epoxy per motor** (§5.1) at **c_p = 1100 J/(kg K)** adds **11 J/K (+14.7 %)** to the motor node (her 75 J/K). It is lumped with the stator: the layer's own time constant R_seal·C_pot = 0.166 × 11 = 1.8 s is far below the potted motor's 76 s in air. | Cited epoxy potting compounds span 907–1400 J/(kg K) [A35, A36]; 1100 is mid-range (estimate). | Refit motor to 80 °C in 41.9 °C air: 98 → 112 s (110–116 s over the cited c_p range, AV12); water cool-down 80 → 45 °C: 44.6 → 51.1 s. |
 | **W19** | **The props' advance ratio:** the water comes into the props at the swim speed along their axis (`WaterInput.advance`, default the swim speed; the game passes its speed along the thrust), J = V/(nD). Thrust falls linearly to zero at J₀ = 0.40, C_T(J) = C_T,0 (1 − J/J₀), and torque by 55 % there, C_Q(J) = C_Q,0 (1 − 0.55 J/J₀). At J = 0 the static model is unchanged. | Measured low-pitch props, UIUC database [A37]: four 11×4 props (P/D 0.36) reach zero thrust at J 0.37–0.49 (mean 0.435) with C_P down 48–60 %; scaled by P/D to the 15×5 (0.333): J₀ = 0.435 × 0.333/0.364 = 0.40. Linear C_T(J) is the standard first-order fit to such data. | A drag-balanced swim runs at J = 0.372, 3.8× the static rpm and current (0.5 m/s: 212 rpm, 8.9 A, not 56 rpm, 2.4 A); her props top out at 0.97 m/s level, 0.89 m/s props flat on (was 2.5 / 1.8). J₀ ±0.05 (about the UIUC spread): top speed −9 / +8 % (direct 0.81–0.96, geared 1.60–1.90 m/s). Water's higher blade Re than the UIUC air tests probably makes J₀ slightly larger (conservative). Becker's Re for the can is extrapolated above ~0.78 m/s on her props (W6, AV13). |
 | **W20** | **Geared drive (R5b):** a two-speed differential planetary gearbox per motor, as TJ-FlyingFish [A38]: in water G = 5 at η 0.787, in air the direct path at η 0.949 (TJ's measured 21.3 % and 5.1 % losses); 45 g gearbox [A38] and a 40 g swivel servo (estimate, a 0.6 N·m standard servo) per unit; volume at 4000 and 1800 kg/m³ (estimates). In water Q_m = Q/(Gη), ω_m = Gω; the can's rotation convection uses the motor's speed. In air her table is read at the throttle whose power is P(thr)/0.949 (`geared_air_throttle`), with the thrust and rpm of the prop. Gear losses leave at the gearbox (to the sea, or the air) with the shaft work: no node is heated. | TJ's measured losses and mass; G chosen as the lowest ratio that reaches the level's design top speed (§4.6; G 8 is current/voltage-matched but costs v³). | TJ's 45 g was for a smaller motor: our gearbox is likely heavier (a lower bound). Its efficiency is TJ's at their ratio, not ours. In air her motor convection is taken at the effective point (1–2 % more rpm): slightly optimistic. The geared can spins 5× faster: Becker's Re (up to 2.2×10⁵) is far outside its range, but R_seal dominates: capping Re at 46 000 raises the steady motor by 0.4 K at 0.8 m/s and 2.2 K at 1.5 m/s. The props' and arms' strength is not checked: at rest the G 5 drive could ask 163 N of each 15×5 air prop (her props direct: 41.5 N), so a real build would cap the bollard thrust. |
+| **W21** | **Water props of another size at her P/D (Murre Sprint, §5.8):** a prop of diameter D at her 15×5's pitch ratio takes her C_T and C_Q (read from her table at her own diameter, `coefficients`) and her W19 fit (J₀ 0.40, C_Q down 55 % at J₀) unchanged; only D changes (`RefitParameters.prop_diameter`, `water_prop_system`; 0 keeps her props). Thrust, torque, the advance ratio, the can's rotation convection (at the motor's rpm) and the cavitation number use the new D. Blade area for Burrill scales as D². Prop mass and volume unchanged (MR2). | Propeller similarity: geometrically similar props share C_T(J), C_Q(J) at like Reynolds numbers (§4.1); P/D sets J₀ (W19's scaling). The coefficients must not be recomputed at the new D: that would read her table as if her motor drove a different prop (the trap `water_prop_system` avoids). | Real props of other sizes are not exactly similar (UIUC's 11×4 family spreads J₀ 0.37–0.49 [A37]). A 6 in prop at 1.6 m/s runs at about 57 % of the 15 in's blade Re (n D²), deeper in the low-Re range where C_T falls, so its thrust is probably slightly optimistic. Not separately quantified. |
 
 ---
 
@@ -824,6 +891,12 @@ Victoria's existing sources S1–S19 are in the project workbook (sheet "Referen
 - **[A37]** Brandt, J.B., Selig, M.S. (2011). Propeller performance data at low Reynolds numbers. *49th AIAA Aerospace Sciences Meeting*, AIAA 2011-1255; data: UIUC Propeller Data Site, Vol. 1. Four 11×4 props (P/D 0.36: Graupner CAM, Rev_Up, Master Airscrew, G/F) reach zero thrust at J 0.37–0.49 (mean 0.435), with C_P down 48–60 % from static. https://m-selig.ae.illinois.edu/props/volume-1/propDB-volume-1.html (e.g. data/grcp_11x4_rd0551_3008.txt, rusp_11x4_2953os_3006.txt, ma_11x4_rd0594_2992.txt, magf_11x4_3022tg_4008.txt)
 - **[A38]** Liu, X., Dou, M., Huang, D., Wang, B., Cui, J., Ren, Q., Dou, L., Gao, Z., Chen, J., Chen, B.M. (2023). TJ-FlyingFish: design and implementation of an aerial-aquatic quadrotor with tiltable propulsion units. *IEEE ICRA 2023*; arXiv:2301.12344. Two-speed differential planetary gearbox, aquatic ratio 12.33 (QPROP), 45 g gearbox, 122 g unit, losses 5.1 % in air and 21.3 % in water; units rotate about their arms on 0.6 N·m servos ([π/6, 5π/6]) for yaw and thrust vectoring; 1.63 kg, hover 6 min, about 40 min underwater. https://arxiv.org/abs/2301.12344
 - **[A39]** Burrill, L.C. (1943). Developments in propeller design and manufacture for merchant ships. *Trans. Institute of Marine Engineers* 55; the cavitation chart's "upper limit for merchant ships" fitted as τ_c = 0.304 σ_0.7R^0.49 (secondary source: *Kapal* journal, Universitas Diponegoro, https://ejournal.undip.ac.id/index.php/kapal/article/download/52960/25114; MIT 2.611 notes, https://ocw.mit.edu/courses/2-611-marine-power-and-propulsion-fall-2006/). The fit was not checked against the original chart.
+- **[B1]** Elliott, K.H., Ricklefs, R.E., Gaston, A.J., Hatch, S.A., Speakman, J.R., Davoren, G.K. (2013). High flight costs, but low dive costs, in auks support the biomechanical hypothesis for flightlessness in penguins. *PNAS* 110(23):9380–9384. Table 1: diving 27 ± 12 W (± SE) in the constant-dive-cost model (ΔAIC 3.09); text: the 1-kg murre's flight cost 141 ± 18 W, 0.83 J/(N·m). https://doi.org/10.1073/pnas.1304838110, https://pmc.ncbi.nlm.nih.gov/articles/PMC3677478/
+- **[B2]** Lovvorn, J.R., Watanuki, Y., Kato, A., Naito, Y., Liggins, G.A. (2004). Stroke patterns and regulation of swim speed and energy cost in free-ranging Brünnich's guillemots. *J. Exp. Biol.* 207:4679–4695. Abstract: 1.6 ± 0.2 m/s on descent and most of the ascent; dives to 102–135 m. https://doi.org/10.1242/jeb.01331 (abstract only read)
+- **[B3]** Ward, S., Möller, U., Rayner, J.M.V., Jackson, D.M., Bilo, D., Nachtigall, W., Speakman, J.R. (2001). Metabolic power, mechanical power and efficiency during wind tunnel flight by the European starling *Sturnus vulgaris*. *J. Exp. Biol.* 204(19):3311–3322. Abstract: flight muscle efficiency 0.13–0.23 measured, 0.23 the conventional value (starlings, about 0.1 kg). https://doi.org/10.1242/jeb.204.19.3311
+- **[B4]** Harada, N., Oura, T., Maeda, M., Shen, Y., Kikuchi, D.M., Tanaka, H. (2021). Kinematics and hydrodynamics analyses of swimming penguins: wing bending improves propulsion performance. *J. Exp. Biol.* 224(21):jeb242140. Gentoo penguins, quasi-steady: whole-wingbeat hydrodynamic efficiency 0.27 ± 0.06 (flat wing 0.15). The 0.27 was read second-hand (the verbatim abstract gives only "1.8 times" the flat wing's); used for scale, never as a murre value. https://doi.org/10.1242/jeb.242140
+- **[B5]** Sato, K., Watanuki, Y., Takahashi, A., Miller, P.J.O., Tanaka, H., Kawabe, R., Ponganis, P.J., Handrich, Y., Akamatsu, T., Watanabe, Y., Mitani, Y., Costa, D.P., Bost, C.-A., Aoki, K., Amano, M., Trathan, P., Shapiro, A., Naito, Y. (2007). Stroke frequency, but not swimming speed, is related to body size in free-ranging seabirds, pinnipeds and cetaceans. *Proc. R. Soc. B* 274:471–477. Table 1: thick-billed murres 0.95 kg, 2.46 strokes/s swimming, 1.4 m/s. https://doi.org/10.1098/rspb.2006.0005, https://pmc.ncbi.nlm.nih.gov/articles/PMC1766382/
+- **[B6]** Lovvorn, J.R., Liggins, G.A., Borstad, M.H., Calisal, S.M., Mikkelsen, J. (2001). Hydrodynamic drag of diving birds: effects of body size, body shape and feathers at steady speeds. *J. Exp. Biol.* 204:1547–1557. Abstract: frozen birds had 2–6× the drag of cast models; the murre's drag values were not obtainable (paywalled). https://doi.org/10.1242/jeb.204.9.1547 (Not Lovvorn, Croll & Liggins, which is 1999, *J. Exp. Biol.* 202:1741.) The drawn murre's 0.36 m length is from Lapsansky, A.B., Tobalske, B.W. (2019), Upstroke-based acceleration and head stabilization are the norm for the wing-propelled swimming of alcid seabirds, *J. Exp. Biol.* 222:jeb201285, https://par.nsf.gov/servlets/purl/10122693 (drawing only).
 
 ---
 
@@ -866,3 +939,4 @@ Not changed (negligible): the copper coefficient 0.00393 K⁻¹ is quoted at 20 
 | 2026-12-03 | Implementation of this specification (`aquatic.py`, `aquatic.js`, tests, reference cases). |
 | 2026-12-03 | Motors stopped in the air (`MOTORS_STOPPED`, `her_rates`), per-step air temperature and humidity (`AirInput`, `SurfaceInput`, `cave_air`: the cave's saturated air pocket, W3), the ballast pump in the energy balance (W17), the potting's heat capacity in the motor node (W18), JS film-event location (§13 rows 18–20); Python and JS identical, the reference JSON regenerated. The game's own dives against the Python (§10.5). The investigation suite (§10.6). The level renamed Atlantis: its air and sea are the reference warm sea, Persian Gulf summer values (code names `DUBAI` kept). |
 | 2026-12-04 | The props' advance ratio in water (W19, §13 rows 21–22) and the geared drive R5b (W20, §4.6): `propeller_operating_point(speed, gear_ratio, gear_eta)`, `max_water_thrust(speed, refit)`, `with_drive`, `REFIT_GEARED`, `geared_air_throttle`; the swim cases moved to feasible speeds (0.8 m/s for her props); tests, reference cases, investigations and the JS reference JSON regenerated. |
+| 2026-12-06 | Murre Sprint challenge (§5.8): water props of another size at her P/D (W21: `RefitParameters.prop_diameter`, `water_prop_system`, `waterPropParams`), `game/src/sim/murreRace.js` (MR1–MR6, bird sources [B1]–[B6]), race and setup-grid parity against `simulate_hybrid`. Her props (prop_diameter 0) give every earlier number unchanged. |

@@ -123,6 +123,7 @@ export function makeRefit(overrides = {}) {
     gear_eta_air: 1.0,           // direct (air) path's efficiency (W20) [A38]
     gearbox_mass: 0.0,           // kg per motor [A38]
     servo_mass: 0.0,             // kg per unit, the swivel servo (estimate, W20)
+    prop_diameter: 0.0,          // m, water props scaled from her 15x5 at the same P/D (W21); 0: her props
     ...overrides,
   };
 }
@@ -146,6 +147,16 @@ export const REFITS = Object.freeze({
 });
 // the standard kit on the geared drive (the Python's REFIT_GEARED)
 export const REFIT_GEARED = withDrive(makeRefit({ name: "refit, geared drive" }), "geared");
+
+// The parameters as the water props see them (W21): her parameters with the
+// water props' diameter, when the refit fits geometrically similar props of
+// another size (same P/D: the same C_T(J), C_Q(J) and J0). Her prop
+// coefficients still come from her own 15x5 data at her diameter
+// (propellerCoefficients(P)); only the size they are applied at changes.
+export function waterPropParams(P, refit) {
+  if (!refit || !refit.prop_diameter) return P;
+  return { ...P, system: { ...P.system, propeller_diameter: refit.prop_diameter } };
+}
 
 export function waterInput({ thrust = 0.0, speed = 0.0, depth = 0.2, pump = 0.0, advance = null } = {}) {
   return { thrust, speed, depth, pump, advance };
@@ -369,7 +380,7 @@ function propSpeed(thrust, rho, D, ct, advance, j0) {
 // rest: the §4.4 41.5 N. Tm: copper temperature for the voltage check
 // (default the motor's limit, the worst case).
 export function maxWaterThrust(P = makeParams(), circuit = CIRCUIT, { speed = 0.0, refit = null, Tm = null, sea = DUBAI } = {}) {
-  const rho = seaRho(sea), prop = propellerCoefficients(P), D = P.system.propeller_diameter;
+  const rho = seaRho(sea), prop = propellerCoefficients(P), D = waterPropParams(P, refit).system.propeller_diameter;   // W21
   const ct = circuit.ct_factor * prop.CT, G = refit ? refit.gear_ratio : 1.0, eta = refit ? refit.gear_eta_water : 1.0;
   const Kt = torqueConstant(P.motor), T_m = Tm ?? P.motor.temp_limit;
   const R = circuit.resistance * (1 + circuit.temp_coefficient * (T_m - circuit.reference_temp));
@@ -606,7 +617,8 @@ function ratesWater(y, input, cfg) {
   if (refit.hull === "none") throw new Error("The open drone's battery cannot be submerged: it needs the pressure hull.");
   const [Tb, Te, Tm, Th] = y;
   const Tw = sea.sea_temp;
-  const op = propellerOperatingPoint(wi.thrust, seaRho(sea), Tm, P, circuit, cfg.prop, cfg.cal,
+  const Pw = waterPropParams(P, refit);   // W21: the water props' size (her prop coefficients, cfg.prop)
+  const op = propellerOperatingPoint(wi.thrust, seaRho(sea), Tm, Pw, circuit, cfg.prop, cfg.cal,
     { speed: wi.advance ?? wi.speed, gear_ratio: refit.gear_ratio, gear_eta: refit.gear_eta_water });
   const p = op.branch_power_W;
   const p_prop = system.n_motors * p;
@@ -615,7 +627,7 @@ function ratesWater(y, input, cfg) {
   const qeh = (Te - Th) / escContactResistance(esc);
   const qba = cfg.G_batt_water * (Tb - Tw);
   const A = motorLateralArea(motor);
-  const conv = (T_s) => motorConvectionWater(op.motor_rpm, wi.thrust, T_s, sea, system, motor);   // the outrunner can turns at the motor speed (the geared drive: G x the prop's)
+  const conv = (T_s) => motorConvectionWater(op.motor_rpm, wi.thrust, T_s, sea, Pw.system, motor);   // the outrunner can turns at the motor speed (the geared drive: G x the prop's)
   const Ts = R_seal === 0 ? Tm : surfaceTemperature(Tm, R_seal, (T) => conv(T).h * A * (T - Tw), Math.min(Tm, Tw), Math.max(Tm, Tw));
   const c = conv(Ts);
   const qma = R_seal === 0 ? c.h * A * (Ts - Tw) : (Tm - Ts) / R_seal;
@@ -636,7 +648,7 @@ function ratesWater(y, input, cfg) {
     ...newKeys("water", Tw, Tw, Ts, R_seal, qma, 0.0, 0.0, qha, 0.0, 0.0, film_m, film_s, cfg.G_batt_water,
       1 / (R_seal + 1 / (c.h * A)), {
         phase_current_A: op.phase_current_A, torque_Nm: op.torque_Nm, back_emf_V: op.back_emf_V, duty: op.duty,
-        cavitation_number: cavitationNumber(op.rpm, wi.depth, sea, system), swim_speed_m_s: wi.speed,
+        cavitation_number: cavitationNumber(op.rpm, wi.depth, sea, Pw.system), swim_speed_m_s: wi.speed,
         sink_conductance_W_K: sink.conductance,
         advance_ratio: op.advance_ratio, motor_rpm: op.motor_rpm, gear_loss_W: system.n_motors * op.gear_loss_W,
       }),
@@ -879,7 +891,7 @@ export function steadyWater(input, cfg) {
   const base = [Tw, Tw, Tw, Tw, 0, 0, 0, 0, 0, 0];
   const at = (Tm) => { const y = base.slice(); y[2] = Tm; return ratesHybrid(y, "water", wi, cfg); };
   const Tm = bisectIncreasing((T) => { const r = at(T); return r.motor_rejection_W - r.motor_heat_W; }, Tw - 1.0, Tw + 400.0);
-  const op = propellerOperatingPoint(wi.thrust, seaRho(sea), Tm, P, cfg.circuit, cfg.prop, cfg.cal,
+  const op = propellerOperatingPoint(wi.thrust, seaRho(sea), Tm, waterPropParams(P, cfg.refit), cfg.circuit, cfg.prop, cfg.cal,
     { speed: wi.advance ?? wi.speed, gear_ratio: cfg.refit.gear_ratio, gear_eta: cfg.refit.gear_eta_water });
   const q_e = op.esc_heat_W;
   const Th = bisectIncreasing((T) => sinkConvectionWater(T, wi.speed, sea, P.system, P.heatsink).conductance * (T - Tw) - q_e, Tw, Tw + 400.0);

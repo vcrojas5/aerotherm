@@ -210,6 +210,7 @@ class RefitParameters:
     gear_eta_air: float = 1.0              # direct (air) path's efficiency (W20) [A38]
     gearbox_mass: float = 0.0              # kg per motor [A38]
     servo_mass: float = 0.0                # kg per unit, the swivel servo (estimate, W20)
+    prop_diameter: float = 0.0             # m, water props scaled from her 15x5 at the same P/D (W21); 0: her props
 
 
 REFIT = RefitParameters(name="refit, filled potting")
@@ -234,6 +235,17 @@ def with_drive(refit, drive):
 
 
 REFIT_GEARED = with_drive(replace(REFIT, name="refit, geared drive"), "geared")
+
+
+def water_prop_system(system=SYSTEM, refit=None):
+    """The system as the water props see it (W21): her parameters with the
+    water props' diameter, when the refit fits geometrically similar props
+    of another size (same P/D, so the same C_T(J), C_Q(J) and J0). Her prop
+    coefficients are still derived from her own 15x5 data at her diameter
+    (coefficients(system)); only the size they are applied at changes."""
+    if refit is None or not refit.prop_diameter:
+        return system
+    return replace(system, propeller_diameter=refit.prop_diameter)
 NONE = RefitParameters(
     name="her drone, unchanged", potting="none", fans=True, hull="none",
     ballast=False, film_thickness=0.0,
@@ -639,7 +651,7 @@ def max_water_thrust(circuit=CIRCUIT, system=SYSTEM, motor=MOTOR, esc=ESC, speed
     """
     rho = seawater(DUBAI.sea_temp, DUBAI.salinity)["rho"]
     prop = propeller_coefficients(system, motor, esc)
-    D = system.propeller_diameter
+    D = water_prop_system(system, refit).propeller_diameter    # W21: the water props' size (her C_T, C_Q)
     ct = circuit.ct_factor * prop["CT"]
     G = 1.0 if refit is None else refit.gear_ratio
     eta = 1.0 if refit is None else refit.gear_eta_water
@@ -1051,8 +1063,11 @@ def _rates_water(y, wi, refit, sea, system, battery, motor, esc, fan, heatsink, 
     Tb, Te, Tm, Th = (float(v) for v in y[:4])
     Tw = sea.sea_temp
     G_batt = hull_conductance("water", refit, sea, system, battery)
-    op = water_propulsion(wi.thrust, Tm, sea, circuit=circuit, system=system, battery=battery, motor=motor,
-                          esc=esc, fan=fan, heatsink=heatsink,
+    # W21: the water props' size; her prop coefficients and calibration from her own system
+    prop, cal = coefficients(circuit, system, battery, motor, esc, fan, heatsink)
+    sys_w = water_prop_system(system, refit)
+    op = water_propulsion(wi.thrust, Tm, sea, circuit=circuit, system=sys_w, battery=battery, motor=motor,
+                          esc=esc, fan=fan, heatsink=heatsink, prop=prop, cal=cal,
                           speed=wi.speed if wi.advance is None else wi.advance,
                           gear_ratio=refit.gear_ratio, gear_eta=refit.gear_eta_water)
     p = op["branch_power_W"]
@@ -1067,7 +1082,7 @@ def _rates_water(y, wi, refit, sea, system, battery, motor, esc, fan, heatsink, 
 
     def conv(T_s):
         # the outrunner's can turns at the motor's speed: G x the prop's through the gear (W20)
-        return motor_convection_water(op["motor_rpm"], wi.thrust, T_s, sea, system, motor)
+        return motor_convection_water(op["motor_rpm"], wi.thrust, T_s, sea, sys_w, motor)
 
     if R_seal == 0:
         Ts = Tm
@@ -1119,7 +1134,7 @@ def _rates_water(y, wi, refit, sea, system, battery, motor, esc, fan, heatsink, 
         "water", Tw, Tw, Ts, R_seal, qma, 0.0, 0.0, qha, 0.0, 0.0, film_m, film_s, G_batt,
         1 / (R_seal + 1 / (c["h"] * A)),
         dict(phase_current_A=op["phase_current_A"], torque_Nm=op["torque_Nm"], back_emf_V=op["back_emf_V"],
-             duty=op["duty"], cavitation_number=cavitation_number(op["rpm"], wi.depth, sea, system),
+             duty=op["duty"], cavitation_number=cavitation_number(op["rpm"], wi.depth, sea, sys_w),
              swim_speed_m_s=wi.speed, sink_conductance_W_K=sink["conductance"],
              advance_ratio=op["advance_ratio"], motor_rpm=op["motor_rpm"],
              gear_loss_W=system.n_motors * op["gear_loss_W"])))
@@ -1447,8 +1462,10 @@ def steady_water(wi, refit=REFIT, sea=DUBAI, system=SYSTEM, motor=MOTOR, esc=ESC
         return r["motor_rejection_W"] - r["motor_heat_W"]
 
     Tm = _bisect_increasing(motor_balance, Tw - 1.0, Tw + 400.0)
-    op = water_propulsion(wi.thrust, Tm, sea, circuit=circuit, system=system, motor=motor, esc=esc,
-                          heatsink=heatsink, speed=wi.speed if wi.advance is None else wi.advance,
+    prop, cal = coefficients(circuit, system, BATTERY, motor, esc, FAN, heatsink)
+    op = water_propulsion(wi.thrust, Tm, sea, circuit=circuit, system=water_prop_system(system, refit), motor=motor,
+                          esc=esc, heatsink=heatsink, prop=prop, cal=cal,
+                          speed=wi.speed if wi.advance is None else wi.advance,
                           gear_ratio=refit.gear_ratio, gear_eta=refit.gear_eta_water)
     q_e = op["esc_heat_W"]
     Th = _bisect_increasing(

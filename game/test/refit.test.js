@@ -229,3 +229,32 @@ test("the potting's water-side trade-off: flat out (30 A) in the 33 °C sea, fil
   assert.deepEqual(kitCard("filled").water, ["Motor flat out in the sea", "57.9 °C"]);
   assert.deepEqual(kitCard("unfilled").water, ["Motor flat out in the sea", "172.5 °C"]);
 });
+
+test("the drone select: its numbers are the model's, by another route; picked before the build, no choice step", async () => {
+  const { selectFacts, driveFacts, DRIVE_COMPARE_SPEED } = await import("../src/sim/refit.js");
+  const A = await import("../src/physics/aquatic.js");
+  const f = selectFacts();
+  const Pd = A.dubaiParams(), rho = A.seaRho(A.DUBAI), v = DRIVE_COMPARE_SPEED;
+  for (const d of ["direct", "geared"]) {
+    const x = f.drives[d], r = d === "geared" ? withDrive(REFITS.filled, "geared") : REFITS.filled;
+    // the swim: drag with the props flat on (C_dA 0.10) shared by four motors, at its inflow, through its gear
+    const op = A.propellerOperatingPoint((0.5 * rho * 0.10 * v * v) / 4, rho, 40, Pd, A.CIRCUIT, undefined, undefined, { speed: v, gear_ratio: r.gear_ratio, gear_eta: r.gear_eta_water });
+    assert.ok(Math.abs(x.currentA - op.phase_current_A) < 1e-9 && Math.abs(x.powerW - 4 * op.branch_power_W) < 1e-9 && Math.abs(x.motorHeatW - op.motor_heat_W) < 1e-9, d);
+    assert.ok(Math.abs(x.mass - refitMass(r)) < 1e-12, d);
+    assert.ok(Math.abs(x.airLimitS - kitFacts("filled", { drive: d }).motorLimitS) < 1e-9, d);
+    assert.ok(Math.abs(x.topSpeed - driveFacts(d).topSpeed) < 1e-12, d);
+  }
+  // the trade-offs the cards claim: the gearbox swims twice as fast on a third of the current and a fifth
+  // of the heat, but is heavier and hits 80 °C sooner hovering in the hot air
+  const D = f.drives.direct, G = f.drives.geared;
+  assert.ok(G.topSpeed / D.topSpeed > 1.9 && G.topSpeed / D.topSpeed < 2.1);
+  assert.ok(G.currentA / D.currentA < 0.34 && G.motorHeatW / D.motorHeatW < 0.25);
+  assert.ok(G.mass - D.mass > 0.33 && G.airLimitS < D.airLimitS);
+  // why water: the sea takes ~4x the heat off a motor through its potting (15x at its surface), yet
+  // swimming 0.8 m/s on her props costs nearly twice her hover's current
+  assert.ok(f.cool.ratio > 3.5 && f.cool.ratio < 5 && f.cool.hWater / f.cool.hAir > 10, JSON.stringify(f.cool));
+  assert.ok(D.currentA / f.hoverA > 1.7 && D.currentA / f.hoverA < 2, `${D.currentA} vs ${f.hoverA}`);
+  // picked on the select: the build has no choice step
+  assert.deepEqual(refitSteps("filled", P, { drive: "geared", picked: true }).map((s) => s.id), ["strip", "drybox", "motors", "gearbox", "ballast", "pod"]);
+  assert.deepEqual(refitSteps("filled", P, { drive: "direct", picked: true }).map((s) => s.id), ["strip", "drybox", "motors", "ballast", "pod"]);
+});

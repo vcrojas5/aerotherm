@@ -63,7 +63,7 @@ const SHOULDER_X = 0.2;
 const UPPER = 0.29, FORE = 0.27, GRIP = 0.06;     // arm bones; the grip point beyond the wrist
 const REACH = UPPER + FORE + GRIP;
 export const POD_END = 0.15;                     // pod centre to its end (the lift eye)
-const GRIP_OUT = 0.02, GRIP_LOW = 0.015;        // where the hand takes the end: a little outside and under it
+const GRIP_OUT = 0.015, GRIP_LOW = 0.024;       // where the hand takes the end: a little outside and under it (the pod hangs 6 mm under the hull: from below, the hand stays clear of the hull's end cap)
 export const DIVER_DIMS = { KNEE, THIGH, SHIN, SPINE_UP, SHOULDER_X, UPPER, FORE, GRIP, REACH, POD_END };
 
 // hip centre (root-local) for a rise 0 (on the heels) .. 1 (kneeling up)
@@ -327,7 +327,7 @@ const _sol = { root: new V3(), yaw: 0, rise: 0, lean: 0, reach: true };
 // 0.22 m out: the knees stop 0.36 m out, under the rotor disks' gap; the
 // rotors themselves are 0.3 m up there. A drone hovering higher keeps his
 // shoulders out past its rotor tips.)
-const KNEE_CLEAR = 0.40;   // (his knees and thighs a few cm clear of the gear, from either side)
+const KNEE_CLEAR = 0.43;   // (his knees and thighs about 3 cm clear of the gear, from either side: well over the 1.2 cm the contact test can resolve)
 function standoffFor(eye, u, seat, droneC, droneR) {
   const h = eye.y - seat.y;                                   // the end's height over the ledge
   const k = ease((h - 0.15) / 0.6);

@@ -47,7 +47,7 @@ const mat = {
   plastic: (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: 0.05 }),
 };
 
-export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_REFIT, drive: drive0 = null, skin = null, returning = false, onStart, onExit, onDone } = {}) {
+export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_REFIT, drive: drive0 = null, picked = null, skin = null, returning = false, onStart, onExit, onDone } = {}) {
   const P = makeParams();
   // the model's numbers at this level's air (41.9 °C, the reference warm sea's)
   const at = Number.isFinite(mission?.ambient) ? { ambient: mission.ambient } : {};
@@ -58,9 +58,10 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
   // presets stay in physics/aquatic.js and the tests; a kit picker here was
   // more confusing than useful.
   let kit = DEFAULT_REFIT;
-  // the water drive (R5b): picked at its own step; null until then
-  let drive = null;
-  let steps = refitSteps(kit, P, { ...at, drive });
+  // the water drive (R5b): picked on the drone select before the build
+  // (then there is no choice step), or at its own step here; null until then
+  let drive = picked;
+  let steps = refitSteps(kit, P, { ...at, drive, picked: !!picked });
   let si = 0, helped = 0, sealed = false, disposed = false;
   const done = {};               // "strip:motor": true ... / drybox: 1, motors: n ...
   const timers = new Set();
@@ -72,7 +73,7 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
   wrap.innerHTML = `
     <canvas class="hg-canvas" aria-label="3D workshop: refit the drone for the water"></canvas>
     <div class="hg-labels"></div>
-    <button class="icon-btn hg-back" data-a="exit" aria-label="Back to the map" data-tip="Back"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <button class="icon-btn hg-back" data-a="exit" aria-label="${picked ? "Back to the drone select" : "Back to the map"}" data-tip="Back"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
     <aside class="hg-panel rf-panel" aria-live="polite"></aside>
     <div class="hg-hint"></div>`;
   root.append(wrap);

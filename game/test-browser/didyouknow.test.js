@@ -179,7 +179,8 @@ describe("Did you know? cutscene", { skip: SKIP, timeout: 6 * 60 * 1000 }, () =>
     await page.close();
   });
 
-  for (const [width, height] of [[1440, 900], [1280, 800]]) {
+  // (one size: 1440x900 and 1280x800 are both 16:10, so the smaller is the stricter test of the same layout)
+  for (const [width, height] of [[1280, 800]]) {
     test(`every level's cards fit ${width}x${height}, text never clipped or overlapping`, async () => {
       const page = await open(h, { width, height, reducedMotion: true });
       const problems = [];
@@ -221,7 +222,8 @@ describe("Did you know? cutscene", { skip: SKIP, timeout: 6 * 60 * 1000 }, () =>
     });
   }
 
-  test("screenshots of every card at 1440x900 (animations finished)", async () => {
+  // pictures for a person to look at (no checks beyond console errors): only when asked, DYK_SHOTS=folder
+  test("screenshots of every card at 1440x900 (animations finished)", { skip: !process.env.DYK_SHOTS && "screenshots only: set DYK_SHOTS=folder" }, async () => {
     const page = await open(h);
     for (const id of LEVELS) {
       const n = await page.evaluate((id) => window.__dyk.play(id, { force: true }), id);

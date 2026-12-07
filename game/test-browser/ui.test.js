@@ -161,7 +161,9 @@ describe("Test Lab and level setup screens", { skip: SKIP, timeout: 6 * 60 * 100
         await page.evaluate((id) => window.__aerotherm.screens.roadmap(id), id);
         await page.click('#screen [data-a="begin"]');
         // the water level's setup is the waterproof refit workshop (refit.test.js)
-        await page.waitForSelector("#screen .brief-sheet, .refit3d");
+        await page.waitForSelector("#screen .brief-sheet, .refit3d, .dsel");
+        // (the water level: its drone select, then its refit workshop, are its setup)
+        if (await page.$(".dsel")) { await page.click('.dsel [data-a="exit"]'); await page.waitForSelector("#screen .roadmap-sheet"); continue; }
         if (await page.$(".refit3d")) { await page.click('.refit3d [data-a="exit"]'); await page.waitForSelector("#screen .roadmap-sheet"); continue; }
         const r = await page.evaluate(() => {
           const s = document.querySelector("#screen .brief-sheet"), go = s.querySelector('[data-act="go"]').getBoundingClientRect();

@@ -66,7 +66,8 @@ describe("Quiz gate cards", { skip: SKIP, timeout: 30 * 60 * 1000 }, () => {
   before(async () => { h = await launch(); });
   after(async () => { await h?.close(); });
 
-  for (const [w, hgt] of [[1440, 900], [1280, 800]]) {
+  // (one size: 1440x900 and 1280x800 are both 16:10, so the smaller is the stricter test of the same layout)
+  for (const [w, hgt] of [[1280, 800]]) {
     test(`every quiz level at ${w}x${hgt}: the card waits for the gate, never covers its rings or the tutorial`, async (t) => {
       let levelsWithQuiz = 0;
       for (const id of LEVELS) {

@@ -720,3 +720,103 @@ def test_w20_geared_air_path_mass_and_first_law():
     assert w["gear_loss_W"] > 0
     with pytest.raises(ValueError, match="continuous rating"):
         rates_hybrid(np.r_[[40.0] * 4, np.zeros(6)], "water", swim(1.5))   # her props direct cannot
+
+
+# ---------------------------------------------------------------- W21: water props of another size
+INCH = 0.0254
+
+
+def race_refit(inch, G):
+    """The Murre Sprint's setups (game/src/sim/murreRace.js raceRefit)."""
+    r = REFIT if G == 1 else replace(aq.REFIT_GEARED, gear_ratio=float(G))
+    return replace(r, prop_diameter=0.0 if inch == 15 else inch * INCH)
+
+
+def test_w21_her_props_unchanged_and_similarity_by_hand():
+    # no prop_diameter (or hers): exactly her props, every water path
+    assert aq.water_prop_system(SYSTEM, REFIT) is SYSTEM
+    hers = replace(REFIT, prop_diameter=SYSTEM.propeller_diameter)
+    for v in (0.0, 0.5, 0.85):
+        assert aq.max_water_thrust(speed=v, refit=hers) == aq.max_water_thrust(speed=v, refit=REFIT)
+    y = np.r_[[40.0] * 4, np.zeros(6)]
+    a, b = rates_hybrid(y, "water", swim(0.5), refit=hers), rates_hybrid(y, "water", swim(0.5))
+    for k in ("branch_power_W", "motor_heat_W", "motor_h_W_m2K", "cavitation_number", "battery_heat_W"):
+        assert a[k] == b[k], k
+    # a 6 in prop of the same shape: her C_T, C_Q and J0 at D = 0.1524 m (by hand, not through the model)
+    six = replace(REFIT, prop_diameter=6 * INCH)
+    D, J0 = 6 * INCH, CIRCUIT.j_zero
+    T, V = 8.0, 1.2
+    A_ = PROP["CT"] * RHO_W * D**4
+    n = (A_ * V / (J0 * D) + math.sqrt((A_ * V / (J0 * D)) ** 2 + 4 * A_ * T)) / (2 * A_)
+    J = V / (n * D)
+    Q = PROP["CQ"] * (1 - CIRCUIT.cq_drop * J / J0) * RHO_W * n**2 * D**5
+    r = rates_hybrid(y, "water", WaterInput(thrust=T, speed=V, depth=2.0), refit=six)
+    near(r["rpm"], 60 * n, 1e-9 * 60 * n)
+    near(r["torque_Nm"], Q, 1e-12)
+    near(r["advance_ratio"], J, 1e-12)
+    near(r["phase_current_A"], Q / (60.0 / (2 * math.pi * MOTOR.kv)) + CIRCUIT.no_load_current, 1e-9)
+    # the slipstream over the can and the tip speed use the 6 in disc
+    vi = math.sqrt(T / (2 * RHO_W * math.pi * D**2 / 4))
+    near(r["induced_velocity_m_s"], vi, 1e-12)
+    # the prop changes nothing else: mass and volume are her budget (its 21 g kept, W21)
+    assert refit_mass(six) == refit_mass(REFIT) and aq.displaced_volume(six) == aq.displaced_volume(REFIT)
+    # the air model never sees the water props
+    assert rates_hybrid(y, "air", THR_REFIT, refit=six)["branch_power_W"] == rates_hybrid(y, "air", THR_REFIT)["branch_power_W"]
+
+
+def test_w21_drag_balanced_advance_ratio_is_set_by_the_prop_not_the_gear():
+    # T = 1/2 rho CdA V^2 / 4 = C_T rho n^2 D^4 (1 - J/J0), V = J n D  =>  J^2 CdA / (8 D^2) = C_T (1 - J/J0):
+    # the steady swim's J (so the props' efficiency T V / (Q omega)) depends on the prop size only
+    def J_of(D):
+        lo, hi = 0.0, CIRCUIT.j_zero
+        for _ in range(100):
+            J = 0.5 * (lo + hi)
+            lo, hi = (J, hi) if J * J * 0.10 / (8 * D * D) < PROP["CT"] * (1 - J / CIRCUIT.j_zero) else (lo, J)
+        return J
+    for inch, G, v, J_exp, eta_exp in ((15, 1, 0.8, 0.350, 0.311), (15, 5, 1.6, 0.350, 0.311), (15, 8, 1.2, 0.350, 0.311),
+                                       (6, 1, 1.6, 0.245, 0.525), (6, 3, 1.0, 0.245, 0.525), (10, 5, 1.6, 0.311, 0.444)):
+        r = race_refit(inch, G)
+        T = 0.5 * RHO_W * 0.10 * v * v / 4
+        op = water_propulsion(T, 40.0, system=aq.water_prop_system(SYSTEM, r), prop=PROP, cal=CAL, speed=v,
+                              gear_ratio=r.gear_ratio, gear_eta=r.gear_eta_water)
+        near(op["advance_ratio"], J_of(inch * INCH), 1e-9)
+        near(op["advance_ratio"], J_exp, 0.0005)
+        near(T * v / op["prop_W"], eta_exp, 0.0005)
+    # the linear C_T(J), C_Q(J) fit peaks at J = 0.239 (eta 0.526): the 6 in prop swims next to it
+    eta = lambda J: J * PROP["CT"] * (1 - J / CIRCUIT.j_zero) / (2 * math.pi * PROP["CQ"] * (1 - CIRCUIT.cq_drop * J / CIRCUIT.j_zero))
+    Jb = max((i / 10000 for i in range(1, 4000)), key=eta)
+    near(Jb, 0.239, 0.0005)
+    near(eta(Jb), 0.526, 0.0005)
+
+
+def test_w21_murre_sprint_grid_top_speeds_power_and_cavitation():
+    # top swim speed, props flat on (C_dA,v 0.10), each setup the game offers
+    tops = {(6, 1): 2.1728, (6, 3): 1.7808, (6, 5): 1.0941, (8, 1): 1.7009, (8, 3): 2.5462, (8, 5): 1.6551,
+            (10, 3): 2.1135, (10, 5): 2.1695, (12, 5): 2.2577, (15, 1): 0.8852, (15, 5): 1.7559, (15, 8): 2.1989}
+    for (inch, G), v_exp in tops.items():
+        near(aq.max_swim_speed(CdA=0.10, refit=race_refit(inch, G)), v_exp, 0.00006)
+    # the bird's 1.6 m/s, steady: her props through the Atlantis gear vs 6 in water props on the motors
+    T = 0.5 * RHO_W * 0.10 * 1.6**2 / 4
+    six = steady_water(WaterInput(thrust=T, speed=1.6, depth=2.0), refit=race_refit(6, 1))
+    gear = steady_water(WaterInput(thrust=T, speed=1.6, depth=2.0), refit=race_refit(15, 5))
+    near(six["total_power_W"], 633, 1)
+    near(gear["total_power_W"], 1341, 1)
+    assert six["motor_C"] < gear["motor_C"]
+    # Burrill [A39] at the prop depth of 2 m, at every setup's top speed: under the merchant-ship
+    # limit (projected blade area scaled from her 0.0096 m^2 by (D/0.381)^2); the 6 in direct drive is closest
+    p = aq.hydrostatic_pressure(2.0) - DUBAI.vapour_pressure_ratio * aq.psat_water(DUBAI.sea_temp)
+    worst = 0.0
+    for inch in (6, 8, 10, 12, 15):
+        for G in (1, 3, 5, 8):
+            r = race_refit(inch, G)
+            v = aq.max_swim_speed(CdA=0.10, refit=r)
+            T = 0.5 * RHO_W * 0.10 * v * v / 4
+            D = inch * INCH
+            op = water_propulsion(T, 80.0, system=aq.water_prop_system(SYSTEM, r), prop=PROP, cal=CAL, speed=v,
+                                  gear_ratio=r.gear_ratio, gear_eta=r.gear_eta_water)
+            V07 = math.hypot(v, 0.7 * math.pi * D * op["rpm"] / 60)
+            sigma = p / (0.5 * RHO_W * V07**2)
+            tau = T / (0.5 * RHO_W * 0.0096 * (D / 0.381) ** 2 * V07**2)
+            assert op["phase_current_A"] <= CIRCUIT.max_current + 1e-6
+            worst = max(worst, tau / (0.304 * sigma**0.49))
+    assert 0.8 < worst < 0.9

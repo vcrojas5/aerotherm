@@ -20,7 +20,7 @@
 import {
   REFITS, DUBAI_AIR_TEMP, DUBAI, makeAquaticModel, dubaiParams, simulateHybrid, refitMass, hoverThrottle,
   thrustToWeight, netBuoyancy, sealResistance, seaRho, steadyWater, maxWaterThrust, withDrive, DRIVES, maxSwimSpeed,
-  propellerOperatingPoint, CIRCUIT,
+  propellerOperatingPoint, CIRCUIT, ratesHybrid,
 } from "../physics/aquatic.js";
 import { SWIM } from "../physics/swim.js";
 import { makeParams, aircraftMass } from "../physics/params.js";
@@ -242,6 +242,37 @@ function gearboxStep(kit, P) {
   };
 }
 
+// ------------------------------------------------------------ choose your drone
+// The water level's drone select (src/ui/droneSelect.js): the two drives
+// side by side, every number from the model, and why water changes the
+// job: the sea takes heat off a motor better than air (its conductance
+// through the potting to the surroundings, the medium's own rates), but a
+// swim costs more current than her hover does in air.
+const selectCache = new Map();
+export function selectFacts({ ambient = DUBAI_AIR_TEMP, kit = DEFAULT_REFIT } = {}) {
+  const key = `${ambient}|${kit}`;
+  if (selectCache.has(key)) return selectCache.get(key);
+  const P = dubaiParams({}, ambient), rho = seaRho(DUBAI), refit = refitPreset(kit), cfg = makeAquaticModel({ P, refit });
+  const v = DRIVE_COMPARE_SPEED;
+  // a motor at 60 °C hovering in the level's air, and at 45 °C swimming at v in the 33 °C sea
+  const air = ratesHybrid([ambient, 50, 60, 45, 0, 0, 0, 0, 0, 0], "air", hoverThrottle(refitMass(refit)), cfg);
+  const water = ratesHybrid([ambient, 40, 45, 35, 0, 0, 0, 0, 0, 0], "water", { thrust: (0.5 * rho * SWIM.cdAVertical * v * v) / P.system.n_motors, speed: v, depth: 2 }, cfg);
+  const drives = {};
+  for (const d of DRIVES) {
+    const df = driveFacts(d, { ambient, kit }), kf = kitFacts(kit, { ambient, drive: d });
+    drives[d] = { drive: d, label: DRIVE_LABEL[d], source: DRIVE_SOURCE[d], ratio: df.ratio, topSpeed: df.topSpeed, at: v, currentA: df.currentA, powerW: df.powerW, motorHeatW: df.motorHeatW, mass: kf.mass, airLimitS: kf.motorLimitS };
+  }
+  const f = {
+    drives, at: v, ambient,
+    cool: { air: air.motor_total_conductance_W_K, water: water.motor_total_conductance_W_K, ratio: water.motor_total_conductance_W_K / air.motor_total_conductance_W_K,
+      hAir: air.motor_h_W_m2K, hWater: water.motor_h_W_m2K },
+    // her motor's current hovering the refit in air (the same circuit model as under water, §4.4)
+    hoverA: propellerOperatingPoint((refitMass(refit) * P.system.gravity) / P.system.n_motors, P.system.air_density, 60, P, CIRCUIT).phase_current_A,
+  };
+  selectCache.set(key, f);
+  return f;
+}
+
 // ------------------------------------------------------------ the bird to beat
 // A thick-billed murre (Brünnich's guillemot): a 1 kg seabird that flies
 // and dives on the same wings, the professor's natural baseline.
@@ -333,7 +364,8 @@ export function refitSteps(kit = DEFAULT_REFIT, P = makeParams(), opts = {}) {
         };
       })(),
     },
-    driveStep(kit, opts),
+    // (picked on the drone select before the build, opts.picked: no choice step)
+    ...(opts.picked ? [] : [driveStep(kit, opts)]),
     ...(drive === "geared" ? [gearboxStep(kit, P)] : []),
     {
       id: "ballast", kind: "install", title: "Ballast tank",

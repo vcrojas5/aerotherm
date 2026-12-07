@@ -96,7 +96,8 @@ describe("city reveal", { skip: SKIP, timeout: 30 * 60 * 1000 }, () => {
   test("skipping: a real Space, Enter or click goes straight to the results, and does not press the results' buttons", async () => {
     const page = await h.page({ width: 1440, height: 900, storage: RETURNING, reveal: true });
     await addPilot(page);
-    for (const how of ["Space", "Enter", "click", "Escape"]) {
+    // (Space presses a focused button on keyup, Enter on keydown, a click is its own path: Escape takes Enter's)
+    for (const how of ["Space", "Enter", "click"]) {
       const st = await flyToFinish(page, "first-delivery");
       assert.equal(st.status, "delivered");
       await advance(page, 2);

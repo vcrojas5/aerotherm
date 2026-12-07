@@ -62,13 +62,9 @@ async function refitByHand(page) {
   await drag(page, await rv(page, (r) => r.pileScreen(0)), await rv(page, (r) => r.slotScreen("motor-a")));
   await idle(page); await wait(900);
   assert.equal((await rv(page, (r) => r.look)).potted, 4, "one by hand, the other three fit themselves");
-  // the water drive: a card clicked with the mouse (the two-speed gearbox), then its units, one by hand
-  assert.equal(await rv(page, (r) => r.step), "drive");
-  assert.equal(await page.$$eval(".refit3d .rf-opt", (b) => b.length), 2, "two drives to pick from");
-  await page.click('.refit3d .rf-opt[data-d="geared"]');
-  await idle(page);
+  // the gearbox drive (picked on the drone select): its units, one by hand
   assert.equal(await rv(page, (r) => r.drive), "geared");
-  assert.equal(await rv(page, (r) => r.step), "gearbox");
+  assert.equal(await rv(page, (r) => r.step), "gearbox", "no choice step: the drive was picked before the build");
   await drag(page, await rv(page, (r) => r.pileScreen(0)), await rv(page, (r) => r.slotScreen("gearbox-a")));
   await idle(page); await wait(900);
   assert.equal((await rv(page, (r) => r.look)).gearboxes, 4, "one by hand, the other three fit themselves");
@@ -110,7 +106,14 @@ describe("waterproof refit step", { skip: SKIP, timeout: 6 * 60 * 1000 }, () => 
     await page.waitForSelector("#screen .dyk");
     assert.equal(await page.$(".refit3d"), null, "the cards come first");
     await page.click('#screen [data-dyk="skip"]');
+    // the drone select comes before the build: the gearbox drone, picked and built with the mouse
+    await page.waitForSelector(".dsel");
+    assert.equal(await page.$(".refit3d"), null, "the drone is chosen first");
+    await page.click('.dsel-card[data-d="geared"]');
+    assert.equal(await page.$eval('.dsel [data-a="build"]', (b) => b.textContent), "Build the gearbox drone");
+    await page.click('.dsel [data-a="build"]');
     await page.waitForSelector(".refit3d");
+    assert.equal(await page.$(".dsel"), null);
     assert.equal(await page.evaluate(() => window.__aerotherm.game.state), "menu", "no flyover yet");
     assert.equal(await page.$("#screen .setup-sheet"), null, "the refit is this level's setup");
 
@@ -178,9 +181,13 @@ describe("waterproof refit step", { skip: SKIP, timeout: 6 * 60 * 1000 }, () => 
       assert.equal(await page.$(".refit3d"), null, "the cards come first");
       await page.click('#screen [data-dyk="skip"]');
     }
+    await page.waitForSelector(".dsel");
+    await page.evaluate(() => window.__aerotherm.screens.selectView.pick("direct"));
+    await page.keyboard.press("Enter");
     await page.waitForSelector(".refit3d");
     assert.equal(await page.evaluate(() => window.__aerotherm.game.state), "menu");
-    assert.match(await page.$eval(".refit3d .hg-step", (e) => e.textContent), /^Delivery \d · Refit 1 of 6$/);
+    // her props: no gearbox step, no choice step
+    assert.match(await page.$eval(".refit3d .hg-step", (e) => e.textContent), /^Delivery \d · Refit 1 of 5$/);
     for (let i = 0; i < 20 && !(await rv(page, (r) => r.sealed)); i++) {
       // (the water drive has no helper button: its first card, as a player picks one)
       await page.evaluate(() => (document.querySelector('.refit3d [data-a="help"]') ?? document.querySelector(".refit3d .rf-opt"))?.click());
@@ -198,9 +205,13 @@ describe("waterproof refit step", { skip: SKIP, timeout: 6 * 60 * 1000 }, () => 
     const page = await h.page({ width: 1280, height: 800, storage: RETURNING });
     await captureMission(page, "fan-failure");
     await page.waitForSelector("#screen .setup-sheet");
-    const stub = () => page.evaluate(() => window.__aerotherm.screens.briefing({ ...window.__m, refit: true }));
+    const stub = async () => {
+      await page.evaluate(() => window.__aerotherm.screens.briefing({ ...window.__m, refit: true }));
+      await page.waitForSelector(".dsel");
+      await page.click('.dsel [data-a="build"]');
+      await page.waitForSelector(".refit3d");
+    };
     await stub();
-    await page.waitForSelector(".refit3d");
     assert.equal(await page.$('.refit3d [data-a="all"]'), null, "a first-time refit has no shortcut");
     // nothing overlaps: panel, back button, the guide label; no horizontal scroll
     const boxes = await page.evaluate(() => Object.fromEntries([["panel", ".rf-panel"], ["back", ".refit3d .hg-back"], ["guide", ".refit3d .rf-guide"]].map(([k, s]) => { const r = document.querySelector(s).getBoundingClientRect(); return [k, { l: r.left, r: r.right, t: r.top, b: r.bottom }]; })));
@@ -215,8 +226,10 @@ describe("waterproof refit step", { skip: SKIP, timeout: 6 * 60 * 1000 }, () => 
     }
     assert.equal(await rv(page, (r) => r.sealed), true);
     assert.ok((await rv(page, (r) => r.helped)) >= 5);
-    // back to the map; the finished refit is remembered
+    // back: to the drone select, then to the map; the finished refit is remembered
     await page.click('.refit3d [data-a="exit"]');
+    await page.waitForSelector(".dsel");
+    await page.click('.dsel [data-a="exit"]');
     await page.waitForSelector("#screen .roadmap-sheet");
     assert.equal(await page.$(".refit3d"), null);
     // (and the water drive picked: the first card, her props)
@@ -227,8 +240,10 @@ describe("waterproof refit step", { skip: SKIP, timeout: 6 * 60 * 1000 }, () => 
     assert.ok(await page.$('.refit3d [data-a="all"]'), "a returning diver can have it refitted");
     await page.click('.refit3d [data-a="all"]');
     await page.waitForFunction(() => window.__aerotherm.screens.refitView?.sealed, { timeout: 30000 });
-    assert.equal(await rv(page, (r) => r.drive), "direct", "refitted for you with the drive picked before");
-    // Esc leaves too
+    assert.equal(await rv(page, (r) => r.drive), "direct", "refitted for you, the drive picked on the select");
+    // Esc leaves too: to the drone select, and from there to the map
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".dsel");
     await page.keyboard.press("Escape");
     await page.waitForSelector("#screen .roadmap-sheet");
     assert.deepEqual(page.errors, []);

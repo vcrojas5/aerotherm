@@ -46,7 +46,7 @@ results/             generated CSV and PNG files, one folder per script
 archive/             the first version's code and results
 game/                the 3D flight game (Three.js), see game/README.md
 tests/               pytest checks for the model and the website
-docs/aquatic_model.md  the air/water/air extension: physics spec, W1-W20, reference cases, parity, investigations
+docs/aquatic_model.md  the air/water/air extension: physics spec, W1-W21, reference cases, parity, investigations
 docs/images/         these screenshots (node scripts/screenshots.mjs)
 ```
 
