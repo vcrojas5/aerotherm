@@ -204,3 +204,21 @@ test("a fresh race's state is whole before its first step (a renderer may draw f
   // the same as swim.js's own first-step default: the race is unchanged (raceParity's recording check holds it bit for bit)
   near(runRace({ prop: 15, gear: 5 }).time, 30.63, 0.01);
 });
+
+// A top speed over the bird's is not a win: the drone starts from rest, the
+// bird at speed (MR1). The setup screen's verdict is therefore the race's
+// time, not the top speed (ui/murreRace.js renderSetup).
+test("a top speed just over the sprinting bird's still loses the 50 m; only the 8 in props through 3:1 beat it", () => {
+  const tB = birdTime(BIRDS.sprint);
+  assert.ok(Math.abs(tB - 22.94) < 0.005);
+  const winners = [];
+  for (const prop of PROPS) for (const gear of GEARS) {
+    const top = setupSheet({ prop, gear }).top, r = runRace({ prop, gear });
+    if (top <= BIRDS.sprint.speed) { assert.ok(!(r.time < tB), `${prop} in ${gear}:1 is slower flat out and cannot win`); continue; }
+    if (r.time < tB) winners.push(`${prop}|${gear}`);
+    else assert.ok(top - BIRDS.sprint.speed < 0.1, `${prop} in ${gear}:1 loses with only ${(top - BIRDS.sprint.speed).toFixed(3)} m/s in hand`);
+  }
+  assert.deepEqual(winners, ["8|3"]);
+  const r = runRace({ prop: 15, gear: 8 });
+  assert.ok(Math.abs(r.time - 24.83) < 0.005 && r.top > BIRDS.sprint.speed, `15 in 8:1: ${r.time} s, top ${r.top}`);
+});

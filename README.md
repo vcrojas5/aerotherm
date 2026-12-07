@@ -71,13 +71,12 @@ Regenerate a results folder from the repo root, for example `python -m analysis.
 | Ask | What answers it | Where | Checked by |
 |---|---|---|---|
 | Keep the air props or fit a water drive: "do both and have the user choose" | Three drives from published vehicles: same props (Loon Copter), a two-speed gearbox (TJ-FlyingFish), eight rotors (Naviator); the game's drone select | spec §4.6, §4.7; `game/src/ui/droneSelect.js` | `tests/test_aquatic.py`, `game/test/diveParity.test.js`, `game/test-browser/droneSelect.test.js` |
-| Going under, it should fold, like a bird | Imperial's AquaMAV folds its wings and plunge-dives beside a northern gannet: air drag, the entry's momentum loss, water drag and buoyancy, with the First Law ledger and the entropy generated | spec §5.9; `aerotherm_model/plunge.py`; the game's Plunge Dive | `tests/test_plunge.py`, `game/test/plunge.test.js`, `game/test-browser/plungeDive.test.js` |
-| Two or three drones compete, a diving bird as the baseline: which gets closest? | Three drone setups against a thick-billed murre over 50 m (speed, power, energy); the AquaMAV against the gannet (depth) | spec §5.8, §5.9; the game's Murre Sprint and Plunge Dive | `game/test/raceParity.test.js`, `game/test/plungeDive.test.js` |
+| Going under, it should fold, like a bird | Partly: no published multirotor morphs. The gearbox units swivel to steer under water; folding arms are costed (R7) but not built | spec §4.6, §8 | |
+| Two or three drones compete, a diving bird as the baseline: which gets closest? | Three drone setups against a thick-billed murre over 50 m (speed, power, energy) | spec §5.8; the game's Murre Sprint | `game/test/raceParity.test.js`, `game/test/murreRace.test.js` |
 | Heat transfer in air against water, the waterproofing's thermal resistance | Every node's convection in air and in seawater; the potting as a series resistance | spec §3, §3.4 | RC-4, RC-7, AV12 |
-| Saving energy: endurance, the battery | Energy balances for every flight and dive; power against the bird's. Recharging under water is not modelled | spec §4, §5.8, §5.9, §7 | `tests/test_aquatic.py`, `tests/test_plunge.py` |
+| Saving energy: endurance, the battery | Energy balances for every flight and dive; power against the bird's. Recharging under water is not modelled | spec §4, §5.8, §7 | `tests/test_aquatic.py` |
 | Removing and refitting parts on the real drone | Not modelled. She left open whether it is needed | spec §8 | |
 
-## Tests
 
 - `pip install -r requirements-dev.txt && pytest`: energy balance, limits, flight-test scores, and every website page (headless).
 - `cd game && npm test`: the game's physics against the Python model, plus missions, maps and controls.

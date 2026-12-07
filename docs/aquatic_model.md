@@ -36,11 +36,11 @@ From the 12/3 conversation (the Atlantis demo):
 | Request | Where it is answered |
 |---|---|
 | Keep the air props (29× slower) or fit a water drive: "do both and have the user choose" | §4.6 (same props, the two-speed gearbox R5b, water props R5), §4.7 (eight rotors); the game's drone select |
-| "Different types of underwater drones", the ones "they already created" | Each choice is a published vehicle with its paper: Loon Copter, TJ-FlyingFish, the Rutgers Naviator, Imperial's AquaMAV (§4.6, §4.7, §5.9) |
-| Going under, it "should fold ... like a bird" | §5.9: the AquaMAV folds its wings and plunge-dives beside a gannet. Her quadcopter does not morph: no published multirotor does, and the one vehicle that folds cannot swim (§5.9). The gearbox units swivel to steer (§4.6) |
-| "Two, three different drones to compete", a diving bird as the baseline: "which one can get closer to the bird" | §5.8 (three drone setups against a thick-billed murre), §5.9 (the AquaMAV against a northern gannet); the Atlantis results compare all three drives with the murre |
+| "Different types of underwater drones", the ones "they already created" | Each choice is a published vehicle with its paper: Loon Copter, TJ-FlyingFish, the Rutgers Naviator; Imperial's AquaMAV is shown as the one that folds but cannot swim (§4.6, §4.7, §5.6) |
+| Going under, it "should fold ... like a bird" | Partly. Her quadcopter does not morph: no published multirotor does, and the one vehicle that folds its wings (AquaMAV) cannot swim. What changes under water is the drive: the gearbox units swivel to steer (§4.6). Folding arms are costed as refit R7 (§8) but not built |
+| "Two, three different drones to compete", a diving bird as the baseline: "which one can get closer to the bird" | §5.8: three drone setups against a thick-billed murre over 50 m (speed, power, energy); the Atlantis results compare all three drives with the murre |
 | Heat transfer in air against water, and the waterproofing's thermal resistance | §3 (every node, air vs water), §3.4 (the potting in series) |
-| Saving energy: endurance, the battery | The energy balances of §4 and §7; power and energy against the bird's in §5.8; the First Law ledger and the entropy generated in §5.9. Recharging under water is not modelled |
+| Saving energy: endurance, the battery | The energy balances of §4 and §7; power and energy against the bird's in §5.8. Recharging under water is not modelled |
 | Removing and refitting the parts on a real drone (push-out, collect, reinstall) | Not modelled: the refit is a workshop step before the flight (§8). She left open whether it is needed |
 
 ---
@@ -100,14 +100,6 @@ game/src/sim/murreRace.js             Murre Sprint (§5.8): setups, the race, th
 game/test/record_race.mjs             records five races -> race_inputs.json
 game/test/make_race_reference.py      replays them through simulate_hybrid, and the 20-setup grid -> race_reference.json
 game/test/raceParity.test.js          the race's stepping and setup sheet vs the Python (§5.8)
-aerotherm_model/plunge.py             the plunge dive (§5.9): air_phase, water_phase, plunge, AQUAMAV, gannet(), BASS_ROCK
-tests/test_plunge.py                  §5.9 by hand, closed forms, the First Law, and against [A5], [A26], [B8], [B9], [B12]
-game/src/physics/plunge.js            line-for-line port of plunge.py
-game/test/make_plunge_reference.py    writes plunge_reference.json from plunge.py
-game/test/plunge.test.js              JS vs Python parity (12 heights, both divers, a 24-case water grid)
-game/src/sim/plungeDive.js            the Plunge Dive challenge (§5.9): heights, the fold, both dives in time, the stars (PL1-PL3)
-game/test/plungeDive.test.js          the challenge's rules and its playback against the physics
-game/test-browser/plungeDive.test.js  the challenge in Chrome: map pin, setup, a dive with real keys, results, stars
 analysis/aquatic_investigations.py    AV3-AV13, AI4, AI8, AI9 -> results/aquatic_investigations/ (§10.6)
 tests/test_aquatic_investigations.py  the numbers those figures rely on
 ```
@@ -577,98 +569,6 @@ Faster always costs more for a given drive (drag ∝ v², power ∝ v³, the pac
 | **MR5** | The murre's drag at 1.6 m/s ≤ η_muscle P_met / v with η_muscle ≤ 0.23 [B3] and P_met = 27 ± 12 W while diving [B1]; every other loss (wing efficiency [B4], basal metabolism, keeping warm, buoyancy work) only lowers it. | No measured murre drag was obtainable (frozen birds had 2–6× the drag of cast models [B6]). An upper bound is what the comparison needs. | A bound, not a value: the true drag is likely well under 3.9 N. [B1]'s 27 W is the constant-dive-cost model (ΔAIC 3.09, not the best-ranked). Starling muscle [B3] stands in for murre muscle. |
 | **MR6** | Stars: swim the 50 m; beat 31.25 s; beat it on ≤ 25.0 kJ, 5 % over the least energy any offered setup needs to win (23.83 kJ, 6 in direct at 1.75 m/s). | A game tolerance. A sweep of every setup and pace (`murreRace.test.js`) finds one winner under budget and no race within 1 % of it. | Changes to the model move the least win; the test fails rather than the star silently changing. |
 
-### 5.9 Plunge dive: the AquaMAV against a northern gannet (assumptions PD1–PD9, `aerotherm_model/plunge.py`)
-
-**The question.** Why can a gannet dive 10 m on its momentum when the only drone built to plunge-dive like one, Imperial College's AquaMAV [A5], stops within about a metre? Both fold their wings and hit the water at 20–30 m/s. The answer is not the shape. Both have **the same drag area**. It is the mass. The model follows both dives from the fold to the stop, closes the First Law at every stage and counts the entropy that the dive generates.
-
-**The divers.**
-
-| | AquaMAV [A5] | Northern gannet |
-|---|---|---|
-| Mass | 0.2013 kg (Table 1) | 2.89 kg (Bass Rock adults, n = 40 [B7]) |
-| Displaced volume at the surface | 0.265 L (Table 4: 265 g of fresh water), rigid | 2.82 L of tissue (PD7) + 0.58 L of air (PD8), the air squeezed by depth (PD5) |
-| Net buoyancy at the surface | +0.69 N (it floats, [A5] §6.2) | +5.8 N; +2.8 N at 11 m |
-| Water drag, wings folded | C_D 0.0312 on 0.056 m², **C_DS = 0.00175 m²** (flume, Table 3) | **C_DS = 0.00141 m²**, fitted to the measured 11 m momentum ceiling [B8] (PD9) |
-| Air drag, wings folded | C_D 0.0410 on 0.056 m² (wind tunnel, Table 3) | the same C_DS as in water (PD9) |
-| Added mass, axial (Lamb [A43]) | k₁ 0.021 (fineness 10, PD4) | k₁ 0.045 (fineness 6, PD4) |
-| How the dive starts | level flight at 10 m/s (its cruise, Table 2), wings folded at height h ([A5] §6.1) | from rest, straight down, at height h (the convention behind the 24 m/s of [A26]) |
-
-**The equations.** Four stages, each with its energy balance:
-
-1. **Air**, a 2-D point mass with drag and no lift (PD2): m dv/dt = m g − ½ ρ_a C_D,a S_a |v| v, with ρ_a from the ideal gas at the air temperature (PD6). Energy: m g h + ½ m v₀² = ½ m v_e² + W_air.
-2. **Entry**, von Kármán's momentum theory [A44] (PD4): the body sets the added mass m_a = k₁ ρ_w V moving, so (m + m_a) v₁ = m v_e and E_slam = ½ m v_e² · m_a / (m + m_a) is lost in the splash.
-3. **Water**, along the straight entry path at angle γ (PD3): (m + m_a) dv/dt = (m − ρ_w V(z)) g sin γ − ½ ρ_w C_D S v², until v = 0 (it then floats back up). With constant buoyancy this integrates in closed form: with b = (ρ_w V − m) g sin γ / (m + m_a) and k = ρ_w C_D S / (2(m + m_a)), d(v²)/ds = −2b − 2k v², so **z_max = sin γ · ln(1 + k v₁² / b) / (2k)**.
-4. **Boyle's law** for the bird's air (PD5), isothermal at the sea's temperature: V(z) = V_body + V_air p_atm / (p_atm + ρ_w g z); the buoyancy work to depth z is ρ_w g V_body z + p_atm V_air ln(1 + ρ_w g z / p_atm) (the gas's isothermal compression work).
-
-The ledger, start to stop: **m g h + ½ m v₀² = W_air + E_slam + W_water + W_buoy(z_max) − m g z_max**. All of W_air, E_slam and W_water end as internal energy of the air and the sea: the process is irreversible, and with both as constant-temperature reservoirs the entropy generated is **S_gen = W_air / T_air + (E_slam + W_water) / T_sea**. The buoyancy work is stored. Most of it is returned as the diver floats back up, and the rest goes to the compressed air, which also gives it back on the way up.
-
-The depth scale is the e-folding length L = 2 m / (ρ_w C_D S): **0.22 m for the AquaMAV and 4.0 m for the gannet**. With the same drag area, a body 14× heavier coasts about 14× further, the scale argument [A5] §7.2 makes in words.
-
-**Results** (Bass Rock in August: sea 14 °C, 34.5 g/kg, ρ_w 1025.9 kg/m³; air 18 °C, ρ_a 1.212 kg/m³ [B10, B11]; `tests/test_plunge.py`):
-
-| Fold height | AquaMAV: entry speed, angle | AquaMAV depth (time) | Gannet: entry speed | Gannet depth (time) | Ratio |
-|---|---|---|---|---|---|
-| 5 m | 13.3 m/s, 46° | 0.48 m (0.47 s) | 9.9 m/s | 5.89 m (2.42 s) | 12.4 |
-| 10 m | 16.0 m/s, 57° | 0.57 m (0.44 s) | 14.0 m/s | 7.48 m (2.69 s) | 13.1 |
-| 20 m | 20.0 m/s, 66° | 0.66 m (0.42 s) | 19.8 m/s | 9.10 m (2.93 s) | 13.7 |
-| 30 m | 23.0 m/s, 71° | 0.71 m (0.41 s) | 24.2 m/s | 10.05 m (3.05 s) | 14.1 |
-| 45 m | 26.3 m/s, 75° | 0.76 m (0.41 s) | 29.5 m/s | 11.00 m (3.16 s) | 14.6 |
-
-Raising the fold height nine-fold buys the AquaMAV 0.28 m. The depth grows only with the logarithm of the entry energy.
-
-The energy ledger for a fold at 20 m:
-
-| | AquaMAV | Gannet |
-|---|---|---|
-| Start: m g h + ½ m v₀² | 49.6 J | 567.0 J |
-| Air drag W_air | 9.14 J | 3.33 J |
-| Slam E_slam | 1.10 J | 29.11 J |
-| Water drag W_water | 38.86 J | 496.86 J |
-| Buoyancy work − gravity work in the water | 0.46 J | 37.72 J |
-| First Law residual | 1×10⁻⁸ J | 5×10⁻¹² J |
-| Entropy generated | 0.171 J/K | 1.843 J/K |
-
-**Validation.**
-
-| Check | Model | Source |
-|---|---|---|
-| AquaMAV terminal dive speed | 37.5 m/s (15 °C air) | 36.6 m/s with residual lift, 39.9 m/s without [A5] §6.1 |
-| AquaMAV entry speed from 100 m, level start at 8–18 m/s | 32.6–32.8 m/s | about 33.7 m/s, read off [A5] Fig. 13a (within 4 %) |
-| AquaMAV stop | 0.40–0.86 m for 5–36.6 m/s impacts (vertical) | "within approximately 1 m"; speed brings "no significant increase in dive depth" [A5] §6.2 |
-| AquaMAV depth against [A5]'s own simulation, 90°, fresh water, no added mass | 0.57 / 0.73 / 0.83 m at 10 / 20 / 30 m/s | 0.81 / 0.98 / 1.08 m read off Fig. 14b. [A5] simulated with its wind-tunnel coefficients and notes that the flume measured more drag (§7.1). One C_D, 0.0215, reproduces its curve within 6.5 % over 10–35 m/s, so the difference is the coefficient, not the equations. |
-| Gannet entry from 30 m | 24.2 m/s | "up to 24 m/s" [A26] |
-| Gannet momentum ceiling | 11.0 m from 45 m (the fit) | "never reached depths > 11 m" on momentum [B8] |
-| Gannet, higher starts | +2.2 m (21 %) from 40 to 105 m | starting above 40 m "gains little extra depth" [B8] |
-| Gannet descent speed | mean 2.4–3.5 m/s (5–45 m folds) | 2.87 ± 1.53 m/s (Cape gannets, momentum phase) [B9] |
-| Gannet drag coefficient | C_D 0.17 on the frontal area of its equivalent spheroid | a feathered 20° projectile C_D ≈ 0.3, feathers about doubling a smooth body's [B12] |
-| Gannet buoyancy | +2.8 N at 11 m | birds glide back up on their buoyancy [B9] |
-
-Numerics: RK4 at 1 ms in the air and 0.1 ms in the water, with the last step cut to land exactly on the surface or the stop (bisection). The water phase matches the closed form to 1×10⁻⁷ (relative). The air phase reproduces free fall exactly with no drag and the terminal speed to 1×10⁻⁶. The First Law closes to 1×10⁻⁸ of the kinetic energy.
-
-**Assumptions:**
-
-| # | Assumption | Justification | Effect |
-|---|---|---|---|
-| **PD1** | Wings fold instantly at the fold height. An impact less than 0.5 s after the fold command meets open wings. | [A5] §5.1 treats the retraction as a step and measured it at under 0.5 s. | An open-wing impact broke a wing hinge in [A5]'s flight tests (§8). |
-| **PD2** | In the air the folded diver is a point mass with drag and no lift. | Folding cuts the AquaMAV's lift by 92 % ([A5] §6.1); its residual lift changes the terminal speed by 8 % (36.6 vs 39.9 m/s). | The speed at entry agrees within 4 % (Fig. 13a). The path is 10–20° steeper and the range about 30 % shorter than [A5]'s 3-DOF dives (Fig. 13b–c, −59° to −67° at 100 m). |
-| **PD3** | In the water the diver keeps its entry direction. | [A5] §6.2: the lifting surfaces "keep dive paths fairly straight while the vehicle has some speed". | At slant entries [A5]'s vehicle pitches nose down at the end and goes deeper than a straight path. For a 30° entry our depth is about 40 % shallower than its Fig. 14b. Gannets enter steeply. |
-| **PD4** | The added mass is Lamb's axial value for a prolate spheroid of the body's volume and an estimated fineness (AquaMAV 10, gannet 6), and it is set moving at entry (von Kármán [A44]). | Standard slender-body hydrodynamics. [A5] neglected it (§7.1). | Fineness 6–20, or no added mass at all, moves the AquaMAV's depth 2–4 %. The air cavity a real entry drags down [A26] is not modelled. |
-| **PD5** | The bird's air is compressed isothermally (Boyle) at the sea's pressure; the AquaMAV's hull is rigid and its tail tank stays empty. | The air is in close contact with water and tissue; the tank fills far slower than a dive lasts ([A5] §6.2). | Buoyancy falls from +5.8 N to +2.8 N at 11 m. |
-| **PD6** | Air is a dry ideal gas at the air temperature. | Standard. | Humid air is under 1 % lighter. Air drag is small anyway: 0.7 % of the gannet's speed from 45 m. |
-| **PD7** | The gannet's tissue is neutrally buoyant, so all its buoyancy is air. | [A5] §7.2: both divers are "near to the density of water". No measured gannet density was found. | Sets V_body = m/ρ_w. Any mismatch is absorbed by the PD8 air volume, and so by the PD9 fit. |
-| **PD8** | Air in the plumage and air sacs: 0.2 L per kg at the surface. | No gannet value was found ([B13], the standard source for diving birds, could not be read); mass-specific plumage air falls with body mass in ducks [B14]. An estimate. | Refit for 0.05–0.4 L/kg, the depth from 20 m moves at most 0.5 m (6 %), and the gannet always dives more than 10× deeper than the AquaMAV (tested). |
-| **PD9** | The gannet's folded drag area, the same in air and water, is fitted so that a vertical fall from rest from 45 m reaches the measured 11 m momentum ceiling [B8]. | No whole-gannet drag has been measured. Fitting to field depths is the MR5 approach (an observable bounds the unknown). The 45 m start is the top of the 5–45 m range [A26]; [B8] found higher starts add little. | C_DS 0.00141 m² (C_D 0.17 on the frontal area). The fit is checked against two observations it was not fitted to: the descent speed [B9] and the feathered-projectile C_D [B12]. |
-
-**The game's challenge** (`game/src/sim/plungeDive.js`, drawn by `game/src/ui/plungeDive.js`). The player picks a fold height (5, 10, 15, 20, 30 or 45 m), flies the AquaMAV level at its 10 m/s toward a sample buoy off Bass Rock and folds its wings with one key. A gannet folds at the same moment from the same height, straight down from rest. Both dives are this section's model, computed once per height (`game/src/physics/plunge.js`, a line-for-line port held to the Python within 10⁻⁹ by `game/test/plunge.test.js`) and played back in real time. The fold decides only where the dive starts, never how it goes. The results show both divers, the depth at every height, and each dive's energy ledger and entropy.
-
-| # | Game rule | Why |
-|---|---|---|
-| **PL1** | The buoy is 70 m ahead at the start. A drone 10 m past it with its wings still open has missed. | 7 s of approach at 10 m/s. The dive lands 9.9–27.7 m ahead of the fold (5–45 m), so every height can reach the buoy. |
-| **PL2** | "On target": the AquaMAV hits the water within 3 m of the buoy. | At 10 m/s that is a 0.6 s window for the fold. |
-| **PL3** | "A sample": the dive reaches 0.60 m. The third star asks for both from the lowest height that can (15 m). | 0.60 m lies between the model's depths from 10 m (0.57 m) and 15 m (0.63 m), so the height matters. The lowest height is the least energy spent: a dive from 45 m spends 2.5 times the energy of one from 15 m for 0.13 m more depth. |
-
-The rules change no physics. A miss records nothing.
-
 ---
 
 ## 6. Wet exit: evaporative cooling and extra mass
@@ -1029,8 +929,6 @@ Victoria's existing sources S1–S19 are in the project workbook (sheet "Referen
 - **[A40]** Cameron, C.G., Karpatne, A., Sirohi, J. (2016). Performance of a Mach-scale coaxial counter-rotating rotor in hover. *Journal of Aircraft* 53(3), 746–755, DOI 10.2514/1.C033442. Upper and lower rotor induced-power factors 1.178 ± 0.035 and 1.490 ± 0.030 vs an isolated rotor (33.4 % mean) at 0.14 R spacing; quotes Leishman & Syal's momentum-theory κ_int = 1.414 (coplanar) and 1.2818 (lower rotor in the fully developed slipstream).
 - **[A41]** The Rutgers Naviator (F.J. Diez's lab): Maia, M.M., Soni, P., Diez, F.J. (2015), arXiv:1507.01932; Maia, M.M. (2018), PhD thesis, Rutgers, DOI 10.7282/T3QZ2F5N (NV5: 4.2 kg, −4.90 N, C_d 0.60–1.63 on 0.063–0.071 m², 0.116–0.273 m/s at 23–39 % throttle; NV4 1.67 m/s); Soni, P.V. (2016), MS thesis, Rutgers, DOI 10.7282/T3DZ0BN4 (MN4014 330 KV + 15×5: ≈ 6.2 kgf at ≈ 36 A in water, App. 6.1); US Patent 10,858,100 B2. X8 coaxial, the same props in air and water.
 - **[A42]** Lee, S., Dassonville, M. (2019). Iterative blade element momentum theory for a coaxial rotor. *VFS 75th Annual Forum*, DOI 10.4050/f-0075-2019-14510 (coaxial interference loss 20–30 %, rising as the rotors close).
-- **[A43]** Lamb, H. (1932). *Hydrodynamics*, 6th ed., Cambridge University Press, §373 (the prolate spheroid's added mass: α₀ = 2(1 − e²)/e³ (atanh e − e), k₁ = α₀/(2 − α₀); k₁ = 0.210, 0.082, 0.045, 0.021 at fineness 2, 4, 6, 10).
-- **[A44]** von Kármán, T. (1929). The impact on seaplane floats during landing. NACA Technical Note 321 (the momentum of the added mass at water entry).
 - **[B1]** Elliott, K.H., Ricklefs, R.E., Gaston, A.J., Hatch, S.A., Speakman, J.R., Davoren, G.K. (2013). High flight costs, but low dive costs, in auks support the biomechanical hypothesis for flightlessness in penguins. *PNAS* 110(23):9380–9384. Table 1: diving 27 ± 12 W (± SE) in the constant-dive-cost model (ΔAIC 3.09); text: the 1-kg murre's flight cost 141 ± 18 W, 0.83 J/(N·m). https://doi.org/10.1073/pnas.1304838110, https://pmc.ncbi.nlm.nih.gov/articles/PMC3677478/
 - **[B2]** Lovvorn, J.R., Watanuki, Y., Kato, A., Naito, Y., Liggins, G.A. (2004). Stroke patterns and regulation of swim speed and energy cost in free-ranging Brünnich's guillemots. *J. Exp. Biol.* 207:4679–4695. Abstract: 1.6 ± 0.2 m/s on descent and most of the ascent; dives to 102–135 m. https://doi.org/10.1242/jeb.01331 (abstract only read)
 - **[B3]** Ward, S., Möller, U., Rayner, J.M.V., Jackson, D.M., Bilo, D., Nachtigall, W., Speakman, J.R. (2001). Metabolic power, mechanical power and efficiency during wind tunnel flight by the European starling *Sturnus vulgaris*. *J. Exp. Biol.* 204(19):3311–3322. Abstract: flight muscle efficiency 0.13–0.23 measured, 0.23 the conventional value (starlings, about 0.1 kg). https://doi.org/10.1242/jeb.204.19.3311
@@ -1038,14 +936,6 @@ Victoria's existing sources S1–S19 are in the project workbook (sheet "Referen
 - **[B5]** Sato, K., Watanuki, Y., Takahashi, A., Miller, P.J.O., Tanaka, H., Kawabe, R., Ponganis, P.J., Handrich, Y., Akamatsu, T., Watanabe, Y., Mitani, Y., Costa, D.P., Bost, C.-A., Aoki, K., Amano, M., Trathan, P., Shapiro, A., Naito, Y. (2007). Stroke frequency, but not swimming speed, is related to body size in free-ranging seabirds, pinnipeds and cetaceans. *Proc. R. Soc. B* 274:471–477. Table 1: thick-billed murres 0.95 kg, 2.46 strokes/s swimming, 1.4 m/s. https://doi.org/10.1098/rspb.2006.0005, https://pmc.ncbi.nlm.nih.gov/articles/PMC1766382/
 - **[B6]** Lovvorn, J.R., Liggins, G.A., Borstad, M.H., Calisal, S.M., Mikkelsen, J. (2001). Hydrodynamic drag of diving birds: effects of body size, body shape and feathers at steady speeds. *J. Exp. Biol.* 204:1547–1557. Abstract: frozen birds had 2–6× the drag of cast models; the murre's drag values were not obtainable (paywalled). https://doi.org/10.1242/jeb.204.9.1547 (Not Lovvorn, Croll & Liggins, which is 1999, *J. Exp. Biol.* 202:1741.) The drawn murre's 0.36 m length is from Lapsansky, A.B., Tobalske, B.W. (2019), Upstroke-based acceleration and head stabilization are the norm for the wing-propelled swimming of alcid seabirds, *J. Exp. Biol.* 222:jeb201285, https://par.nsf.gov/servlets/purl/10122693 (drawing only).
 
-- **[B7]** Hamer, K.C., Phillips, R.A., Wanless, S., Harris, M.P., Wood, A.G. (2000). Foraging ranges, diets and feeding locations of gannets *Morus bassanus* in the North Sea: evidence from satellite telemetry. *Mar. Ecol. Prog. Ser.* 200:257–264. Bass Rock adults 2.89 ± 0.23 kg (n = 40). https://doi.org/10.3354/meps200257
-- **[B8]** Ropert-Coudert, Y., Daunt, F., Kato, A., Ryan, P.G., Lewis, S., Kobayashi, K., Mori, Y., Grémillet, D., Wanless, S. (2009). Underwater wingbeats extend depth and duration of plunge dives in northern gannets *Morus bassanus*. *J. Avian Biol.* 40(4):380–387. Abstract: momentum alone never took them below about 11 m; wingbeats reached up to 24 m; starts above 40 m add little depth. https://doi.org/10.1111/j.1600-048X.2008.04592.x, https://nora.nerc.ac.uk/id/eprint/7664/ (abstract only read)
-- **[B9]** Ropert-Coudert, Y., Grémillet, D., Ryan, P., Kato, A., Naito, Y., Le Maho, Y. (2004). Between air and water: the plunge dive of the Cape gannet *Morus capensis*. *Ibis* 146:281–290. Abstract: descent on momentum at 2.87 ± 1.53 m/s, "no or a very low deceleration" at entry, a passive glide back up on their buoyancy. https://doi.org/10.1111/j.1474-919x.2003.00250.x (abstract only read)
-- **[B10]** North Berwick (2 km from Bass Rock) climate averages: August mean daily maximum 18 °C, sea 13–14 °C (weather2travel.com, https://www.weather2travel.com/scotland/north-berwick/climate); August sea 14 °C, range 11–16 °C (seatemperature.net, https://seatemperature.net/monthly/north-berwick-scotland-united-kingdom-sea-temperature-in-august-6443).
-- **[B11]** Scottish Government, Scotland's Marine Atlas, North East region profile: surface salinity 34.44–34.82. https://www.gov.scot/publications/scotlands-marine-atlas-information-national-marine-plan/
-- **[B12]** Debenedetti, F., Jung, S. (2024). Effect of feathers on drag in plunge-diving birds. *Ann. N.Y. Acad. Sci.* 1537:74–81. https://doi.org/10.1111/nyas.15181. A 20° cone projectile of 38.5 cm² frontal area, C_D ≈ 0.3; feathers roughly double C_D against a smooth surface; added mass taken as half the displaced mass.
-- **[B13]** Wilson, R.P., Hustler, K., Ryan, P.G., Burger, A.E., Nöldeke, E.C. (1992). Diving birds in cold water: do Archimedes and Boyle determine energetic costs? *Am. Nat.* 140:179–200. https://doi.org/10.1086/285409 (not read: paywalled)
-- **[B14]** Lovvorn, J.R., Jones, D.R. (1991). Effects of body size, body fat, and change in pressure with depth on buoyancy and costs of diving in ducks (*Aythya* spp.). *Can. J. Zool.* 69:2879–2887. Abstract: mass-specific plumage air volume falls with body mass. https://doi.org/10.1139/z91-406 (abstract only read)
 ---
 
 ## 13. Corrections made while implementing (2026-12-03)
@@ -1089,5 +979,3 @@ Not changed (negligible): the copper coefficient 0.00393 K⁻¹ is quoted at 20 
 | 2026-12-04 | The props' advance ratio in water (W19, §13 rows 21–22) and the geared drive R5b (W20, §4.6): `propeller_operating_point(speed, gear_ratio, gear_eta)`, `max_water_thrust(speed, refit)`, `with_drive`, `REFIT_GEARED`, `geared_air_throttle`; the swim cases moved to feasible speeds (0.8 m/s for her props); tests, reference cases, investigations and the JS reference JSON regenerated. |
 | 2026-12-06 | The Naviator layout (R9, W22, §4.7): coaxial interference on the induced power (`induced_power_ideal`, `kappa_int` in `propeller_operating_point` and `max_water_thrust`, `coax_air_extra`), `naviator_system`, `REFIT_NAVIATOR`; validated against the Rutgers bench (6.20 vs ≈ 6.2 kgf at 36 A). |
 | 2026-12-06 | Murre Sprint challenge (§5.8): water props of another size at her P/D (W21: `RefitParameters.prop_diameter`, `water_prop_system`, `waterPropParams`), `game/src/sim/murreRace.js` (MR1–MR6, bird sources [B1]–[B6]), race and setup-grid parity against `simulate_hybrid`. Her props (prop_diameter 0) give every earlier number unchanged. |
-| 2026-12-06 | The plunge dive (§5.9, PD1–PD9): `aerotherm_model/plunge.py`, the AquaMAV [A5] against a northern gannet fitted to its measured 11 m momentum ceiling [B8], with the dive's energy ledger and entropy generation; `tests/test_plunge.py`. Nothing in the thermal model changes. |
-| 2026-12-06 | The Plunge Dive challenge in the game (§5.9, PL1–PL3): `game/src/physics/plunge.js` (parity with `plunge.py`), `game/src/sim/plungeDive.js`, `game/src/ui/plungeDive.js`; §0 lists the 12/3 asks. |

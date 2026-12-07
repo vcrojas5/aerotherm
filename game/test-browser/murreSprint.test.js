@@ -66,7 +66,7 @@ describe("Murre Sprint (the challenge)", { skip: SKIP, timeout: 5 * 60 * 1000 },
     let stats = await text(page, ".msr-stats");
     assert.match(stats, /2\.17 m\/s/, "6 in direct: top 2.17 m/s");
     assert.match(stats, /53 %/, "6 in props: 53 % prop efficiency");
-    assert.match(await text(page, ".msr-verdict"), /faster than the bird: 2\.17 m\/s against 1\.6 m\/s/);
+    assert.match(await text(page, ".msr-verdict"), /beats the bird over the 50 m: 25\.20 s against 31\.25 s/);
     // her props, direct: cannot catch it
     await page.click('.msr [data-prop="15"]');
     s = await view(page, (v) => v.setup);
@@ -254,6 +254,49 @@ describe("Murre Sprint (the challenge)", { skip: SKIP, timeout: 5 * 60 * 1000 },
     await page.waitForFunction(() => window.__aerotherm.screens.sprintView.phase === "results", { timeout: 30000 });
     await page.keyboard.press("Enter");
     await runs("Enter on the results");
+    assert.deepEqual(page.errors, []);
+    await page.close();
+  });
+
+  // The setup's verdict is the race's outcome. A player picked 15 in props
+  // through 8:1 against the sprinting murre: top speed 2.20 m/s against the
+  // bird's 2.18, so the setup said, in green, "It is faster than the bird";
+  // from a standing start the bird then won by 1.90 s.
+  test("a top speed just over the bird's does not win: the setup says what the race then shows", async () => {
+    const page = await h.page({ width: 1280, height: 800, storage: {} });
+    await unlocked(page);
+    await page.click('#screen .rm-challenge [data-a="sprint"]');
+    await page.waitForSelector(".msr .dsel-card");
+    await page.click('.msr [data-bird="sprint"]');
+    for (const [prop, gear, said] of [[15, 8, /2\.20 m\/s is faster than the bird's 2\.18 m\/s, but the drone starts from rest and the bird at speed: it finishes 1\.90 s behind the bird's 22\.94 s/],
+      [12, 5, /finishes 1\.3\d s behind the bird's 22\.94 s/], [8, 3, /beats the bird over the 50 m: 21\.73 s against 22\.94 s/]]) {
+      await page.click(`.msr [data-prop="${prop}"]`);
+      await page.click(`.msr [data-gear="${gear}"]`);
+      const verdict = await text(page, ".msr-verdict");
+      assert.match(verdict, said, `${prop} in, ${gear}:1: ${verdict}`);
+      assert.doesNotMatch(verdict, /It is faster than the bird/);
+      const loses = /behind/.test(verdict);
+      assert.equal(await page.$eval(".msr-verdict", (e) => e.classList.contains("warn")), loses, "a losing setup is not green");
+      // race it: the results' headline is the same outcome, to the same hundredth
+      await page.keyboard.press("Enter");
+      await page.waitForSelector(".msr-stage canvas");
+      await view(page, (v) => v.finishNow());
+      await page.waitForFunction(() => window.__aerotherm.screens.sprintView.phase === "results", { timeout: 30000 });
+      const r = await view(page, (v) => v.result);
+      const head = await text(page, ".msr-res-head");
+      const secs = Math.abs(r.time - 50 / 2.18).toFixed(2);
+      assert.match(head, loses ? new RegExp(`murre wins by ${secs.replace(".", "\\.")} s`) : new RegExp(`beat the sprinting murre by ${secs.replace(".", "\\.")} s`));
+      assert.ok(verdict.includes(loses ? `finishes ${secs} s behind` : `${r.time.toFixed(2)} s against 22.94 s`), `${verdict} vs ${r.time}`);
+      await page.click('.msr [data-a="retune"]');
+      await page.waitForSelector(".msr .dsel-card");
+    }
+    // against the cruising bird too: the gearbox paced at 1.65 m/s is faster than 1.6 m/s and still loses
+    await page.click('.msr [data-bird="cruise"]');
+    await view(page, (v) => v.configure({ prop: 15, gear: 5, pace: 1.65 }));
+    const paced = await text(page, ".msr-verdict");
+    assert.match(paced, /1\.65 m\/s is faster than the bird's 1\.6 m\/s, but .* behind/);
+    const f = await fits(page);
+    assert.ok(f.scroll <= 0 && f.wide <= 0, JSON.stringify(f));
     assert.deepEqual(page.errors, []);
     await page.close();
   });

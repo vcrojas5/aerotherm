@@ -10,7 +10,6 @@ import { BRIDGES as PARIS_BRIDGES, SEINE } from "../locations/paris.js";
 import { PAD as ISLAND_PAD, DIVE as ISLAND_DIVE, CAVE, LANDING as BOAT_DECK } from "../locations/atlantis.js";
 import { DUBAI_AIR_TEMP, DUBAI } from "../physics/aquatic.js";
 import { SPRINT_STARS, RACE as SPRINT_RACE, MURRE_TIME, ENERGY_BUDGET_J } from "./murreRace.js";
-import { PLUNGE_STARS, HEIGHTS as PLUNGE_HEIGHTS, SEA as PLUNGE_SEA, SAMPLE_DEPTH, lowestSampleHeight } from "./plungeDive.js";
 
 // m:ss, for a par in seconds
 const fmtPar = (t) => `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, "0")}`;
@@ -737,29 +736,7 @@ export const MURRE_SPRINT = {
   ],
   stars: SPRINT_STARS,
 };
-
-// Plunge Dive (src/sim/plungeDive.js, src/ui/plungeDive.js,
-// docs/aquatic_model.md §5.9): Imperial College's AquaMAV, the only drone
-// built to plunge-dive like a gannet, against a northern gannet off Bass
-// Rock. Fold the drone's wings over the sample buoy; the gannet dives
-// beside it. Same drag area, 14x the mass: the gannet coasts 14x deeper.
-// Measured (2026-12-06, test/plungeDive.test.js): the drone stops at
-// 0.48-0.76 m from 5-45 m, the gannet at 5.9-11.0 m; 15 m is the lowest
-// fold that reaches the 0.6 m sample.
-export const PLUNGE_DIVE = {
-  id: "plunge-dive",
-  kind: "challenge",
-  title: "Plunge Dive",
-  place: "Bass Rock, Scotland",
-  after: "deep-dive",
-  sea: PLUNGE_SEA,
-  heights: PLUNGE_HEIGHTS,
-  sampleDepth: SAMPLE_DEPTH,
-  bestHeight: lowestSampleHeight(),
-  tagline: "Fold the AquaMAV's wings over a sample buoy and dive beside a gannet.",
-  stars: PLUNGE_STARS,
-};
-export const CHALLENGES = [MURRE_SPRINT, PLUNGE_DIVE];
+export const CHALLENGES = [MURRE_SPRINT];
 export const challengeById = (id) => CHALLENGES.find((c) => c.id === id);
 
 // The levels you fly. (Every level is a flight now; FT-05's heat-sink

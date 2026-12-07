@@ -53,9 +53,6 @@ const C = Object.fromEntries(CHALLENGES.map((c) => [c.id, c]));
 export const CHALLENGE_PINS = [
   { id: "murre-sprint", city: "Dubai", lon: 55.3, lat: 25.2, icon: "murre", head: [-58, 46], label: "below",
     place: "Dubai sea trial", goal: `${C["murre-sprint"].distance} m under water against a thick-billed murre at its measured 1.6 m/s. Tune her sealed drone's props, gear and pace: which drone gets closest to the bird, and at what cost in energy and heat?` },
-  // Bass Rock, the world's largest northern gannet colony (the gannets' masses, [B7])
-  { id: "plunge-dive", city: "Bass Rock", lon: -2.64, lat: 56.08, icon: "gannet", head: [46, -32], label: "below",
-    place: "Bass Rock, Scotland", goal: `Fly Imperial College's AquaMAV at a sample buoy, fold its wings in time and dive, while a gannet dives beside you. Take a water sample ${C["plunge-dive"].sampleDepth.toFixed(1)} m down. Why does the bird go so much deeper?` },
 ].map((r) => { const [x, y] = project(r.lon, r.lat); return { ...r, challenge: true, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }; });
 
 // A challenge opens once the delivery it follows has been delivered.
@@ -102,8 +99,6 @@ export const LANDMARKS = {
   // Poseidon's trident rising out of the waves
   trident: "M12 21V8M6.5 8.5h11M6.5 8.5V3.5M12 8.5V2M17.5 8.5V3.5M5 5l1.5-1.5L8 5M10.5 3.5 12 2l1.5 1.5M16 5l1.5-1.5L19 5M2.5 20c1.6-1.1 3.2-1.1 4.8 0s3.2 1.1 4.8 0 3.2-1.1 4.8 0 3.2 1.1 4.8 0",
   // a murre diving: streamlined body, half-open wing, over the waves
-  // a gannet diving, wings folded back, over the water
-  gannet: "M16.5 2.5 11.5 13.5M11.5 13.5l-1.6-3.3M11.5 13.5l3.4-1.6M14.6 6.9l-3.4-1.6M15.2 7.3l2.7-2.4M9 17.2l-1.4-1.6M14 17.2l1.4-1.6M2.5 20c1.6-1.1 3.2-1.1 4.8 0s3.2 1.1 4.8 0 3.2-1.1 4.8 0 3.2 1.1 4.8 0",
   murre: "M3.5 10.5c3.2-2.6 8.6-3.4 13.6-2.1l3.9-1.9-1.6 3.6c-2.3 3.6-7.6 5-12.7 3.9-1.4-.3-2.4-1.2-3.2-3.5zM9.8 10.2l2.9-4.6 2.4 4M16.3 8.9a.5.5 0 1 0 0 .01M2.5 19c1.6-1.1 3.2-1.1 4.8 0s3.2 1.1 4.8 0 3.2-1.1 4.8 0 3.2 1.1 4.8 0",
   // two pyramids on the sand
   pyramids: "M1.5 21h21M2.5 21 9 10.5 15.5 21M9 10.5l1.6 10.5M12.5 21l4.2-7 4.8 7M16.7 14l.8 7",

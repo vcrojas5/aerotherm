@@ -234,6 +234,9 @@ export function mountMurreSprint(root, { kicker = "", skin = null, initial = nul
   // her props flat out, and the fastest setup on offer (for the real-drone comparison)
   const herTop = setupSheet({ prop: 15, gear: 1 }).top;
   const bestTop = Math.max(...PROPS.flatMap((p) => GEARS.map((g) => setupSheet({ prop: p, gear: g }).top)));
+  // a setup's race, run once (about 0.1 s): what the setup's verdict states
+  const racedCache = new Map();
+  function raced({ prop, gear, pace }) { const k = `${prop}|${gear}|${pace}`; if (!racedCache.has(k)) racedCache.set(k, runRace({ prop, gear, pace })); return racedCache.get(k); }
   function renderSetup() {
     phase = "setup";
     const B = birdOf(), bf = birdFacts(B);
@@ -243,10 +246,17 @@ export function mountMurreSprint(root, { kicker = "", skin = null, initial = nul
     const pi = setup.pace == null ? paces.length - 1 : Math.max(0, paces.findIndex((p) => p != null && Math.abs(p - setup.pace) < 1e-6));
     const { a, rows } = sheetBars(s);
     const preset = ENTRANTS.find((e) => e.prop === setup.prop && e.gear === setup.gear);
+    // The verdict is the race's own outcome, not the top speed's: the drone
+    // starts from rest and the bird at speed (MR1), so a drone a little
+    // faster than the bird still loses over 50 m. Faster than the bird, the
+    // setup is raced here (the same MurreRace the player then watches).
+    const tB = bf.time, tD = s.top > B.speed && a.pace > B.speed ? raced(setup).time : null;
+    const wins = tD != null && tD < tB;
     const verdict = s.top <= B.speed
       ? `Flat out, ${s.top.toFixed(2)} m/s: it cannot catch the murre (${B.speed} m/s).`
       : a.pace <= B.speed ? `Paced at ${a.pace.toFixed(2)} m/s, from a standing start, it cannot catch a bird already at ${B.speed} m/s.`
-        : `It is faster than the bird: ${a.pace.toFixed(2)} m/s against ${B.speed} m/s, from a standing start.`;
+        : wins ? `It beats the bird over the ${RACE.distance} m: ${tD.toFixed(2)} s against ${tB.toFixed(2)} s, from a standing start.`
+          : `${a.pace.toFixed(2)} m/s is faster than the bird's ${B.speed} m/s, but the drone starts from rest and the bird at speed: it finishes ${(tD - tB).toFixed(2)} s behind the bird's ${tB.toFixed(2)} s.`;
     wrap.innerHTML = `
       <button class="icon-btn hg-back dsel-back" data-a="exit" aria-label="Back to the map" data-tip="Back">${icon("back")}</button>
       <header class="dsel-head">
@@ -270,7 +280,7 @@ export function mountMurreSprint(root, { kicker = "", skin = null, initial = nul
           <ul class="dsel-stats msr-stats">${rows.map((r) => `
             <li class="${r.good ? "best" : ""}" data-k="${r.k}"><span class="dsel-l">${r.label}</span><b>${r.v}</b><i><em style="width:${Math.max(1, Math.min(100, r.w * 100)).toFixed(1)}%"></em>${r.mark != null ? `<s style="left:${(r.mark * 100).toFixed(1)}%" title="${r.markLabel}"></s>` : ""}</i></li>`).join("")}
           </ul>
-          <p class="msr-verdict ${a.pace > B.speed ? "" : "warn"}">${verdict}</p>
+          <p class="msr-verdict ${wins ? "" : "warn"}">${verdict}</p>
         </article>
       </div>
       <section class="dsel-why msr-why" aria-label="Why it is hard">

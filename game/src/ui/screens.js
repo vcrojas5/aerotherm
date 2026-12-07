@@ -20,7 +20,6 @@ import { mountSinkView } from "./sinkView3d.js";
 import { ROADMAP, MAP_SVG, unlockedIds, pinHead, legPath, LANDMARKS, CHALLENGE_PINS, challengeOpen } from "./roadmap.js";
 import { challengeById } from "../sim/missions.js";
 import { mountMurreSprint } from "./murreRace.js";
-import { mountPlungeDive } from "./plungeDive.js";
 import { icon, medallion, ICON_PATHS } from "./icons.js";
 import { flightCsv, csvFilename } from "../sim/export.js";
 import * as classboard from "../net/classboard.js";
@@ -302,7 +301,6 @@ export class Screens {
     this.wireToolbar(el, () => this.roadmap(sel.id));
     el.querySelector('[data-a="begin"]')?.addEventListener("click", () => this.begin(m));
     el.querySelector('.rm-challenge [data-a="sprint"]')?.addEventListener("click", () => this.murreSprint(selC.id));
-    el.querySelector('.rm-challenge [data-a="plunge"]')?.addEventListener("click", () => this.plungeDive(selC.id));
     el.querySelector('[data-a="go-next"]')?.addEventListener("click", () => this.roadmap(next.id));
     this.wireTabs(el);
   }
@@ -319,12 +317,11 @@ export class Screens {
           <p class="rm-goal">${pin.goal}</p>
           <div class="rm-chips">
             <span class="chipx">${icon("wave", "ico")} ${c.sea.sea_temp} °C sea</span>
-            ${c.id === "plunge-dive"
-              ? `<span class="chipx">folds from ${c.heights[0]}-${c.heights.at(-1)} m</span><span class="chipx">vs a northern gannet</span>`
-              : `<span class="chipx">${c.distance} m, ${c.depth} m down</span><span class="chipx">vs a murre, ${c.birdTime.toFixed(2)} s</span>`}
+            <span class="chipx">${c.distance} m, ${c.depth} m down</span>
+            <span class="chipx">vs a murre, ${c.birdTime.toFixed(2)} s</span>
           </div>
           <ul class="rm-goals">${c.stars.map((g, k) => `<li class="${k < got ? "got" : ""}"><span class="st">★</span>${g.label}</li>`).join("")}</ul>
-          ${open ? `<button class="btn primary rm-fly" data-a="${c.id === "plunge-dive" ? "plunge" : "sprint"}" autofocus>Begin</button>`
+          ${open ? `<button class="btn primary rm-fly" data-a="sprint" autofocus>Begin</button>`
             : `<div class="rm-locked">${icon("lock", "ico")}<span>Deliver in <b>${after.city}</b> first to unlock this one.</span></div>`}
         </div>`;
   }
@@ -348,26 +345,6 @@ export class Screens {
     });
     this.sprintView = v;
     this.cleanup = () => { v.dispose(); this.sprintView = null; this.actions.setOverlay?.(false); };
-  }
-
-  // The Plunge Dive (src/ui/plungeDive.js): pick a height, dive, results,
-  // all in one overlay; recorded like the Murre Sprint (stars; the
-  // tie-break is the miss distance, less is better).
-  plungeDive(id = "plunge-dive") {
-    this.clear();
-    this.actions.setOverlay?.(true);
-    const saved = progress.load().plunge ?? null;
-    const v = mountPlungeDive(document.body, {
-      kicker: `Challenge · ${challengeById(id).place}`,
-      initial: saved,
-      onResult: (r) => {
-        progress.record(id, { stars: r.stars, total: -Math.round(Math.abs(r.miss) * 100) });
-        progress.update((d) => { d.plunge = { height: r.height }; });
-      },
-      onExit: () => this.roadmap(id),
-    });
-    this.plungeView = v;
-    this.cleanup = () => { v.dispose(); this.plungeView = null; this.actions.setOverlay?.(false); };
   }
 
   // Begin: the level's "Did you know?" cards every time (skippable), then
