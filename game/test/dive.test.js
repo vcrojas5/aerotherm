@@ -19,7 +19,7 @@ import { howTo } from "../src/sim/howto.js";
 import { diveCoach } from "../src/ui/coach.js";
 import { RING_RADIUS, DRONE_RADIUS } from "../src/sim/world.js";
 import { CAVE, PAD, BOAT, BREACH, DIVE, LANDING, inAirPocket } from "../src/locations/atlantis.js";
-import { fastForwardState, playFrame, FF_RATE, FastForward, quizZone, toGatePlane, fastStick, ffLabel, FF_SQUEEZE } from "../src/sim/warp.js";
+import { fastForwardState, playFrame, FF_RATE, PlaySpeed, SPEEDS, speedAllowed, speedWarning, quizZone, toGatePlane, fastStick, FF_SQUEEZE } from "../src/sim/warp.js";
 import { quizLead, QUIZ_CUE } from "../src/ui/quizCue.js";
 import { slowWaterCard, slowWaterFacts } from "../src/sim/didyouknow.js";
 import { makeSwim, SWIM, tmaxAt } from "../src/physics/swim.js";
@@ -386,36 +386,65 @@ test("no quiz gate is ever crossed at x6: each ring's approach plays at real tim
   }
 });
 
-test("the player flies the fast-forward: steering never stops it; the yaw stick is scaled so a turn looks as at real time; Z toggles; the tag says x6 or why it is real time", () => {
+test("the playback speed is the player's: real speed until they pick 2x, 5x or 10x; only under water; the yaw stick is scaled so a turn looks as at real time; the warning gives the factor and the true top speed", () => {
   const { log } = ffRun();
-  // a session paused in the middle of the swim to the second gate, at x6
+  // a session paused in the middle of the swim to the second gate
   const t = log.find((x) => x.on && x.segment === "gate-1").t + 2;
   const h = new Session(M), pilot = new DivePilot({ ...STYLES.quick, seed: SEEDS[0] });
+  assert.equal(speedAllowed(h), false, "on the pad, in the air: real speed whatever is chosen");
   while (h.time < t - 1e-9) { pilot.rate = fastForwardState(h).on ? FF_RATE : 1; h.step(pilot.input(h)); }
-  const ff = new FastForward();
-  assert.equal(ff.update(h).on, false, "not armed: the slow-water card comes first");
-  ff.armed = true;
-  assert.equal(ff.update(h).on, true);
-  // Z: real time, and it stays so; Z again: x6
-  ff.toggle(); assert.equal(ff.update(h).on, false); ff.toggle(); assert.equal(ff.update(h).on, true);
-  // the stick at x6: the yaw rate over FF_RATE, the lean and thrust targets unchanged
+  assert.deepEqual(SPEEDS, [1, 2, 5, 10]);
+  const sp = new PlaySpeed();
+  assert.equal(sp.rate, 1); assert.equal(sp.effective(h), 1, "real speed by default");
+  assert.equal(speedAllowed(h), true);
+  for (const n of [2, 5, 10, 1]) { assert.equal(sp.set(n), n); assert.equal(sp.effective(h), n); }
+  assert.equal(sp.set(3), 1, "only the speeds on offer");
+  // Z: the next speed up, and round to real speed
+  assert.deepEqual([sp.cycle(), sp.cycle(), sp.cycle(), sp.cycle()], [2, 5, 10, 1]);
+  // in the air (a fresh session on the pad) the chosen speed does not apply; nor on a level with no water
+  sp.set(5);
+  assert.equal(sp.effective(new Session(M)), 1);
+  for (const m of MISSIONS.filter((x) => !x.aquatic)) { assert.equal(speedAllowed(new Session(m)), false); assert.equal(sp.effective(new Session(m)), 1); }
+  // unlike the test pilot's own judgement, the player's speed is not taken away near a quiz ring
+  const q = log.find((x) => x.reason === "quiz" && x.mode === "water");
+  const hq = new Session(M), pq = new DivePilot({ ...STYLES.quick, seed: SEEDS[0] });
+  while (hq.time < q.t - 1e-9) { pq.rate = fastForwardState(hq).on ? FF_RATE : 1; hq.step(pq.input(hq)); }
+  assert.equal(fastForwardState(hq).reason, "quiz"); assert.equal(sp.effective(hq), 5);
+  // the stick at Nx: the yaw rate over N, the lean and thrust targets unchanged
   const st = { forward: 1, right: -0.5, yaw: 0.9, climb: 0.3, boost: false };
-  assert.deepEqual(fastStick(st, FF_RATE), { ...st, yaw: 0.9 / FF_RATE });
+  for (const n of SPEEDS.filter((x) => x > 1)) assert.deepEqual(fastStick(st, n), { ...st, yaw: 0.9 / n });
   assert.equal(fastStick(st, 1), st);
-  // so the heading turns at the same rate per second of wall clock: FF_RATE steps at x6 = 1 step at 1x
+  // so the heading turns at the same rate per second of wall clock: N steps at Nx = 1 step at 1x
   const turn = (rate) => { const a = new Session(M); const y0 = a.player.flight.yaw; for (let i = 0; i < rate; i++) a.step(fastStick({ yaw: 1 }, rate)); return a.player.flight.yaw - y0; };
-  assert.ok(Math.abs(turn(FF_RATE) - turn(1)) < 1e-9, `${turn(FF_RATE)} vs ${turn(1)}`);
+  for (const n of SPEEDS) assert.ok(Math.abs(turn(n) - turn(1)) < 1e-9, `${n}x: ${turn(n)} vs ${turn(1)}`);
   // in the pilot's own run, every x6 step had its yaw scaled
   assert.ok(log.filter((x) => x.on).every((x) => Math.abs(x.yaw) <= 1 / FF_RATE + 1e-12));
-  // the tag
-  // (the drive's own top speed, two decimals: 0.89 m/s her props, 1.76 geared, W19)
-  assert.equal(ffLabel(true, null, true, 0.885), `<b>×${FF_RATE} faster than real</b> · true top speed 0.89 m/s`);
-  assert.equal(ffLabel(true, null, true, 1.756), `<b>×${FF_RATE} faster than real</b> · true top speed 1.76 m/s`);
-  assert.equal(ffLabel(false, "quiz"), "<b>Real speed</b> · read the question");
-  assert.equal(ffLabel(false, "squeeze"), "<b>Real speed</b> · the squeeze");
-  assert.equal(ffLabel(false, "hot"), "<b>Real speed</b> · motors hot");
-  assert.equal(ffLabel(false, "pod", false), `Real speed · Z for ×${FF_RATE}`);
-  assert.equal(FF_SQUEEZE, 12, "real time from the squeeze's funnel (it narrows over the 10 m before it)");
+  // the warning: none at real speed; over it, the factor and the drive's own top speed
+  // (two decimals: 0.89 m/s her props, 1.76 geared, W19)
+  assert.equal(speedWarning(1, 0.885), null);
+  assert.deepEqual(speedWarning(5, 0.885), { head: "5× faster than real", sub: "The clock runs 5× too. True top speed 0.89 m/s." });
+  assert.deepEqual(speedWarning(10, 1.756), { head: "10× faster than real", sub: "The clock runs 10× too. True top speed 1.76 m/s." });
+  assert.equal(FF_SQUEEZE, 12, "the test pilot plays the squeeze at real time from its funnel (it narrows over the 10 m before it)");
+});
+
+test("the clock runs with the playback speed: one second of wall clock at Nx is N seconds of sim time, and the frame ends where the drone surfaces", () => {
+  const { log } = ffRun();
+  const t = log.find((x) => x.on && x.segment === "gate-1").t + 2;
+  for (const n of SPEEDS) {
+    const h = new Session(M), pilot = new DivePilot({ ...STYLES.quick, seed: SEEDS[0] });
+    while (h.time < t - 1e-9) { pilot.rate = fastForwardState(h).on ? FF_RATE : 1; h.step(pilot.input(h)); }
+    const t0 = h.time, x0 = { ...h.player.flight.pos };
+    let acc = 0;
+    for (let f = 0; f < 60; f++) acc = playFrame(h, acc, 1 / 60, n, (ss) => fastStick({ forward: 1 }, n), speedAllowed);
+    assert.ok(Math.abs(h.time - t0 - n) < 2 / 60 + 1e-9, `${n}x: ${h.time - t0} s of sim time in 1 s of play`);
+    // and the drone covers no more ground per second of SIM time than its true top speed
+    const d = Math.hypot(h.player.flight.pos.x - x0.x, h.player.flight.pos.y - x0.y, h.player.flight.pos.z - x0.z);
+    assert.ok(d <= h.player.swim.maxSpeed * (h.time - t0) * 1.05 + 0.05, `${n}x: ${d} m in ${h.time - t0} s`);
+  }
+  // a frame at 10x that starts in the air plays one frame of real time: nothing is skipped ahead
+  const a = new Session(M); let acc = 0;
+  acc = playFrame(a, acc, 1 / 60, new PlaySpeed().effective(a), (ss) => ({}), speedAllowed);
+  assert.ok(a.time <= 1 / 60 + 1e-9);
 });
 
 test("fast-forward changes only the playback: the same steps give the same flight, and the clock is sim time", () => {
@@ -459,10 +488,10 @@ test("the slow-water card: its numbers are the swim model's (top speed, drag = a
     assert.ok(f.thrust < 0.3 * f.thrustStill, `${drive}: ${f.thrust} N moving vs ${f.thrustStill} N still`);
     assert.ok(Math.abs(f.ratio - seaRho(DUBAI) / makeParams().system.air_density) < 1e-12 && Math.round(f.ratio) === 865);
     assert.ok(Math.abs(f.dragDouble / f.dragWater - 4) < 1e-12 && Math.abs(f.powerDouble / f.powerWater - 8) < 1e-12);
-    const c = slowWaterCard({ rate: FF_RATE, drive });
+    const c = slowWaterCard({ speeds: SPEEDS, drive });
     assert.equal(c.stat.value, String(Math.round(f.dragWater))); assert.equal(c.stat.unit, "N");
-    assert.match(c.body, /you still fly it/); assert.doesNotMatch(c.body, /utopilot/);
-    assert.match(c.body, /865× denser/); assert.match(c.body, new RegExp(`${f.v.toFixed(2).replace(".", "\\.")} m/s`)); assert.match(c.body, new RegExp(`×${FF_RATE}`));
+    assert.match(c.body, /plays at \*\*real speed\*\*/); assert.match(c.body, /buttons under the radar play it 2×, 5× or 10× faster/); assert.doesNotMatch(c.body, /utopilot/);
+    assert.match(c.body, /865× denser/); assert.match(c.body, new RegExp(`${f.v.toFixed(2).replace(".", "\\.")} m/s`));
     assert.match(c.body, /moving through water pushes less/);
   }
 });

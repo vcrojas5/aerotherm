@@ -363,10 +363,11 @@ export function slowWaterFacts({ drive = "direct" } = {}) {
     powerWater: drag(sw.rho, v) * v, powerDouble: drag(sw.rho, 2 * v) * 2 * v,
   };
 }
-export function slowWaterCard({ rate, drive = "direct" }) {
+export function slowWaterCard({ speeds = [1, 2, 5, 10], drive = "direct" }) {
   const f = slowWaterFacts({ drive });
+  const fast = speeds.filter((n) => n > 1).map((n) => `${n}×`);
   return card("slow-water", "Why it swims so slowly",
-    `Water is **${fmt.int(f.ratio)}× denser** than air. At ${f.v.toFixed(2)} m/s the drag takes all the push the props can give, and a prop moving through water pushes less than one standing still. **For the rest of the dive it plays ×${rate} faster than real** so the level moves; you still fly it. It drops to real speed for each question and the squeeze.`,
+    `Water is **${fmt.int(f.ratio)}× denser** than air. At ${f.v.toFixed(2)} m/s the drag takes all the push the props can give, and a prop moving through water pushes less than one standing still. The dive plays at **real speed**. The buttons under the radar play it ${fast.slice(0, -1).join(", ")} or ${fast.at(-1)} faster: the clock runs faster with it, and the drone's true speed stays the same.`,
     { value: fmt.int(f.dragWater), unit: "N", label: `of drag at ${f.v.toFixed(2)} m/s, the drone's top speed under water` },
     { type: "bars", unit: "N", rows: [
       { label: "In air", value: f.dragAir, tone: "air", sub: `${f.v.toFixed(2)} m/s` },

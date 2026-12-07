@@ -31,8 +31,9 @@ import { playDidYouKnow } from "./cutscene.js";
 import { needsRefit, refitFlightOptions } from "../sim/refit.js";
 import { mountRefit3D } from "./refit3d.js";
 import { mountDroneSelect } from "./droneSelect.js";
+import { mountDroneSetup } from "./droneSetup.js";
 import { diveFailureDetail } from "../sim/diveTelemetry.js";
-import { KIT_LABEL, DRIVE_LABEL, birdCompare } from "../sim/refit.js";
+import { kitLabel, DRIVE_LABEL, birdCompare } from "../sim/refit.js";
 import { DRIVES } from "../physics/aquatic.js";
 
 export const progress = new Progress(browserStorage());
@@ -497,11 +498,34 @@ export class Screens {
       kicker: `${num ? `Delivery ${num} · ` : ""}${mission.title ?? ""}`,
       skin: skinById(progress.skin()),
       picked: this.refitDrive ?? saved?.drive ?? null,
-      onPick: (drive) => { this.refitDrive = drive; this.refit(mission, drive); },
+      onPick: (drive) => { this.refitDrive = drive; this.droneSetup(mission, drive); },
       onExit: () => this.roadmap(mission.id),
     });
     this.selectView = v;
     this.cleanup = () => { v.dispose(); this.selectView = null; this.actions.setOverlay?.(false); };
+  }
+
+  // Set up the chosen drone (src/ui/droneSetup.js): its water gear, potting,
+  // hull and fans, with the model's numbers for each choice; then its build.
+  // "Back to drone type selection" returns to the select, the setup kept.
+  droneSetup(mission, drive) {
+    this.clear();
+    this.actions.setOverlay?.(true);
+    const stop = ROADMAP.find((r) => r.id === mission.id);
+    const num = stop ? ROADMAP.indexOf(stop) + 1 : null;
+    const saved = progress.load().refit;
+    const keep = ({ kit, gear }) => { this.refitKit = kit; if (drive === "geared") this.refitGear = gear; };
+    const v = mountDroneSetup(document.body, {
+      mission, drive,
+      kicker: `${num ? `Delivery ${num} · ` : ""}${mission.title ?? ""}`,
+      kit: this.refitKit ?? saved?.kit,
+      gear: this.refitGear ?? saved?.gear ?? null,
+      skin: skinById(progress.skin()),
+      onBack: (c) => { keep(c); this.droneSelect(mission); },
+      onBuild: (c) => { keep(c); this.refit(mission, drive); },
+    });
+    this.setupView = v;
+    this.cleanup = () => { v.dispose(); this.setupView = null; this.actions.setOverlay?.(false); };
   }
 
   refit(mission, picked = null) {
@@ -514,14 +538,15 @@ export class Screens {
       mission,
       kicker: num ? `Delivery ${num}` : MAPS[mission.map]?.name ?? "",
       kit: this.refitKit ?? saved?.kit,
+      gear: picked === "geared" ? this.refitGear ?? saved?.gear ?? null : null,
       drive: saved?.drive ?? null,
       picked,
       skin: skinById(progress.skin()),
       returning: !!saved?.done,
-      onDone: (kit, drive) => progress.update((d) => { d.refit = { done: true, kit, drive }; }),
-      onStart: (kit, { drive } = {}) => { this.refitKit = kit; progress.update((d) => { d.refit = { done: true, kit, drive }; }); this.actions.startMission(mission, refitFlightOptions(mission, kit, drive)); },
-      // back: to the drone select it came from (or the map)
-      onExit: () => (picked ? this.droneSelect(mission) : this.roadmap(mission.id)),
+      onDone: (kit, drive, gear = null) => progress.update((d) => { d.refit = { done: true, kit, drive, gear }; }),
+      onStart: (kit, { drive, gear = null } = {}) => { this.refitKit = kit; progress.update((d) => { d.refit = { done: true, kit, drive, gear }; }); this.actions.startMission(mission, refitFlightOptions(mission, kit, drive, gear)); },
+      // back: to the setup of the drone it came from (or the map)
+      onExit: () => (picked ? this.droneSetup(mission, picked) : this.roadmap(mission.id)),
     });
     this.refitView = r;
     this.cleanup = () => { r.dispose(); this.refitView = null; this.actions.setOverlay?.(false); };
@@ -713,7 +738,7 @@ const RUN_COLORS = ["#b59cff", "#5fd3f3", "#7fdc9a", "#f2c14e", "#f98e09", "#ff4
 function boardHtml(list, mine = null) {
   if (!list.length) return `<p class="muted">No saved scores yet. Save yours to start the board.</p>`;
   return `<table class="board"><tr><th>#</th><th>Pilot</th><th>Time</th><th>${list.some((e) => e.kit) ? "Refit" : "Cooling"}</th><th class="n">Eng.</th><th class="n">Score</th></tr>${list.map((e, i) =>
-    `<tr class="${e === mine || (mine && e.name === mine.name && e.total === mine.total && e.date === mine.date) ? "me" : ""}"><td>${i + 1}</td><td>${esc(e.name)}</td><td>${fmtClock(e.time)}</td><td>${esc(e.kit ? KIT_LABEL[e.kit] ?? e.kit : e.strategy)}</td><td class="n">${e.grade ?? "–"}</td><td class="n">${e.total}</td></tr>`).join("")}</table>`;
+    `<tr class="${e === mine || (mine && e.name === mine.name && e.total === mine.total && e.date === mine.date) ? "me" : ""}"><td>${i + 1}</td><td>${esc(e.name)}</td><td>${fmtClock(e.time)}</td><td>${esc(e.kit ? kitLabel(e.kit) : e.strategy)}</td><td class="n">${e.grade ?? "–"}</td><td class="n">${e.total}</td></tr>`).join("")}</table>`;
 }
 
 // The water level's dive, in six tiles: how deep and how long, the
@@ -725,7 +750,7 @@ function diveSummary(r) {
   const n = (x) => `${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(1)}`;
   const tile = (v, u, label, title = "") => `<div class="bf-tile"${title ? ` title="${title}"` : ""}><b>${v}${u ? `<small>${u}</small>` : ""}</b><span>${label}</span></div>`;
   const hard = d.entries.filter((e) => e.hard).length;
-  return `<h3>Dive <span class="muted">${DRIVE_LABEL[d.drive ?? "direct"]} · ${KIT_LABEL[d.refit] ?? d.refit}</span></h3>
+  return `<h3>Dive <span class="muted">${DRIVE_LABEL[d.drive ?? "direct"]}${d.gear ? ` ${d.gear}:1` : ""} · ${kitLabel(d.refit)}</span></h3>
     <div class="bf-tiles dive-sum">
       ${tile(d.maxDepth.toFixed(1), "m", "Deepest")}
       ${tile(fmtClock(d.waterTime), "", "Under water")}

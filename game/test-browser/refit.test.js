@@ -110,8 +110,11 @@ describe("waterproof refit step", { skip: SKIP, timeout: 6 * 60 * 1000 }, () => 
     await page.waitForSelector(".dsel");
     assert.equal(await page.$(".refit3d"), null, "the drone is chosen first");
     await page.click('.dsel-card[data-d="geared"]');
-    assert.equal(await page.$eval('.dsel [data-a="build"]', (b) => b.textContent), "Build the gearbox drone");
+    assert.equal(await page.$eval('.dsel [data-a="build"]', (b) => b.textContent), "Set up the gearbox drone");
     await page.click('.dsel [data-a="build"]');
+    // its setup (ui/droneSetup.js), left as it comes: the standard kit, the 5:1 water gear
+    await page.waitForSelector(".dset");
+    await page.click('.dset [data-a="build"]');
     await page.waitForSelector(".refit3d");
     assert.equal(await page.$(".dsel"), null);
     assert.equal(await page.evaluate(() => window.__aerotherm.game.state), "menu", "no flyover yet");
@@ -184,6 +187,8 @@ describe("waterproof refit step", { skip: SKIP, timeout: 6 * 60 * 1000 }, () => 
     await page.waitForSelector(".dsel");
     await page.evaluate(() => window.__aerotherm.screens.selectView.pick("direct"));
     await page.keyboard.press("Enter");
+    await page.waitForSelector(".dset");
+    await page.click('.dset [data-a="build"]');
     await page.waitForSelector(".refit3d");
     assert.equal(await page.evaluate(() => window.__aerotherm.game.state), "menu");
     // her props: no gearbox step, no choice step
@@ -207,8 +212,10 @@ describe("waterproof refit step", { skip: SKIP, timeout: 6 * 60 * 1000 }, () => 
     await page.waitForSelector("#screen .setup-sheet");
     const stub = async () => {
       await page.evaluate(() => window.__aerotherm.screens.briefing({ ...window.__m, refit: true }));
-      await page.waitForSelector(".dsel");
+      await page.waitForSelector(".dsel-cards");
       await page.click('.dsel [data-a="build"]');
+      await page.waitForSelector(".dset");
+      await page.click('.dset [data-a="build"]');
       await page.waitForSelector(".refit3d");
     };
     await stub();
@@ -226,14 +233,16 @@ describe("waterproof refit step", { skip: SKIP, timeout: 6 * 60 * 1000 }, () => 
     }
     assert.equal(await rv(page, (r) => r.sealed), true);
     assert.ok((await rv(page, (r) => r.helped)) >= 5);
-    // back: to the drone select, then to the map; the finished refit is remembered
+    // back: to the drone's setup, the drone select, then the map; the finished refit is remembered
     await page.click('.refit3d [data-a="exit"]');
-    await page.waitForSelector(".dsel");
+    await page.waitForSelector(".dset");
+    await page.click('.dset [data-a="back"]');
+    await page.waitForSelector(".dsel-cards");
     await page.click('.dsel [data-a="exit"]');
     await page.waitForSelector("#screen .roadmap-sheet");
     assert.equal(await page.$(".refit3d"), null);
     // (and the water drive picked: the first card, her props)
-    assert.deepEqual(await page.evaluate(() => window.__aerotherm.progress.load().refit), { done: true, kit: "filled", drive: "direct" });
+    assert.deepEqual(await page.evaluate(() => window.__aerotherm.progress.load().refit), { done: true, kit: "filled", drive: "direct", gear: null });
     await stub();
     await page.waitForSelector(".refit3d");
     assert.equal(await rv(page, (r) => r.kit), "filled");
@@ -241,9 +250,11 @@ describe("waterproof refit step", { skip: SKIP, timeout: 6 * 60 * 1000 }, () => 
     await page.click('.refit3d [data-a="all"]');
     await page.waitForFunction(() => window.__aerotherm.screens.refitView?.sealed, { timeout: 30000 });
     assert.equal(await rv(page, (r) => r.drive), "direct", "refitted for you, the drive picked on the select");
-    // Esc leaves too: to the drone select, and from there to the map
+    // Esc leaves too: to the setup, the drone select, and from there to the map
     await page.keyboard.press("Escape");
-    await page.waitForSelector(".dsel");
+    await page.waitForSelector(".dset");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".dsel-cards");
     await page.keyboard.press("Escape");
     await page.waitForSelector("#screen .roadmap-sheet");
     assert.deepEqual(page.errors, []);

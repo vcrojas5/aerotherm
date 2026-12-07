@@ -66,16 +66,18 @@ function applyPrewarm(drone, spec, cond) {
 }
 
 export class Session {
-  constructor(mission, { strategy = mission.defaultStrategy, payload = mission.payload, ambient = mission.ambient, design = null, refit = null, drive = null } = {}) {
+  constructor(mission, { strategy = mission.defaultStrategy, payload = mission.payload, ambient = mission.ambient, design = null, refit = null, drive = null, gear = null } = {}) {
     validateSetup({ payload, ambient });
     // The water level flies the waterproof refit (a REFITS preset name,
     // chosen in the hangar's refit step; the standard kit if none came)
     this.refit = mission.aquatic ? refit ?? "filled" : null;
     // and its water drive (R5b, W20): her props on the motors ("direct") or the two-speed gearbox ("geared")
     this.drive = mission.aquatic ? drive ?? "direct" : null;
-    // the time limit and the par can depend on the drive (the water level)
+    // the gearbox's water ratio (the level's setup offers 3, 5 or 8; 5 if none came)
+    this.gear = this.drive === "geared" ? gear ?? 5 : null;
+    // the time limit and the par can depend on the drive, and on the gearbox's ratio (the water level)
     this.timeLimit = mission.timeLimitBy?.[this.drive] ?? mission.timeLimit;
-    this.par = mission.parBy?.[this.drive] ?? mission.par;
+    this.par = mission.parByGear?.[this.gear] ?? mission.parBy?.[this.drive] ?? mission.par;
     // Heat-sink design (the website's three inputs): any level can fly
     // one, as long as the model accepts it (laminar fin channels, inputs
     // on the website's grid). The baseline design is simply "no design".
@@ -110,7 +112,7 @@ export class Session {
     const start = mission.route.start, yaw0 = start.yaw ?? 0;
     const make = (name, strat, dx) => new (mission.aquatic && name === "You" ? HybridDroneSim : DroneSim)({
       name,
-      ...(mission.aquatic && name === "You" ? { refit: this.refit, drive: this.drive } : {}),
+      ...(mission.aquatic && name === "You" ? { refit: this.refit, drive: this.drive, gear: this.gear } : {}),
       params: design && name === "You" ? designParams(design, { payload_mass: payload }) : makeParams({ system: { payload_mass: payload } }),
       strategy: strat,
       ambient,
@@ -659,7 +661,7 @@ export class Session {
       labChanges: this.labLog.length, ambient: this.ambient, payload: this.payload,
       // the water level: the refit, the dive and the rescue
       dive: this.diver ? {
-        refit: this.refit, drive: this.drive, entries: p.entries.map((e) => ({ ...e })), breaches: p.breaches.map((e) => ({ ...e })), maxDepth: p.maxDepth,
+        refit: this.refit, drive: this.drive, gear: this.gear, entries: p.entries.map((e) => ({ ...e })), breaches: p.breaches.map((e) => ({ ...e })), maxDepth: p.maxDepth,
         waterTime: p.waterTime, podDelivered: this.dive.podAt !== null, diverSafe: this.dive.safeAt !== null,
         divedAt: this.dive.divedAt, podAt: this.dive.podAt, safeAt: this.dive.safeAt, endMargins: p.margins().map((m) => ({ label: m.label, margin: m.margin })),
         // the pod hand-over (net force in water before and after) and the swim's peaks

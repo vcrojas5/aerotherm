@@ -19,7 +19,7 @@ import { makeParams } from "../physics/params.js";
 import { REFITS } from "../physics/aquatic.js";
 import { CORNERS } from "../sim/assembly.js";
 import {
-  REFIT_KITS, DEFAULT_REFIT, refitSteps, kitCard, buildSheetMass, stepDone, sealedKit, kitFacts, herFacts,
+  ALL_KITS, DEFAULT_GEAR, DEFAULT_REFIT, refitSteps, kitCard, buildSheetMass, stepDone, sealedKit, kitFacts, herFacts,
   DRIVE_LABEL, driveFacts, hoverAt,
 } from "../sim/refit.js";
 import {
@@ -48,21 +48,22 @@ const mat = {
   plastic: (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: 0.05 }),
 };
 
-export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_REFIT, drive: drive0 = null, picked = null, skin = null, returning = false, onStart, onExit, onDone } = {}) {
+export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_REFIT, gear: gear0 = null, drive: drive0 = null, picked = null, skin = null, returning = false, onStart, onExit, onDone } = {}) {
   const P = makeParams();
   // the model's numbers at this level's air (41.9 °C, the reference warm sea's)
   const at = Number.isFinite(mission?.ambient) ? { ambient: mission.ambient } : {};
   const L = layout(P);
   const RL = refitLayout(P, ALL);
   const branchesAt = refitBranches(P, ALL);
-  // One refit: the standard kit (filled potting, acrylic dry box). The other
-  // presets stay in physics/aquatic.js and the tests; a kit picker here was
-  // more confusing than useful.
-  let kit = DEFAULT_REFIT;
+  // The kit (potting, hull, fans) and the gearbox's water ratio come from
+  // the setup screen before the build (ui/droneSetup.js); the standard kit
+  // and 5:1 when none came. There is no kit picker here.
+  let kit = ALL_KITS.includes(kit0) ? kit0 : DEFAULT_REFIT;
+  const gearOf = () => (drive === "geared" ? gear0 ?? DEFAULT_GEAR : null);
   // the water drive (R5b): picked on the drone select before the build
   // (then there is no choice step), or at its own step here; null until then
   let drive = picked;
-  let steps = refitSteps(kit, P, { ...at, drive, picked: !!picked });
+  let steps = refitSteps(kit, P, { ...at, drive, gear: gearOf(), picked: !!picked });
   let si = 0, helped = 0, sealed = false, disposed = false;
   const done = {};               // "strip:motor": true ... / drybox: 1, motors: n ...
   const timers = new Set();
@@ -452,7 +453,7 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
     drive = id;
     done[st.id] = id;
     // the build changes with the choice: the geared drive adds its gearbox step
-    steps = refitSteps(kit, P, { ...at, drive });
+    steps = refitSteps(kit, P, { ...at, drive, gear: gearOf() });
     renderPanel({ geared: "Gearbox drive. Fit a unit under each prop next.", coaxial: "Eight rotors. Fit a lower rotor under each arm next." }[id] ?? "Same props: nothing to add.", "good");
     check();
   }
@@ -481,12 +482,12 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
     hint.textContent = st.kind === "choose" ? "Pick one · drag to turn the drone" : st.kind === "remove" ? "Drag a part off the drone · drag empty space to turn it" : "Drag a part onto the drone · drag empty space to turn it";
   }
   function finishPanel() {
-    const d = drive ?? "direct", f = kitFacts(kit, { ...at, drive: d }), c = kitCard(kit, at), df = driveFacts(d, { ...at, kit });
+    const d = drive ?? "direct", f = kitFacts(kit, { ...at, drive: d }), c = kitCard(kit, at), df = driveFacts(d, { ...at, kit, gear: gearOf() });
     panel.innerHTML = `
       <div class="hg-dots">${steps.map(() => `<span class="done"></span>`).join("")}</div>
       <div class="hg-step">${kicker ? `${kicker} · ` : ""}Refit done</div>
       <h2>Sealed for the sea</h2>
-      <p class="hg-ask rf-ok">${DRIVE_LABEL[d]} · ${c.title.toLowerCase()} kit. ${helped === 0 ? "Every part fitted by hand." : "Ready to dive."}</p>
+      <p class="hg-ask rf-ok">${DRIVE_LABEL[d]}${gearOf() ? ` ${gearOf()}:1` : ""} · ${c.title.toLowerCase()} kit. ${helped === 0 ? "Every part fitted by hand." : "Ready to dive."}</p>
       <div class="hg-tiles four">
         <div><b>${f.mass.toFixed(2)} kg</b><span>was ${her.mass.toFixed(2)}</span></div>
         <div><b>${Math.round(f.throttle * 100)} %</b><span>hover, was ${Math.round(her.throttle * 100)}</span></div>
@@ -508,9 +509,9 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
   // this kit (src/sim/trial.js, the real flight run headless) and the
   // panel shows the temperatures, pass or fail, and the peaks.
   let trialAnim = 0;
-  const trialOpts = () => ({ strategy: mission.defaultStrategy, refit: kit, drive: drive ?? "direct" });
+  const trialOpts = () => ({ strategy: mission.defaultStrategy, refit: kit, drive: drive ?? "direct", gear: gearOf() });
   function trialHtml() {
-    const r = peekTrial(mission, mission.defaultStrategy, null, kit, drive ?? "direct");
+    const r = peekTrial(mission, mission.defaultStrategy, null, kit, drive ?? "direct", gearOf());
     return `<section class="rf-test${r ? " done" : ""}" aria-label="Test flight">
       <div class="rf-test-head"><b>Test flight</b><span>autopilot · this kit</span>
         <button class="btn small su-run" data-a="trial"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><span>${r ? "Fly again" : "Fly test flight"}</span></button></div>
@@ -522,7 +523,7 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
   function wireTrial() {
     const btn = panel.querySelector('[data-a="trial"]');
     btn?.addEventListener("click", runTrial);
-    const r = peekTrial(mission, mission.defaultStrategy, null, kit, drive ?? "direct");
+    const r = peekTrial(mission, mission.defaultStrategy, null, kit, drive ?? "direct", gearOf());
     if (r) { drawTrial(r, Infinity); showTrial(r); }
   }
   function runTrial() {
@@ -615,7 +616,7 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
   function start() {
     if (left()) return;
     const k = sealedKit(kit, steps, done);   // throws if anything is missing: no dive unsealed
-    onStart?.(k, { helped, drive: drive ?? "direct" });
+    onStart?.(k, { helped, drive: drive ?? "direct", gear: gearOf() });
   }
 
   // ---------------------------------------------------------------- animation
@@ -786,7 +787,7 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
     tween(drone, drone.position.clone(), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, FINISH_YAW, 0)), 1, 0.9);
     liftT = 0;
     finishPanel();
-    onDone?.(kit, drive ?? "direct");
+    onDone?.(kit, drive ?? "direct", gearOf());
     panel.querySelector('[data-a="go"]')?.focus({ preventScroll: true });
   }
 

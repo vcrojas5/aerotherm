@@ -43,12 +43,13 @@ export const MEDIUM_LABEL = { air: "Air", water: "Water", surface: "Surface" };
 export const THERMAL_DT = 0.1;   // s: the thermal step (see HybridDroneSim.thermal)
 
 export class HybridDroneSim extends DroneSim {
-  constructor({ refit = "filled", drive = "direct", sea = GULF, ...opts } = {}) {
+  constructor({ refit = "filled", drive = "direct", gear = null, sea = GULF, ...opts } = {}) {
     super(opts);
     if (!REFITS[refit] || refit === "none") throw new RangeError(`Unknown refit kit: ${refit}`);
     this.refitName = refit;
     this.drive = drive;
-    this.refit = withDrive(REFITS[refit], drive);   // R5b: her props on the motors, or the two-speed gearbox (W20)
+    this.refit = withDrive(REFITS[refit], drive, drive === "geared" ? gear : null);   // R5b: her props on the motors, or the two-speed gearbox (W20) at its water ratio
+    this.gear = drive === "geared" ? this.refit.gear_ratio : null;
     // the Naviator layout (W22): eight of her branches, a coaxial pair on each arm
     if (this.refit.coaxial) this.P = naviatorParams(this.P);
     this.sea = sea;

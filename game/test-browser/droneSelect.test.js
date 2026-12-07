@@ -49,19 +49,26 @@ describe("Choose your drone (the water level)", { skip: SKIP, timeout: 4 * 60 * 
     // each stat's better value is marked on one card only
     const best = await page.$$eval(".dsel-stats", (ls) => ls.map((l) => [...l.children].map((li) => li.classList.contains("best"))));
     for (let i = 0; i < best[0].length; i++) assert.equal(best.reduce((n, b) => n + b[i], 0), 1, `stat ${i}: one better`);
-    // keys: right picks the gearbox, Enter builds it
+    // keys: right picks the gearbox, Enter sets it up, and its setup builds it
     await page.evaluate(() => window.__aerotherm.screens.selectView.pick("direct"));
     await page.keyboard.press("ArrowRight");
     assert.equal(await page.evaluate(() => window.__aerotherm.screens.selectView.picked), "geared");
-    assert.equal(await page.$eval('.dsel [data-a="build"]', (b) => b.textContent), "Build the gearbox drone");
+    assert.equal(await page.$eval('.dsel [data-a="build"]', (b) => b.textContent), "Set up the gearbox drone");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(".dset");
+    assert.equal(await page.$(".dsel-cards"), null);
+    assert.equal(await page.$(".refit3d"), null, "the setup comes before the build");
     await page.keyboard.press("Enter");
     await page.waitForSelector(".refit3d");
     assert.equal(await page.$(".dsel"), null);
     assert.equal(await page.evaluate(() => window.__aerotherm.screens.refitView.drive), "geared");
     assert.equal(await page.$(".refit3d .rf-opt"), null, "no choice step in the build");
-    // back from the build: the select, still on the gearbox; Esc there: the map
+    // back from the build: its setup; "Back to drone type selection": the select, still on the gearbox; Esc there: the map
     await page.click('.refit3d [data-a="exit"]');
-    await page.waitForSelector(".dsel");
+    await page.waitForSelector(".dset");
+    assert.equal(await page.$eval('.dset [data-a="back"]', (b) => b.textContent.trim()), "Back to drone type selection");
+    await page.click('.dset [data-a="back"]');
+    await page.waitForSelector(".dsel-cards");
     assert.equal(await page.evaluate(() => window.__aerotherm.screens.selectView.picked), "geared");
     await page.keyboard.press("Escape");
     await page.waitForSelector("#screen .roadmap-sheet");
@@ -77,11 +84,13 @@ describe("Choose your drone (the water level)", { skip: SKIP, timeout: 4 * 60 * 
     await page.evaluate(() => window.__aerotherm.screens.selectView.pick("geared"));
     await page.keyboard.press("ArrowRight");
     assert.equal(await page.evaluate(() => window.__aerotherm.screens.selectView.picked), "coaxial");
-    assert.equal(await page.$eval('.dsel [data-a="build"]', (b) => b.textContent), "Build the eight-rotor drone");
+    assert.equal(await page.$eval('.dsel [data-a="build"]', (b) => b.textContent), "Set up the eight-rotor drone");
     await page.keyboard.press("ArrowRight");
     assert.equal(await page.evaluate(() => window.__aerotherm.screens.selectView.picked), "direct", "the arrows wrap");
     await page.keyboard.press("ArrowLeft");
     await page.keyboard.press("Enter");
+    await page.waitForSelector(".dset");
+    await page.click('.dset [data-a="build"]');
     await page.waitForSelector(".refit3d");
     assert.equal(await page.evaluate(() => window.__aerotherm.screens.refitView.drive), "coaxial");
     const rv = (fn) => page.evaluate((f) => new Function("r", `return (${f})(r)`)(window.__aerotherm.screens.refitView), fn.toString());

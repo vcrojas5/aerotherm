@@ -1,44 +1,46 @@
 // ============================================================
-// Fast-forward (the water level), flown by the player. The drone swims at
-// the 1.8 m/s its motors' 30 A allow (physics/swim.js SW2): honest, and
-// slow to watch. So once the player has passed the first quiz gate and
-// read why water is slow (the slow-water card, OK), the rest of the dive
-// plays back FF_RATE times faster: time compression, the standard answer
-// for slow underwater travel in submarine sims. The player keeps the
-// sticks; a tag on screen says it is running FF_RATE times faster than
-// real (main.js).
+// Playback speed (the water level). The drone swims at the speed its
+// motors' 30 A allow (physics/swim.js SW2: 0.89 m/s on her props): honest,
+// and slow to watch. The dive plays at REAL speed unless the player asks
+// for more: buttons under the radar (ui/hud.js) and the Z key pick
+// 1x, 2x, 5x or 10x (SPEEDS). That is time compression, the standard
+// answer for slow underwater travel in submarine sims: only the playback
+// changes. The physics still steps at the fixed DT of sim time, the clock
+// counts sim time (so at 5x it runs 5 times faster, with the drone), and
+// the results, stars and par all use it. While it is over 1x a warning
+// under the buttons says so, with the drone's true top speed.
 //
-// Only the playback changes: the physics still steps at the fixed DT of
-// sim time, the clock counts sim time, and the results, stars and par all
-// use it. The one change to the player's input: the yaw stick is a turn
-// RATE (swim.js: yaw += stick x yawRate x dt), so played back FF_RATE
-// times faster it would spin the drone FF_RATE times too fast on screen;
-// at FF_RATE it is divided by FF_RATE (fastStick), so a turn looks and
-// feels as it does at real time. The other sticks set a lean and a thrust
-// (targets, not rates) and pass unchanged.
+// The chosen speed applies only while the drone is under water
+// (speedAllowed): the air, the plunge, the air pocket, the breach and the
+// landing always play at real speed.
 //
-// Real time, always, for:
-//  - the air, the plunge and the swim to the first ring (no fast-forward
-//    before the first gate is passed);
-//  - each quiz ring's approach: from the swim's top speed x the question's
-//    reading time (ui/quizCue.js quizLead) + FF_QUIZ_MARGIN in front of the gate's plane,
-//    so the player has at least that long at real time to read and choose;
-//  - the cave's squeeze: from where its funnel starts to narrow (FF_SQUEEZE before it) to past its end (2.6 m clear);
-//  - surfacing in the air pocket, the hand-over on its ledge, the drop
-//    back into its pool (shallower than FF_BREACH_DEPTH, or in the air),
-//    the way out by the sea door (4 m down), the breach and the landing;
-//  - whenever the motors are within FF_HOT_MARGIN of their limit.
+// The one change to the player's input: the yaw stick is a turn RATE
+// (swim.js: yaw += stick x yawRate x dt), so played back N times faster
+// it would spin the drone N times too fast on screen; it is divided by N
+// (fastStick), so a turn looks and feels as it does at real time. The
+// other sticks set a lean and a thrust (targets, not rates) and pass
+// unchanged. A turn therefore takes N times more room at Nx: tight places
+// (the cave's squeeze) are for 1x.
+//
+// fastForwardState below is the test pilots' own judgement of where to
+// play fast (sim/divePilot.js, sim/trial.js, the play-tests): after the
+// first gate, away from each quiz ring's approach (the swim's top speed x
+// the question's reading time (ui/quizCue.js quizLead) + FF_QUIZ_MARGIN),
+// the cave's squeeze, the surface and hot motors. The player is not held
+// to it: the buttons are theirs.
 // ============================================================
 
 import { DT } from "./session.js";
 import { quizLead } from "../ui/quizCue.js";
 import { polylineDist3 } from "./sea.js";
 
-// x6: the swim's 1.8 m/s shows as 11 m/s, two thirds of the drone's
-// 16 m/s top speed in the air (flight.js), so a swim reads like a brisk
-// flight, not a blur (the x4 of the first version still played slowly).
-// 6 fixed steps per rendered frame at 60 fps (cap: 48): about 0.3 ms of
-// physics a frame (measured in Node, both pilots included).
+// The speeds on offer. At 10x her props' 0.89 m/s shows as 8.9 m/s, the
+// gearbox's 1.76 m/s as 17.6 m/s: near the drone's 16 m/s top speed in the
+// air (flight.js), so the fastest setting looks like a brisk flight.
+// 10 fixed steps per rendered frame at 60 fps (cap: 80): about 0.5 ms of
+// physics a frame.
+export const SPEEDS = [1, 2, 5, 10];
+// The rate the test pilots play their fast stretches at (divePilot.js, trial.js).
 export const FF_RATE = 6;
 export const FF_HOT_MARGIN = 4;          // deg C: motors this close to their limit: real time
 export const FF_SQUEEZE = 12;            // m along the cave before the squeeze: real time from where its funnel narrows (10 m before it, atlantis.js) through it
@@ -86,34 +88,34 @@ export function fastForwardState(s) {
 // it (so the drone turns on screen as at real time), the rest unchanged.
 export const fastStick = (stick, rate) => (rate > 1 && stick?.yaw ? { ...stick, yaw: stick.yaw / rate } : stick);
 
-// The tag on screen while the dive plays (main.js): FF_RATE times faster
-// than real, or real speed and why. `vTop`: the drone's true top swim speed.
-const REAL_WHY = { quiz: "read the question", squeeze: "the squeeze", surface: "surfacing", breach: "surfacing", hot: "motors hot" };
-export function ffLabel(playing, reason, user = true, vTop = 1.8) {
-  if (playing) return `<b>×${FF_RATE} faster than real</b> · true top speed ${vTop.toFixed(2)} m/s`;
-  if (!user) return `Real speed · Z for ×${FF_RATE}`;
-  return `<b>Real speed</b> · ${REAL_WHY[reason] ?? "for now"}`;
+// Whether the chosen playback speed applies at this moment: the water
+// level, the drone under water, the flight still on.
+export function speedAllowed(s) {
+  if (!s?.mission?.fastForward || s.done) return false;
+  const p = s.player;
+  return !p.finished && p.mode === "water" && !!p.underwater;
 }
 
-// The fast-forward's state across frames (main.js keeps one per flight):
-//   armed     the player has read the slow-water card (OK)
-//   user      the player wants it (Z toggles)
-// update() says, for this frame, whether to play fast.
-export class FastForward {
-  constructor() { this.armed = false; this.user = true; }
-  update(s) {
-    const st = fastForwardState(s);
-    return { on: this.armed && this.user && st.on, state: st };
-  }
-  // Z: real time (and it stays so) or fast again
-  toggle() { this.user = !this.user; }
+// The warning under the speed buttons while the dive plays faster than
+// real. `vTop`: the drone's true top swim speed (m/s).
+export const speedWarning = (rate, vTop = 0.89) => (rate > 1 ? { head: `${rate}× faster than real`, sub: `The clock runs ${rate}× too. True top speed ${vTop.toFixed(2)} m/s.` } : null);
+
+// The player's playback speed across frames (main.js keeps one per
+// flight): real speed until they choose otherwise.
+export class PlaySpeed {
+  constructor() { this.rate = 1; }
+  set(rate) { if (SPEEDS.includes(rate)) this.rate = rate; return this.rate; }
+  // Z: the next speed up, and round to 1x again
+  cycle() { this.rate = SPEEDS[(SPEEDS.indexOf(this.rate) + 1) % SPEEDS.length]; return this.rate; }
+  // the rate this frame plays at
+  effective(s) { return speedAllowed(s) ? this.rate : 1; }
 }
 
 // One rendered frame of play: `dtReal` seconds of wall clock, played at
-// `rate` (1 or FF_RATE) times speed, in fixed DT steps of sim time (at
+// `rate` times speed, in fixed DT steps of sim time (at
 // most 8 per frame at normal speed, as before). stick(s) gives the
 // input for each step. `fast(s)`, when given at a rate over 1, is asked
-// before every step: once it says no (a quiz ring's zone reached in the
+// before every step: once it says no (the drone surfaced in the
 // middle of a frame), the frame ends there and the rest of its fast time
 // is dropped, so no step past that point plays fast. Returns the
 // leftover accumulator.

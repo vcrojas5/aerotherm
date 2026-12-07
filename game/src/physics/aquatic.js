@@ -134,11 +134,15 @@ export const GEARED = Object.freeze({ drive: "geared", gear_ratio: 5.0, gear_eta
 export const DRIVES = Object.freeze(["direct", "geared", "coaxial"]);
 // her props on the motors ("direct"), the R5b gearbox ("geared"), or the Naviator layout ("coaxial",
 // W22: a second motor and prop under each arm; fly it with naviatorParams(P), 8 of her branches)
-export function withDrive(refit, drive) {
+// `gear`: the geared drive's water ratio (W20: any G over 1, TJ's efficiency at every ratio); null: G 5
+export function withDrive(refit, drive, gear = null) {
   const plain = { gear_ratio: 1.0, gear_eta_water: 1.0, gear_eta_air: 1.0, gearbox_mass: 0.0, servo_mass: 0.0 };
   if (drive === "direct") return Object.freeze({ ...refit, drive: "direct", ...plain, coaxial: false });
   if ((drive === "geared" || drive === "coaxial") && refit.hull === "none") throw new Error("Her unchanged drone has no water drive.");
-  if (drive === "geared") return Object.freeze({ ...refit, coaxial: false, ...GEARED });
+  if (drive === "geared") {
+    if (gear != null && !(gear > 1)) throw new RangeError(`Water gear ratio ${gear}: the gearbox reduces (over 1)`);
+    return Object.freeze({ ...refit, coaxial: false, ...GEARED, ...(gear != null ? { gear_ratio: gear } : {}) });
+  }
   if (drive === "coaxial") return Object.freeze({ ...refit, drive: "coaxial", ...plain, coaxial: true });
   throw new RangeError(`Unknown drive: ${drive} (expected 'direct', 'geared' or 'coaxial')`);
 }
@@ -157,6 +161,11 @@ export const REFITS = Object.freeze({
   unfilled: Object.freeze(makeRefit({ name: "refit, unfilled potting", potting: "unfilled" })),
   fans: Object.freeze(makeRefit({ name: "refit, IP68 fans kept", fans: true })),
   aluminium: Object.freeze(makeRefit({ name: "refit, aluminium hull", hull: "aluminium" })),
+  // the same three choices together (the water level's setup offers each on its own: potting, fans, hull)
+  "unfilled+fans": Object.freeze(makeRefit({ name: "refit, unfilled potting, IP68 fans kept", potting: "unfilled", fans: true })),
+  "unfilled+aluminium": Object.freeze(makeRefit({ name: "refit, unfilled potting, aluminium hull", potting: "unfilled", hull: "aluminium" })),
+  "fans+aluminium": Object.freeze(makeRefit({ name: "refit, IP68 fans kept, aluminium hull", fans: true, hull: "aluminium" })),
+  "unfilled+fans+aluminium": Object.freeze(makeRefit({ name: "refit, unfilled potting, IP68 fans kept, aluminium hull", potting: "unfilled", fans: true, hull: "aluminium" })),
   none: Object.freeze(makeRefit({ name: "her drone, unchanged", potting: "none", fans: true, hull: "none", ballast: false, film_thickness: 0.0 })),
 });
 // the standard kit on the geared drive (the Python's REFIT_GEARED)

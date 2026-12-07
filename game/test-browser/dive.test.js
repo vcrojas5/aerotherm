@@ -45,20 +45,21 @@ function flySample(seconds) {
     }
     return out;
   };
-  const out = window.__dv ?? (window.__dv = { cards: {}, ringHits: [], labels: new Set(), camInRock: 0, frames: 0, ff: 0, ffFrames: 0, ffText: "", ffBeforeFirstGate: 0, ffInAir: 0, ffInQuiz: 0 });
+  const out = window.__dv ?? (window.__dv = { cards: {}, ringHits: [], labels: new Set(), camInRock: 0, frames: 0, ff: 0, ffFrames: 0, ffText: "", boxInAir: 0, fastInAir: 0, pressedWrong: 0 });
   for (let t = 0; t < seconds && A.game.state === "play"; t += 0.2) {
     if (out.slowOpen) { out.slowOpen = false; }
+    // the pilot plays as a player who uses the speed buttons: 5x on the long swims, real speed for the rest
+    const want = A.fastForwardState(s).on ? 5 : 1;
+    A.setSpeed(want);
     A.advance(0.2);
     out.frames++;
-    // the x6 tag: only after the first gate, only under water, never near a quiz ring
-    const tagEl = document.querySelector("#hud .ff-tag:not(.off)");
-    if (vis(tagEl)) {
-      out.ff++; out.ffText = tagEl.textContent;
-      if (s.playerRacer.nextGate < 1) out.ffBeforeFirstGate++;
-      if (s.player.mode !== "water") out.ffInAir++;
-      const st = A.fastForwardState(s); if (st.reason === "quiz") out.ffInQuiz++;
-    }
-    if (A.game.ffOn) out.ffFrames++;
+    // the speed buttons: on screen only under water; the warning only over 1x; never faster than real in the air
+    const under = A.speedAllowed(s), box = vis(document.querySelector("#hud .speedbox")), warn = vis(document.querySelector("#hud .speedbox .sp-warn"));
+    if (box && !under) out.boxInAir++;
+    if (A.game.rate > 1 && s.player.mode !== "water") out.fastInAir++;
+    if (box && document.querySelector("#hud .speedbox button[aria-pressed=true]")?.dataset.rate !== String(want)) out.pressedWrong++;
+    if (warn) { out.ff++; out.ffText = document.querySelector("#hud .speedbox .sp-warn").textContent.replace(/\u00a0/g, " "); }
+    if (A.game.rate > 1) out.ffFrames++;
     const c = cam.position;
     if (s.world.solidAt(c.x, c.y, c.z, 0.05)) { out.camInRock++; (out.rockAt ??= []).push([s.time, s.player.mode, c.x, c.y, c.z, s.player.flight.pos.x, s.player.flight.pos.y, s.player.flight.pos.z].map((v) => (typeof v === "number" ? +v.toFixed(1) : v))); }
     for (const k of document.querySelectorAll("#hud .strip .cell .k, #hud .statusbar .sb-k")) if (k.offsetParent) out.labels.add(k.textContent.trim());
@@ -140,6 +141,60 @@ describe("The water level in Chrome", { skip: SKIP, timeout: 20 * 60 * 1000 }, (
     await page.close();
   });
 
+  test("playback speed: real speed by default; the buttons under the radar (and Z) pick 2x, 5x, 10x; the clock runs with it; a warning says so; in the air they are gone", async () => {
+    const page = await h.page({ width: 1440, height: 900 });
+    await page.evaluate(() => { const A = window.__aerotherm; A.setCutscenes(false); A.setIntros(false); A.setSlowCard(false); A.beginFlight(A.missionById("deep-dive"), { refit: "filled", drive: "direct" }); });
+    await page.waitForFunction(() => window.__aerotherm.game.state === "play");
+    const box = () => page.evaluate(() => {
+      const e = document.querySelector("#hud .speedbox"), w = e.querySelector(".sp-warn"), r = e.getBoundingClientRect(), rr = document.querySelector("#hud .radar").getBoundingClientRect();
+      return { shown: !e.hidden && r.height > 0, buttons: [...e.querySelectorAll("button")].map((b) => b.textContent), pressed: e.querySelector("button[aria-pressed=true]")?.textContent ?? null, warn: w.hidden ? null : w.textContent.replace(/\u00a0/g, " "), fast: e.classList.contains("fast"),
+        underRadar: r.top >= rr.bottom && Math.abs(r.right - rr.right) < 1, onScreen: r.right <= innerWidth && r.bottom <= innerHeight, focus: document.activeElement?.tagName };
+    });
+    // on the pad, in the air: no speed buttons, and Z does nothing
+    await page.evaluate(() => window.__aerotherm.advance(2.5));
+    assert.equal((await box()).shown, false, "no buttons in the air");
+    await page.keyboard.press("KeyZ");
+    assert.equal(await page.evaluate(() => window.__aerotherm.game.speed.rate), 1);
+    // the pilot swims it to the middle of the leg to the second gate, at real speed
+    await page.evaluate(() => window.__aerotherm.divePilot(true, { seed: 7919 }));
+    let on = false;
+    for (let i = 0; i < 2000 && !on; i++) on = await page.evaluate(() => { const A = window.__aerotherm, s = A.game.session; A.advance(0.1); return s.playerRacer.nextGate === 1 && A.fastForwardState(s).on; });
+    assert.ok(on, "under water, past the first gate");
+    await page.evaluate(() => { window.__aerotherm.divePilot(false); window.__aerotherm.advance(0.1); });
+    let b = await box();
+    assert.equal(b.shown, true); assert.deepEqual(b.buttons, ["1×", "2×", "5×", "10×"]);
+    assert.equal(b.pressed, "1×", "real speed by default"); assert.equal(b.warn, null); assert.equal(b.fast, false);
+    assert.ok(b.underRadar && b.onScreen, JSON.stringify(b));
+    // a second of play at each speed: that many seconds on the clock (sim time), the HUD clock with it
+    const clock = () => page.evaluate(() => window.__aerotherm.game.session.time);
+    const played = async () => { const t0 = await clock(); await page.evaluate(() => window.__aerotherm.advance(1)); return (await clock()) - t0; };
+    assert.ok(Math.abs((await played()) - 1) < 0.05);
+    for (const [label, n] of [["2×", 2], ["5×", 5], ["10×", 10]]) {
+      // a real pointer press on the button
+      const at = await page.evaluate((l) => { const r = [...document.querySelectorAll("#hud .speedbox button")].find((x) => x.textContent === l).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, label);
+      await page.mouse.click(at.x, at.y);
+      await page.evaluate(() => window.__aerotherm.advance(0.05));
+      b = await box();
+      assert.equal(b.pressed, label); assert.equal(b.fast, true);
+      assert.equal(b.warn, `${n}× faster than realThe clock runs ${n}× too. True top speed 0.89 m/s.`);
+      assert.notEqual(b.focus, "BUTTON", "the button never takes the keyboard focus (Space is a flight key)");
+      assert.ok(b.onScreen, JSON.stringify(b));
+      const dt = await played();
+      assert.ok(Math.abs(dt - n) < 0.1, `${label}: ${dt} s on the clock for 1 s of play`);
+      if (n === 5 && process.env.DIVE_SHOTS) await page.screenshot({ path: `${process.env.DIVE_SHOTS}/dive-speed-5x.png` });
+    }
+    // Z: round to real speed, the warning gone; Z again: 2x
+    await page.keyboard.press("KeyZ");
+    await page.evaluate(() => window.__aerotherm.advance(0.05));
+    b = await box();
+    assert.equal(b.pressed, "1×"); assert.equal(b.warn, null); assert.equal(b.fast, false);
+    await page.keyboard.press("KeyZ");
+    await page.evaluate(() => window.__aerotherm.advance(0.05));
+    assert.equal((await box()).pressed, "2×");
+    assert.deepEqual(page.errors, []);
+    await page.close();
+  });
+
   test("the whole level, flown: every quiz card clear of its rings, the depth and current read out, the camera never in rock", async () => {
     const page = await h.page({ width: 1440, height: 900 });
     await start(page);
@@ -158,14 +213,14 @@ describe("The water level in Chrome", { skip: SKIP, timeout: 20 * 60 * 1000 }, (
         await page.click(".dyk .dyk-next");
         continue;
       }
-      if (!took && r.out.ffFrames > 3 && (await page.evaluate(() => { const A = window.__aerotherm; return A.game.ffOn && A.fastForwardState(A.game.session).on; }))) {
-        // steering at x6 (where x6 is allowed): the player flies it, and it stays x6 (no autopilot to hand back from)
+      if (!took && r.out.ffFrames > 3 && (await page.evaluate(() => { const A = window.__aerotherm; return A.game.rate > 1 && A.fastForwardState(A.game.session).on; }))) {
+        // steering at 5x: the player flies it, and it stays 5x (no autopilot to hand back from)
         took = true;
         await page.keyboard.down("KeyQ");
-        const held = await page.evaluate(() => { const A = window.__aerotherm; A.advance(0.05); return { ff: A.game.ffOn, tag: document.querySelector("#hud .ff-tag")?.textContent }; });
+        const held = await page.evaluate(() => { const A = window.__aerotherm; A.advance(0.05); return { rate: A.game.rate, warn: document.querySelector("#hud .speedbox .sp-warn")?.textContent }; });
         await page.keyboard.up("KeyQ");
-        assert.equal(held.ff, true, "steering keeps x6: the player flies it");
-        assert.match(held.tag, /×6 faster than real/);
+        assert.equal(held.rate, 5, "steering keeps 5x: the player flies it");
+        assert.match(held.warn, /5× faster than real/);
       }
       if (r.state !== "play") break;
     }
@@ -182,12 +237,12 @@ describe("The water level in Chrome", { skip: SKIP, timeout: 20 * 60 * 1000 }, (
     assert.ok(r.t > 300 && r.t < 345, `${r.t} s`);
     const wall = r.out.frames * 0.2;
     assert.ok(wall < r.t - 45, `played ${wall} s for ${r.t} s of flight`);
-    // x6 played after the first gate, never before it, in the air or near a quiz ring
-    assert.ok(r.out.ff > 20 && r.out.ffFrames > 20, `x6 tag seen ${r.out.ff} times`);
-    assert.match(r.out.ffText, /×6 faster than real · true top speed 0\.89 m\/s/);
-    assert.equal(r.out.ffBeforeFirstGate, 0);
-    assert.equal(r.out.ffInAir, 0);
-    assert.equal(r.out.ffInQuiz, 0);
+    // 5x played on the long swims, with its warning; the buttons never on screen in the air, and nothing faster than real there
+    assert.ok(r.out.ff > 20 && r.out.ffFrames > 20, `the warning seen ${r.out.ff} times`);
+    assert.equal(r.out.ffText, "5× faster than realThe clock runs 5× too. True top speed 0.89 m/s.");
+    assert.equal(r.out.boxInAir, 0);
+    assert.equal(r.out.fastInAir, 0);
+    assert.equal(r.out.pressedWrong, 0);
     await page.waitForFunction(() => window.__aerotherm.game.state === "results", { timeout: 20000 }).catch(() => {});
     await page.evaluate(() => window.__aerotherm.advance(3));
     assert.equal(await page.evaluate(() => window.__aerotherm.game.state), "results");

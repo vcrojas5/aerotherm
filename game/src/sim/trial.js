@@ -27,10 +27,10 @@ const PARTS = [["battery", 0, "Battery"], ["esc", 1, "ESC"], ["motor", 2, "Motor
 // The water level flies a refit kit (options.refit, a REFITS preset name;
 // the standard kit when none is given), with the dive pilot autoFly hands
 // it to (src/sim/divePilot.js).
-export function trialFlight(mission, { strategy = mission.defaultStrategy, design = null, refit = null, drive = null } = {}) {
+export function trialFlight(mission, { strategy = mission.defaultStrategy, design = null, refit = null, drive = null, gear = null } = {}) {
   const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
   const solo = { ...mission, rivals: [] };
-  const { session: s, result: r } = autoFly(solo, { ...trialPilot(mission), strategy, design, ...(mission.aquatic ? { refit, drive } : {}) });
+  const { session: s, result: r } = autoFly(solo, { ...trialPilot(mission), strategy, design, ...(mission.aquatic ? { refit, drive, gear } : {}) });
   if (!s.done) s.finish();
   const p = s.player;
   const lim = { battery: p.P.battery.temp_limit, esc: p.P.esc.temp_limit, motor: p.P.motor.temp_limit };
@@ -61,19 +61,37 @@ export function trialFlight(mission, { strategy = mission.defaultStrategy, desig
     ms: (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0,
     status: p.status === STATUS.DELIVERED ? "delivered" : p.status,
     // the water level: the kit, and the dive (depth, time under water, the swim's peak current)
-    ...(r.dive ? { refit: r.dive.refit, drive: r.dive.drive, dive: { maxDepth: r.dive.maxDepth, waterTime: r.dive.waterTime, peakCurrentA: r.dive.peakCurrentA, podDelivered: r.dive.podDelivered, diverSafe: r.dive.diverSafe } } : {}),
+    ...(r.dive ? { refit: r.dive.refit, drive: r.dive.drive, gear: r.dive.gear, par: s.par, dive: { maxDepth: r.dive.maxDepth, waterTime: r.dive.waterTime, peakCurrentA: r.dive.peakCurrentA, podDelivered: r.dive.podDelivered, diverSafe: r.dive.diverSafe } } : {}),
   };
+}
+
+// The water level's test flight in two lines (ui/droneSetup.js), from the
+// flight's own result: delivered and when, or what cut out, when and in
+// which medium, with the peaks and the charge left. (The dive pilot lets
+// go of the stick when the motors come within 6 °C of their limit,
+// sim/divePilot.js; a setup that still cuts out did so with that.)
+const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+export function diveTrialLine(r) {
+  const peaks = `Peaks: motors ${Math.round(r.peaks.motor)} of ${r.limits.motor} °C, battery ${Math.round(r.peaks.battery)} of ${r.limits.battery} °C. Charge left ${Math.round(r.soc * 100)} %.`;
+  if (r.passed) return { ok: true, head: `Delivered in ${mmss(r.time)}`, sub: `Par ${mmss(r.par)}. ${peaks}` };
+  if (r.outcome === "overheated") {
+    const where = { water: "under water", air: "in the air", surface: "at the surface" }[r.series.at(-1)?.medium] ?? "";
+    const eased = r.failure.component === "Motor" ? " The autopilot eased off when they ran hot; it was not enough." : "";
+    return { ok: false, head: `${r.failure.component} cut out at ${mmss(r.failure.t)}`, sub: `It reached its ${Math.round(r.failure.limit)} °C limit${where ? ` ${where}` : ""}.${eased} ${peaks}` };
+  }
+  if (r.outcome === "battery") return { ok: false, head: `Battery empty at ${mmss(r.time)}`, sub: peaks };
+  return { ok: false, head: `Not home in ${mmss(r.timeLimit)}`, sub: `The autopilot ran out of time. ${peaks}` };
 }
 
 // Cache: the same level, fans and heat sink always fly the same way.
 const cache = new Map();
-export const trialKey = (mission, strategy, design, refit = null, drive = null) => JSON.stringify([mission.id, strategy, design && !isBaseline(design) ? [design.n_fins, design.fin_height_mm, design.pad_thickness_mm] : null, ...(mission.aquatic ? [refit ?? DEFAULT_REFIT, drive ?? "direct"] : [])]);
+export const trialKey = (mission, strategy, design, refit = null, drive = null, gear = null) => JSON.stringify([mission.id, strategy, design && !isBaseline(design) ? [design.n_fins, design.fin_height_mm, design.pad_thickness_mm] : null, ...(mission.aquatic ? [refit ?? DEFAULT_REFIT, drive ?? "direct", drive === "geared" ? gear ?? 5 : null] : [])]);
 export function cachedTrial(mission, opts) {
-  const k = trialKey(mission, opts.strategy ?? mission.defaultStrategy, opts.design ?? null, opts.refit ?? null, opts.drive ?? null);
+  const k = trialKey(mission, opts.strategy ?? mission.defaultStrategy, opts.design ?? null, opts.refit ?? null, opts.drive ?? null, opts.gear ?? null);
   if (!cache.has(k)) {
     if (cache.size >= 64) cache.delete(cache.keys().next().value);
     cache.set(k, trialFlight(mission, opts));
   }
   return cache.get(k);
 }
-export const peekTrial = (mission, strategy, design, refit = null, drive = null) => cache.get(trialKey(mission, strategy, design ?? null, refit, drive)) ?? null;
+export const peekTrial = (mission, strategy, design, refit = null, drive = null, gear = null) => cache.get(trialKey(mission, strategy, design ?? null, refit, drive, gear)) ?? null;

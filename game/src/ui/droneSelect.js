@@ -11,7 +11,7 @@
 // water changes the job: it takes heat off the motors better than air,
 // but a swim costs more current than a hover.
 //
-// Keys: left / right pick, Enter builds the picked drone, Esc goes back.
+// Keys: left / right pick, Enter sets up the picked drone (ui/droneSetup.js), Esc goes back.
 // ============================================================
 
 import * as THREE from "three";
@@ -104,7 +104,7 @@ export function mountDroneSelect(root, { mission, kicker = "", skin = null, pick
       <div class="dsel-locked" aria-disabled="true" data-tip="Can't swim the cave">${icon("lock")}<span><strong>${AQUAMAV.name}</strong> <small>${AQUAMAV.source} · <a class="dsel-paper" href="${AQUAMAV.paper.url}" target="_blank" rel="noopener noreferrer" title="${AQUAMAV.paper.cite}">Read the paper ↗</a></small><br>Dives with its wings folded back, but can't swim: drag stops its ${Math.round(AQUAMAV.mass * 1000)} g within about ${AQUAMAV.stopM} m.</span></div>
     </section>
     <footer class="dsel-foot">
-      <span class="dsel-keys">← → pick · Enter build</span>
+      <span class="dsel-keys">← → pick · Enter set up</span>
       <button class="btn primary big" data-a="build"></button>
     </footer>`;
   root.append(wrap);
@@ -113,7 +113,7 @@ export function mountDroneSelect(root, { mission, kicker = "", skin = null, pick
 
   function render() {
     for (const c of cards) { const on = c.dataset.d === sel; c.classList.toggle("on", on); c.setAttribute("aria-checked", String(on)); c.tabIndex = on ? 0 : -1; }
-    build.textContent = `Build the ${BUILD_LABEL[sel]} drone`;
+    build.textContent = `Set up the ${BUILD_LABEL[sel]} drone`;
   }
   function pick(k) { if (ORDER.includes(k)) { sel = k; render(); } }
   function go() { if (!disposed) onPick?.(sel); }

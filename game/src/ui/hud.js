@@ -16,6 +16,7 @@ import { RING_RADIUS } from "../sim/world.js";
 import { quizLead, quizCardOn, QUIZ_CUE } from "./quizCue.js";
 import { coach, windAt, windWord } from "./coach.js";
 import { DiveHud } from "./diveHud.js";
+import { SPEEDS, speedWarning } from "../sim/warp.js";
 
 // coaching tips a non-urgent heat reminder steps aside for (updateAct)
 const WIND_TIPS = new Set(["wind-intro", "headwind"]);
@@ -64,8 +65,8 @@ export function bumpCard(e) {
 }
 
 export class Hud {
-  constructor(root, { onLabFocusDone = () => {}, onEndTest = () => {}, onPause = () => {}, onXray = () => {} } = {}) {
-    this.onPause = onPause;
+  constructor(root, { onLabFocusDone = () => {}, onEndTest = () => {}, onPause = () => {}, onXray = () => {}, onSpeed = () => {} } = {}) {
+    this.onPause = onPause; this.onSpeed = onSpeed;
     this.onXray = onXray;
     this.root = root;
     this.toastList = [];
@@ -295,6 +296,17 @@ export class Hud {
     this.tips = {}; this.flownAt = null; this.escSoon = Infinity; this.fcJob = null;
     r.append(this.radar);
     this.lastRadar = -Infinity;
+    // Playback speed (the water level, sim/warp.js): buttons under the
+    // radar, shown while the drone is under water; a warning while the
+    // dive plays faster than real (setSpeed)
+    this.speedBox = null; this.speedKey = null;
+    if (m.fastForward) {
+      this.speedBox = el("div", "panel speedbox", `<div class="sp-cap">Playback speed <kbd>Z</kbd></div><div class="sp-seg" role="group" aria-label="Playback speed">${SPEEDS.map((n) => `<button type="button" tabindex="-1" data-rate="${n}" aria-pressed="false">${n}×</button>`).join("")}</div><p class="sp-warn" role="status" hidden></p>`);
+      this.speedBox.hidden = true;
+      // pointerdown, not click: the button never takes the keyboard focus, so the flight keys (Space) cannot press it again
+      this.speedBox.addEventListener("pointerdown", (e) => { const b = e.target.closest("button[data-rate]"); if (!b) return; e.preventDefault(); this.onSpeed(Number(b.dataset.rate)); });
+      r.append(this.speedBox);
+    }
 
     // Heat vignette, score popups, countdown
     this.vignette = el("div", "heat-vignette"); r.prepend(this.vignette);
@@ -354,6 +366,28 @@ export class Hud {
     this.racePos.innerHTML = `<div class="rp-place">${place}<sup>${["st", "nd", "rd"][place - 1] ?? "th"}</sup><small>/${s.racers.length}</small></div>${racing ? gap(order[i - 1], "ahead") + gap(order[i + 1], "behind") : ""}`;
   }
 
+  // The playback-speed buttons: null hides them (the drone is in the air);
+  // { rate, vTop } shows them with `rate` pressed and, over 1x, the warning.
+  setSpeed(state) {
+    const box = this.speedBox; if (!box) return;
+    const key = state ? `${state.rate}|${(state.vTop ?? 0).toFixed(2)}` : "";
+    if (key === this.speedKey) return;
+    this.speedKey = key;
+    box.hidden = !state;
+    if (!state) return;
+    for (const b of box.querySelectorAll("button[data-rate]")) b.setAttribute("aria-pressed", String(Number(b.dataset.rate) === state.rate));
+    const w = speedWarning(state.rate, state.vTop), warn = box.querySelector(".sp-warn");
+    warn.hidden = !w;
+    box.classList.toggle("fast", !!w);
+    if (w) warn.innerHTML = `<b>${w.head}</b>${w.sub.replace(/ m\/s/, "\u00a0m/s")}`;
+  }
+  // where the panels on the right may start: under the radar and the speed buttons
+  placeSpeed(top) {
+    const box = this.speedBox; if (!box || box.hidden) return top;
+    box.style.top = `${top + 8}px`;
+    return top + 8 + box.offsetHeight;
+  }
+
   // Lay out the panels that depend on each other, every frame.
   insetRect() {
     const W = window.innerWidth, H = window.innerHeight;
@@ -365,7 +399,8 @@ export class Hud {
       const objBottom = this.obj.getBoundingClientRect().bottom;
       this.radar.style.top = `${objBottom + 8}px`;
       const quizBottom = this.quiz.hidden ? 0 : this.quiz.getBoundingClientRect().bottom;
-      const topLimit = Math.max(objBottom + 8 + (this.radar.hidden ? 0 : this.radar.offsetHeight), quizBottom) + 10;
+      const rightBottom = this.placeSpeed(objBottom + (this.radar.hidden ? 0 : 8 + this.radar.offsetHeight));
+      const topLimit = Math.max(rightBottom, quizBottom) + 10;
       for (const node of Object.values(this.panels())) {
         node.style.bottom = `${bottom}px`;
         node.style.maxHeight = `${Math.max(160, H - bottom - topLimit)}px`;
@@ -392,7 +427,8 @@ export class Hud {
     const spaceBelowRadar = H - bottom - (Math.max(objBottom, quizBottom) + 8 + radarH0) - 10;
     this.radar.hidden = this.side !== null && spaceBelowRadar < 260;
     const radarBottom = this.radar.hidden ? 0 : objBottom + 8 + radarH;
-    const topLimit = Math.max(objBottom, radarBottom, quizBottom) + 10;
+    const speedBottom = this.placeSpeed(Math.max(objBottom, radarBottom));
+    const topLimit = Math.max(objBottom, radarBottom, speedBottom, quizBottom) + 10;
     let rightReserve = 16;
     for (const node of Object.values(this.panels())) {
       node.style.bottom = `${bottom}px`;
@@ -475,8 +511,8 @@ export class Hud {
     const cx = (l + r) / 2, cy = (t + bt) / 2, rx = (r - l) / 2, ry = (bt - t) / 2;
     const k = 1 / Math.hypot(dx / rx, dy / ry);
     let x = cx + dx * k, y = cy + dy * k;
-    // keep below the radar where the ellipse passes under it
-    if (vis(this.radar)) { const q = this.radar.getBoundingClientRect(); if (x > q.left - M && y < q.bottom + M) y = q.bottom + M; }
+    // keep below the radar (and the speed buttons under it) where the ellipse passes under them
+    for (const box of [this.radar, this.speedBox]) if (box && vis(box)) { const q = box.getBoundingClientRect(); if (x > q.left - M && y < q.bottom + M) y = q.bottom + M; }
     this.edge.hidden = false;
     this.edge.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     this.edgeArrow.style.transform = `rotate(${Math.round((Math.atan2(dx, -dy) * 180) / Math.PI)}deg)`;

@@ -1634,9 +1634,19 @@ h2 .ft-tag { margin: 0 0 0 10px; font-size: 13px; }
 .rf-check li.off i { background: #6be38f; color: #0f1a28; border-color: #6be38f; }
 
 /* fast-forward on the water level (main.js, sim/warp.js): a small tag at the top centre */
-.ff-tag { position: absolute; left: 50%; top: 92px; transform: translateX(-50%); padding: 6px 14px; border-radius: 999px; background: rgba(10, 30, 48, 0.78); border: 1px solid rgba(120, 210, 255, 0.55); color: var(--paper); font-size: 15px; white-space: nowrap; pointer-events: none; letter-spacing: 0.01em; }
-.ff-tag b { color: #8fdcff; font-weight: 700; }
-.ff-tag.off { opacity: 0.7; border-color: rgba(255, 255, 255, 0.25); font-size: 13px; }
+/* playback speed (the water level): buttons under the radar, a warning while faster than real */
+.speedbox { position: absolute; right: 16px; width: 158px; padding: 7px 8px 8px; pointer-events: auto; }
+.sp-cap { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+.sp-cap kbd { font-size: 11px; min-width: 16px; padding: 0 4px; }
+.sp-seg { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--slate-line); border-radius: 8px; overflow: hidden; }
+.sp-seg button { font: inherit; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; padding: 6px 0; border: 0; border-left: 1px solid var(--slate-line); background: rgba(255,255,255,0.03); color: var(--paper); cursor: pointer; }
+.sp-seg button:first-child { border-left: 0; }
+.sp-seg button:hover { background: rgba(95,211,243,0.16); }
+.sp-seg button[aria-pressed="true"] { background: var(--air); color: #0b1620; }
+.speedbox.fast { border-color: rgba(242,193,78,0.7); }
+.speedbox.fast .sp-seg button[aria-pressed="true"] { background: var(--gold); }
+.sp-warn { margin: 7px 0 0; padding: 5px 7px 6px; border-radius: 6px; background: rgba(242,193,78,0.16); color: var(--paper); font-size: 12.5px; line-height: 1.3; }
+.sp-warn b { display: block; color: var(--gold); font-size: 14px; }
 
 /* refit: a short "why" note (e.g. why the air props work under water) */
 .rf-note { margin: 2px 0 4px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--slate-line); background: rgba(95,211,243,0.07); }
@@ -1765,6 +1775,31 @@ h2 .ft-tag { margin: 0 0 0 10px; font-size: 13px; }
 .rm-cpin.locked.sel .rm-badge circle { fill: #2b3646; }
 .rm-cpin.locked.sel .rm-head { fill: #2b3646; stroke: #a5b6c6; }
 .rm-cpin:hover .rm-head, .rm-cpin:focus-visible .rm-head { stroke-width: 5.5; }
+/* set up your drone (the water level, after the drone select): the choices, the model's bars, a test flight */
+.dset-grid { display: grid; grid-template-columns: minmax(0, 460px) minmax(0, 440px) minmax(0, 320px); justify-content: center; align-items: start; gap: 18px; }
+.dset .dsel-card { cursor: default; transform: none; }
+.dset-portrait { height: 190px; }
+.dset-knobs { display: grid; gap: 10px; margin-top: 2px; }
+.dset-knob { display: grid; grid-template-columns: 104px 1fr; align-items: center; column-gap: 10px; row-gap: 5px; }
+.dset-knob > span { font-size: 14px; color: #c2cfdc; }
+.dset-knob > p { grid-column: 1 / -1; margin: 0; font-size: 13.5px; line-height: 1.4; color: #d4dfe9; min-height: 38px; }
+.dset-sheet h3, .dset-test h3 { margin: 2px 0 8px; font-size: 15px; font-weight: 600; color: var(--air); }
+.dset-sheet h3:not(:first-child) { margin-top: 14px; }
+.dset .dsel-stats li.bad b { color: var(--warn); }
+.dset .dsel-stats li.bad em { background: var(--warn); }
+.dset .msr-verdict { font-size: 14.5px; line-height: 1.4; padding-top: 10px; border-top: 1px solid var(--slate-line); }
+.dset-test-note { margin: 0 0 12px; font-size: 14px; line-height: 1.4; color: #c9d6e3; }
+.dset-test .btn { display: inline-flex; align-items: center; gap: 8px; }
+.dset-test .btn .ico { width: 15px; height: 15px; fill: currentColor; stroke: none; }
+.dset-result { display: grid; gap: 4px; }
+.dset-result:empty { display: none; }
+.dset-result b { font-size: 20px; font-weight: 700; color: var(--ok); }
+.dset-result.warn b { color: var(--warn); }
+.dset-result span { font-size: 14px; line-height: 1.45; color: #d4dfe9; }
+.dset-foot .btn { min-width: 0; }
+.dset-backbtn { display: inline-flex; align-items: center; gap: 8px; font-size: 17px; }
+.dset-backbtn .ico { width: 18px; height: 18px; }
+.dset-foot .btn.primary { min-width: 320px; }
 .msr-grid { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 520px); justify-content: center; gap: 22px; }
 .msr .dsel-card { cursor: default; }
 .msr .msr-drone .dsel-portrait { height: 230px; }

@@ -20,7 +20,7 @@
 import {
   REFITS, DUBAI_AIR_TEMP, DUBAI, makeAquaticModel, dubaiParams, simulateHybrid, refitMass, hoverThrottle,
   thrustToWeight, netBuoyancy, sealResistance, seaRho, steadyWater, maxWaterThrust, withDrive, DRIVES, maxSwimSpeed,
-  propellerOperatingPoint, CIRCUIT, ratesHybrid, branchParams,
+  propellerOperatingPoint, CIRCUIT, ratesHybrid, branchParams, waterInput, GEARED,
 } from "../physics/aquatic.js";
 import { SWIM } from "../physics/swim.js";
 import { makeParams, aircraftMass, sinkMass, THRUST_DATA, THROTTLE_DATA } from "../physics/params.js";
@@ -30,6 +30,27 @@ export const DEFAULT_REFIT = "filled";
 export const REFIT_KITS = ["filled", "unfilled", "fans", "aluminium"];
 // short names (the results screen, the leaderboard)
 export const KIT_LABEL = { filled: "Sealed, filled potting", unfilled: "Sealed, unfilled potting", fans: "IP68 fans kept", aluminium: "Aluminium hull" };
+// The level's setup (ui/droneSetup.js) offers the kit's three choices each
+// on its own: the motors' potting, the dry box's fans, the hull's material.
+// Any combination is a kit: the changes from the standard one, joined with
+// "+" in that order ("unfilled+fans+aluminium"); physics/aquatic.js REFITS
+// holds all eight.
+export const POTTINGS = Object.freeze(["filled", "unfilled"]);
+export const HULLS = Object.freeze(["acrylic", "aluminium"]);
+export const kitOf = ({ potting = "filled", fans = false, hull = "acrylic" } = {}) =>
+  [potting === "unfilled" && "unfilled", fans && "fans", hull === "aluminium" && "aluminium"].filter(Boolean).join("+") || "filled";
+export const ALL_KITS = Object.freeze(POTTINGS.flatMap((potting) => [false, true].flatMap((fans) => HULLS.map((hull) => kitOf({ potting, fans, hull })))));
+export const kitParts = (kit) => { const r = REFITS[kit]; return { potting: r.potting, fans: r.fans, hull: r.hull }; };
+export function kitLabel(kit) {
+  if (KIT_LABEL[kit]) return KIT_LABEL[kit];
+  if (!ALL_KITS.includes(kit)) return String(kit ?? "");   // (an old save's name)
+  const k = kitParts(kit);
+  return [k.potting === "unfilled" ? "Unfilled potting" : "Filled potting", k.fans ? "IP68 fans" : null, k.hull === "aluminium" ? "aluminium hull" : null].filter(Boolean).join(", ");
+}
+// The gearbox's water ratios on offer (W20: any ratio, TJ-FlyingFish's
+// efficiency at each; the Murre Sprint offers the same three) and the standard one.
+export const GEAR_OPTIONS = Object.freeze([3, 5, 8]);
+export const DEFAULT_GEAR = GEARED.gear_ratio;
 // the three water drives (R5b, W20, W22), with the real drone each copies
 export const DRIVE_LABEL = { direct: "Same props", geared: "Two-speed gearbox", coaxial: "Eight rotors" };
 export const DRIVE_SOURCE = { direct: "Loon Copter · Oakland University, 2018", geared: "TJ-FlyingFish · Tongji University, 2023", coaxial: "Naviator · Rutgers University, 2015" };
@@ -65,16 +86,18 @@ export const needsRefit = (mission) => !!mission && (mission.refit === true || m
 
 // The kit name the flight gets. Unknown names and her unchanged drone
 // are refused: there is no dive without the seals.
-export function refitPreset(name, drive = "direct") {
+// `gear`: the gearbox's water ratio (geared drive only; null: the standard 5:1).
+export function refitPreset(name, drive = "direct", gear = null) {
   if (name === "none") throw new Error("Her unchanged drone cannot dive: the refit is required.");
-  if (!REFIT_KITS.includes(name)) throw new RangeError(`Unknown refit kit: ${name}`);
+  if (!ALL_KITS.includes(name)) throw new RangeError(`Unknown refit kit: ${name}`);
   if (!DRIVES.includes(drive)) throw new RangeError(`Unknown drive: ${drive}`);
-  return drive === "direct" ? REFITS[name] : withDrive(REFITS[name], drive);
+  if (drive === "geared" && gear != null && !GEAR_OPTIONS.includes(gear)) throw new RangeError(`Unknown water gear: ${gear} (expected one of ${GEAR_OPTIONS.join(", ")})`);
+  return drive === "direct" ? REFITS[name] : withDrive(REFITS[name], drive, drive === "geared" ? gear : null);
 }
 
 // What the flight is started with (src/ui/screens.js -> startMission).
-export function refitFlightOptions(mission, kit, drive = "direct") {
-  refitPreset(kit, drive);
+export function refitFlightOptions(mission, kit, drive = "direct", gear = null) {
+  refitPreset(kit, drive, gear);
   return {
     strategy: mission.defaultStrategy ?? "Optimized",
     payload: mission.payload,
@@ -83,6 +106,7 @@ export function refitFlightOptions(mission, kit, drive = "direct") {
     tutorial: false,
     refit: kit,
     drive,
+    gear: drive === "geared" ? gear ?? DEFAULT_GEAR : null,
   };
 }
 
@@ -91,7 +115,7 @@ export function refitFlightOptions(mission, kit, drive = "direct") {
 export function refitFor(mission, opts) {
   if (!needsRefit(mission)) return null;
   const k = opts?.refit;
-  return REFIT_KITS.includes(k) ? k : DEFAULT_REFIT;
+  return ALL_KITS.includes(k) ? k : DEFAULT_REFIT;
 }
 
 // ------------------------------------------------------------ model numbers
@@ -119,10 +143,11 @@ export const waterFlatOut = (kit, { ambient = DUBAI_AIR_TEMP } = {}) => water30A
 // energy per metre, a motor's heat. Same kit, same sea.
 export const DRIVE_COMPARE_SPEED = 0.8;
 const driveCache = new Map();
-export function driveFacts(drive, { ambient = DUBAI_AIR_TEMP, kit = DEFAULT_REFIT } = {}) {
-  const key = `${drive}|${ambient}|${kit}`;
+export function driveFacts(drive, { ambient = DUBAI_AIR_TEMP, kit = DEFAULT_REFIT, gear = null } = {}) {
+  const G = drive === "geared" ? gear ?? DEFAULT_GEAR : null;
+  const key = `${drive}|${ambient}|${kit}|${G}`;
   if (driveCache.has(key)) return driveCache.get(key);
-  const refit = refitPreset(kit, drive), P = driveParams(dubaiParams({}, ambient), refit), rho = seaRho(DUBAI), v = DRIVE_COMPARE_SPEED;
+  const refit = refitPreset(kit, drive, G), P = driveParams(dubaiParams({}, ambient), refit), rho = seaRho(DUBAI), v = DRIVE_COMPARE_SPEED;
   const T = (0.5 * rho * SWIM.cdAVertical * v * v) / P.system.n_motors;
   const op = propellerOperatingPoint(T, rho, 40, P, CIRCUIT, undefined, undefined,
     { speed: v, gear_ratio: refit.gear_ratio, gear_eta: refit.gear_eta_water, kappa_int: refit.coaxial ? refit.kappa_int : 1.0 });
@@ -203,6 +228,119 @@ export function podFacts(refit = REFITS[DEFAULT_REFIT], P = makeParams()) {
   return { volumeL: refit.pod_volume * 1000, mass: P.system.payload_mass, density: P.system.payload_mass / refit.pod_volume, heavierAfterDropKg: buoy - P.system.payload_mass };
 }
 
+// ------------------------------------------------------------ the setup's sheet
+// What the model says about a setup (a drone type, its water gear, a kit)
+// before it flies, for the level's setup screen (ui/droneSetup.js):
+//   water, flat out   the top swim speed (SW2, W19: thrust along the
+//     motion, props flat on) and the steady swim there: a motor's current
+//     and what bounds it (the 30 A limit or the supply voltage), the
+//     props' advance ratio and efficiency T V/(Q omega), the battery's
+//     power and pack current, the heat made in the pack (I^2 R) and how
+//     fast that warms it at 45 °C in its dry box (the model's own rate,
+//     heat less what the hull passes to the sea, over the pack's heat
+//     capacity), and where a motor settles (RC-4, steadyWater)
+//   air, hovering     kitFacts: mass, hover throttle and power, and the
+//     seconds until the motors, ESCs and battery reach their limits in
+//     the level's hot air (null: never within the 700 s window)
+// Every number is the validated model's (physics/aquatic.js, parity with
+// aerotherm_model/aquatic.py in test/setupParity.test.js).
+export const SETUP_BATTERY_C = 45;     // °C: the pack's temperature the warming rate is quoted at (about where the air hop leaves it)
+const sheetCache = new Map();
+export function diveSetupSheet({ drive = "direct", gear = null, kit = DEFAULT_REFIT } = {}, { ambient = DUBAI_AIR_TEMP } = {}) {
+  const G = drive === "geared" ? gear ?? DEFAULT_GEAR : null;
+  const key = `${drive}|${G}|${kit}|${ambient}`;
+  if (sheetCache.has(key)) return sheetCache.get(key);
+  const refit = refitPreset(kit, drive, G), P = driveParams(dubaiParams({}, ambient), refit), rho = seaRho(DUBAI), n = P.system.n_motors;
+  const cfg = makeAquaticModel({ P, refit });
+  const top = maxSwimSpeed(DUBAI, P, SWIM.cdAVertical, CIRCUIT, refit);
+  const drag = 0.5 * rho * SWIM.cdAVertical * top * top;
+  const wi = waterInput({ thrust: drag / n, speed: top, depth: 2 });
+  const st = steadyWater(wi, cfg), op = st.op;
+  const r = ratesHybrid([SETUP_BATTERY_C, st.esc_C, st.motor_C, st.sink_C, 0, 0, 0, 0, 0, 0], "water", wi, cfg);
+  const air = kitFacts(kit, { ambient, drive });
+  const limits = { motor: P.motor.temp_limit, esc: P.esc.temp_limit, battery: P.battery.temp_limit };
+  const out = {
+    drive, gear: G, kit, parts: kitParts(kit), motors: n, ambient, seaC: DUBAI.sea_temp, limits,
+    top, drag, thrustPerMotor: drag / n,
+    phaseA: op.phase_current_A, currentLimitA: CIRCUIT.max_current, duty: op.duty, voltageBound: op.duty > 0.97,
+    advance: op.advance_ratio, propEff: op.prop_W > 0 ? (op.thrust_N * top) / op.prop_W : 0,
+    propRpm: op.rpm, motorRpm: op.motor_rpm, gearLossW: n * (op.gear_loss_W ?? 0),
+    powerW: st.total_power_W, packA: r.battery_current_A,
+    batteryHeatW: r.battery_heat_W, batteryToSeaW: r.battery_rejection_W, batteryG: cfg.G_batt_water,
+    batteryWarmCPerMin: ((r.battery_heat_W - r.battery_rejection_W) / cfg.caps[0]) * 60,
+    motorSteadyC: st.motor_C, escSteadyC: st.esc_C, motorHeatW: op.motor_heat_W, sealKW: sealResistance(refit),
+    kJPerM: st.total_power_W / top / 1000,
+    air: { mass: air.mass, throttle: air.throttle, hoverPowerW: air.hoverPowerW, thrustToWeight: air.thrustToWeight,
+      motorLimitS: air.motorLimitS, escLimitS: air.escLimitS, batteryLimitS: air.batteryLimitS, motorEndC: air.motorEndC, escEndC: air.escEndC, seconds: air.seconds },
+    depthRating: air.depthRating, netBlownN: air.netBlownN,
+  };
+  sheetCache.set(key, out);
+  return out;
+}
+
+// What the setup screen shows for a setup: its bars (two groups: under
+// water flat out, hovering in the level's air), one line per choice on
+// what the chosen option does (against the other options, everything
+// else the same), and a verdict. Pure text and numbers from
+// diveSetupSheet, so test/setupView.test.js can hold every figure to it.
+const secs = (x, window) => (x == null ? `never in ${Math.round(window / 60)} min` : `${Math.round(x)} s`);
+export function diveSetupView(setup, at = {}) {
+  const s = diveSetupSheet(setup, at), L = s.limits;
+  const other = (change) => diveSetupSheet({ drive: s.drive, gear: s.gear, kit: s.kit, ...change }, at);
+  const withParts = (parts) => other({ kit: kitOf({ ...s.parts, ...parts }) });
+  const minToLimit = s.batteryWarmCPerMin > 0 ? ((L.battery - SETUP_BATTERY_C) / s.batteryWarmCPerMin) * 60 : null;   // s, from 45 °C, flat out
+  const water = [
+    { k: "top", label: "Top swim speed", v: `${s.top.toFixed(2)} m/s`, w: s.top / 2.4 },
+    { k: "power", label: "Battery, flat out", v: `${Math.round(s.powerW)} W · ${Math.round(s.packA)} A`, w: s.powerW / 3200 },
+    { k: "pack", label: `Heat made in the battery (warming at ${SETUP_BATTERY_C} °C)`, v: `${Math.round(s.batteryHeatW)} W · ${s.batteryWarmCPerMin.toFixed(1)} °C/min`, w: s.batteryHeatW / 260, bad: minToLimit != null && minToLimit < 120 },
+    { k: "amps", label: s.voltageBound ? "A motor's current (the supply voltage is the limit)" : "A motor's current (at its limit)", v: `${s.phaseA.toFixed(1)} A of ${s.currentLimitA}`, w: s.phaseA / s.currentLimitA },
+    { k: "motor", label: `Motor, held flat out in the ${Math.round(s.seaC)} °C sea`, v: `${Math.round(s.motorSteadyC)} °C of ${L.motor}`, w: (s.motorSteadyC - s.seaC) / (2 * (L.motor - s.seaC)), mark: 0.5, bad: s.motorSteadyC > L.motor },
+    { k: "eff", label: `Prop efficiency (advance ratio ${s.advance.toFixed(2)})`, v: `${Math.round(s.propEff * 100)} %`, w: s.propEff },
+  ];
+  const a = s.air, win = a.seconds;
+  const air = [
+    { k: "airMotor", label: `Motors reach ${L.motor} °C after`, v: secs(a.motorLimitS, win), w: (a.motorLimitS ?? win) / win, good: a.motorLimitS == null },
+    { k: "airEsc", label: `ESCs reach ${L.esc} °C after`, v: secs(a.escLimitS, win), w: (a.escLimitS ?? win) / win, good: a.escLimitS == null },
+    { k: "mass", label: "Mass · hover throttle", v: `${a.mass.toFixed(2)} kg · ${Math.round(a.throttle * 100)} %`, w: a.mass / 9 },
+  ];
+  // one line per choice: what the chosen option does, in the model's numbers
+  const lines = {};
+  if (s.drive === "geared") {
+    const g = Object.fromEntries(GEAR_OPTIONS.map((x) => [x, other({ gear: x })]));
+    const fastest = Math.max(...GEAR_OPTIONS), slowest = Math.min(...GEAR_OPTIONS);
+    const pack = `${Math.round(s.batteryHeatW)} W of heat in the pack`;
+    lines.gear = s.gear === slowest
+      ? `${s.top.toFixed(2)} m/s, the slowest. Easiest on the battery: ${pack}, against ${Math.round(g[fastest].batteryHeatW)} W at ${fastest}:1.`
+      : s.gear === fastest
+        ? `${s.top.toFixed(2)} m/s, the fastest: here the motors run out of voltage, not current. ${pack}: it warms ${s.batteryWarmCPerMin.toFixed(1)} °C a minute, about ${Math.round(minToLimit)} s flat out from ${SETUP_BATTERY_C} °C to its ${L.battery} °C limit.`
+        : `${s.top.toFixed(2)} m/s. ${pack}: it warms ${s.batteryWarmCPerMin.toFixed(1)} °C a minute flat out, ${(s.batteryHeatW / g[slowest].batteryHeatW).toFixed(1)}× the ${slowest}:1's.`;
+  }
+  {
+    const f = withParts({ potting: "filled" }), u = withParts({ potting: "unfilled" });
+    lines.potting = s.parts.potting === "filled"
+      ? `Filled epoxy, ${f.sealKW.toFixed(2)} K/W through the seal: flat out a motor settles at ${Math.round(f.motorSteadyC)} °C, ${Math.round(L.motor - f.motorSteadyC)} °C under its limit.`
+      : `Plain epoxy, ${u.sealKW.toFixed(2)} K/W, ${(u.sealKW / f.sealKW).toFixed(1)}× the filled one's: flat out a motor would settle at ${Math.round(u.motorSteadyC)} °C, over its ${L.motor} °C limit. Swim it eased off.`;
+  }
+  {
+    const ac = withParts({ hull: "acrylic" }), al = withParts({ hull: "aluminium" });
+    lines.hull = s.parts.hull === "acrylic"
+      ? `The battery sheds ${ac.batteryG.toFixed(2)} W/K to the sea through it. Rated ${ac.depthRating}.`
+      : `+${Math.round((al.air.mass - ac.air.mass) * 1000)} g, rated ${al.depthRating}. The battery sheds ${al.batteryG.toFixed(2)} W/K against ${ac.batteryG.toFixed(2)}: the still air inside the box is the bottleneck, not its wall.`;
+  }
+  {
+    const no = withParts({ fans: false }), yes = withParts({ fans: true });
+    lines.fans = !s.parts.fans
+      ? `No fans in the sealed box: hovering in the ${Math.round(s.ambient)} °C air the ESCs reach ${L.esc} °C after ${secs(no.air.escLimitS, win)}.`
+      : `+${Math.round((yes.air.mass - no.air.mass) * 1000)} g. In the air the ESCs last ${secs(yes.air.escLimitS, win)} against ${secs(no.air.escLimitS, win)}. Under water the fans stop.`;
+  }
+  const verdict = s.motorSteadyC > L.motor
+    ? { warn: true, text: `Held flat out, its motors would settle at ${Math.round(s.motorSteadyC)} °C, over their ${L.motor} °C limit: they cut out unless you ease off.` }
+    : minToLimit != null && minToLimit < 120
+      ? { warn: true, text: `Flat out the battery warms ${s.batteryWarmCPerMin.toFixed(1)} °C a minute: about ${Math.round(minToLimit)} s from ${SETUP_BATTERY_C} °C to its ${L.battery} °C cut-out. The motors settle at ${Math.round(s.motorSteadyC)} °C.` }
+      : { warn: false, text: `Held flat out, its motors settle at ${Math.round(s.motorSteadyC)} °C, ${Math.round(L.motor - s.motorSteadyC)} °C under their limit, and the battery warms ${s.batteryWarmCPerMin.toFixed(1)} °C a minute.` };
+  return { sheet: s, water, air, lines, verdict, minToLimit };
+}
+
 // ------------------------------------------------------------ the kits on screen
 // One short line per kit and the numbers it shows, all from kitFacts:
 // its air-side headline numbers and (water) the water-side one.
@@ -235,7 +373,13 @@ export function kitCard(kit, opts) {
   };
   // the water side, the same for every kit's card: where a motor settles flat out (30 A) in the sea
   const water = ["Motor flat out in the sea", `${f.water30A.motorC.toFixed(1)} °C`];
-  return { kit, facts: f, mass: kg(f.mass), water, ...cards[kit] };
+  // a kit with more than one change (the setup's choices together): its label and the same air-side numbers
+  const combo = cards[kit] ? null : {
+    title: kitLabel(kit), sub: "Your setup",
+    key: [["Motors 80 °C", s(f.motorLimitS)], ["ESCs 85 °C", s(f.escLimitS)]], headline: 0,
+    line: `${dg(f.massDelta)} on the standard kit. Air legs must stay short.`,
+  };
+  return { kit, facts: f, mass: kg(f.mass), water, ...(cards[kit] ?? combo) };
 }
 
 // ------------------------------------------------------------ the water drive (R5b, W20)
@@ -260,8 +404,8 @@ function driveStep(kit, opts) {
     facts: { direct: d, geared: g, coaxial: c },
   };
 }
-function gearboxStep(kit, P) {
-  const r = refitPreset(kit, "geared"), unit = r.gearbox_mass + r.servo_mass, g = (kg) => `${Math.round(kg * 1000)} g`;
+function gearboxStep(kit, P, gear = null) {
+  const r = refitPreset(kit, "geared", gear), unit = r.gearbox_mass + r.servo_mass, g = (kg) => `${Math.round(kg * 1000)} g`;
   return {
     id: "gearbox", kind: "install", title: "Gearboxes", auto: true,
     ask: "Fit a gearbox unit under each prop.",
@@ -418,7 +562,7 @@ export function refitSteps(kit = DEFAULT_REFIT, P = makeParams(), opts = {}) {
     },
     // (picked on the drone select before the build, opts.picked: no choice step)
     ...(opts.picked ? [] : [driveStep(kit, opts)]),
-    ...(drive === "geared" ? [gearboxStep(kit, P)] : []),
+    ...(drive === "geared" ? [gearboxStep(kit, P, opts.gear ?? null)] : []),
     ...(drive === "coaxial" ? [coaxStep(kit, P, opts)] : []),
     {
       id: "ballast", kind: "install", title: "Ballast tank",

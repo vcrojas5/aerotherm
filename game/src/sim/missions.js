@@ -655,8 +655,9 @@ export const MISSIONS = [
     // Measured with the keyboard pilot (src/sim/divePilot.js; test/dive.test.js;
     // seeds 7919/15838/23757; the standard refit; 2026-12-04, Atlantis with
     // the air pocket, the drone swimming as a quadrotor can: thrust only
-    // along its rotor axis, physics/swim.js SW2-SW7), the fast-forward left
-    // on (x6 after the first gate, the pilot flying it as a player would:
+    // along its rotor axis, physics/swim.js SW2-SW7), the pilot playing its
+    // long swims at x6 (sim/warp.js fastForwardState: what a player who uses
+    // the speed buttons does; the pilot flying it as a player would:
     // reacting and turning at wall-clock pace, sim/warp.js): a quick pilot
     // (react 0.15 s, yaw tolerance 5 deg) lands at 3:13-3:22 of sim time,
     // 2:13-2:23 of wall clock; a sloppy one (0.35 s, 10 deg) at 3:40-4:28,
@@ -690,10 +691,20 @@ export const MISSIONS = [
     par: 230,
     timeLimitBy: { direct: 450, geared: 360, coaxial: 420 },
     parBy: { direct: 340, geared: 230, coaxial: 320 },
+    // The gearbox at the setup's other water ratios (W20; measured 2026-12-06,
+    // the same pilots and seeds, the standard kit): 3:1, 1.36 m/s: quick
+    // 3:37-3:58, sloppy 4:27-4:52 (a third sloppy seed wedged itself against
+    // the cave wall before the squeeze and never finished: the pilot's dead
+    // end, not the drone's); 8:1, 2.20 m/s: quick 2:49-3:27, and the pack's
+    // heat is the limit: the battery peaks at 53.5 °C of its 55 °C with the
+    // quick pilot, and two of the three sloppy pilots cut out on it (4:17,
+    // 4:50). Par: the quick pilot's slowest plus 10-13 s; the 6:00 limit
+    // leaves the sloppy pilots over a minute at every ratio.
+    parByGear: { 3: 250, 5: 230, 8: 220 },
     brief: [
       "A cave diver is lost in the Cave of Poseidon, under drowned Atlantis. Hop off the island to the marker, drop into the sea, swim three quiz gates over the temple to the cave.",
       "Through the squeeze, up into the air pocket: land by the diver on the ledge to hand over the rescue pod. Drop back into the pool, out by the sea door, breach and land on the research boat.",
-      "The sealed drone overheats in the hot air: don't hover before the dive. The sea cools it. B floods or blows the ballast tank. After the first gate the rest of the dive plays 6× faster than real (Z: real speed).",
+      "The sealed drone overheats in the hot air: don't hover before the dive. The sea cools it. B floods or blows the ballast tank. It swims slowly: the buttons under the radar (or Z) play the dive 2×, 5× or 10× faster.",
     ],
     stars: [
       { label: "Get the pod to the diver and land on the boat", test: (r) => r.delivered },

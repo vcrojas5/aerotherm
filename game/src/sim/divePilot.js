@@ -192,7 +192,7 @@ export class DivePilot {
 // everything else at real time. result.wall: the seconds of wall clock
 // that takes (opts.ff false: no fast-forward).
 export function diveFly(mission, opts = {}) {
-  const s = new Session(mission, { strategy: opts.strategy ?? mission.defaultStrategy, refit: opts.refit ?? null, drive: opts.drive ?? null });
+  const s = new Session(mission, { strategy: opts.strategy ?? mission.defaultStrategy, refit: opts.refit ?? null, drive: opts.drive ?? null, gear: opts.gear ?? null });
   const pilot = new DivePilot(opts), D = s.player;
   const log = [];
   let wall = 0, ffTime = 0;
