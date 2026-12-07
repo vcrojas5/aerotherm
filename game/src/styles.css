@@ -1838,3 +1838,33 @@ h2 .ft-tag { margin: 0 0 0 10px; font-size: 13px; }
 .dsel-inset span { position: absolute; left: 0; right: 0; bottom: 0; padding: 4px 7px 5px; font-size: 11.5px; line-height: 1.25; color: #dff4fc; background: linear-gradient(transparent, rgba(4, 14, 22, 0.85)); border-radius: 0 0 10px 10px; }
 .dsel-paper { color: var(--air); text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
 .dsel-paper:hover, .dsel-paper:focus-visible { color: #bff0ff; }
+
+/* ---------------------------------------------------------------- Plunge Dive (src/ui/plungeDive.js) */
+.pld .msr-drone .dsel-portrait { height: 260px; }
+.pld-divers { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+.pld-divers li { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; column-gap: 10px; align-items: center; }
+.pld-divers b { font-size: 15px; }
+.pld-divers span { grid-column: 1; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pld-divers .dsel-paper { grid-column: 2; grid-row: 1 / span 2; }
+.pld .msr-stats li.bird em { background: #f2f0ea; }
+.pld-fold { position: absolute; bottom: 64px; left: 50%; transform: translateX(-50%); padding: 12px 22px; border-radius: 12px; background: var(--slate); border: 1px solid rgba(255, 211, 107, 0.6); font-size: 18px; font-weight: 700; color: var(--paper); transition: opacity 0.25s; }
+.pld-fold kbd { font: inherit; font-size: 14px; padding: 2px 8px; margin-right: 8px; border-radius: 6px; background: #ffd36b; color: #1a1407; }
+.pld-fold.done { opacity: 0; }
+.pld-gauges { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); display: flex; gap: 14px; padding: 12px 14px; border-radius: 12px; background: var(--slate); border: 1px solid var(--slate-line); }
+.pld-gauge { display: grid; justify-items: center; gap: 6px; font-size: 13px; color: #c2cfdc; }
+.pld-gauge i { position: relative; width: 14px; height: 220px; border-radius: 7px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+.pld-gauge em { position: absolute; left: 0; right: 0; top: 0; height: 0; border-radius: 7px; }
+.pld-gauge.you em { background: var(--air); }
+.pld-gauge.bird em { background: #f2f0ea; }
+.pld-gauge s { position: absolute; left: -2px; right: -2px; height: 2px; background: #ffd36b; }
+.pld-gauge b { color: var(--paper); font-size: 15px; font-variant-numeric: tabular-nums; }
+.pld-res { grid-template-columns: minmax(0, 620px) minmax(0, 380px); }
+.pld-heights { margin-top: 14px; }
+.pld-heights thead th.on { color: var(--air); }
+.pld-ledger { margin-bottom: 10px; }
+.pld-ledger > b { display: block; font-size: 15px; margin-bottom: 4px; }
+.pld-ledger small { display: block; font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+.pld .msr-clock { padding: 6px 20px 8px; border-radius: 12px; background: var(--slate); border: 1px solid var(--slate-line); }
+.pld .msr-clock b { font-size: 34px; text-shadow: none; }
+.pld-inset { position: absolute; right: 16px; bottom: 16px; width: 360px; height: 225px; border-radius: 12px; border: 2px solid rgba(242, 240, 234, 0.75); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); }
+.pld-inset span { position: absolute; left: 10px; top: 8px; font-size: 13px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: var(--slate); color: #f2f0ea; }

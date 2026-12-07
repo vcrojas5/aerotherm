@@ -142,7 +142,7 @@ Performance, measured in the browser:
 | Graphs drawn over time | Live temperature, power and battery charts (Engineer view); results charts |
 | Make the drone transparent to see the components | X-ray (X): glass shell, parts coloured by temperature, live callouts |
 | Scoring, achievements, a prize, a leaderboard | Stars, the website's engineering score, 22 badges, paint unlocks, a class leaderboard shared through the website |
-| Two or three drones competing | Rivals Blaze and Frost in Street Race, Canyon Run, Pyramid Run |
+| Two or three drones competing | Four rival drones in Street Race (Blaze, Frost, Volt, Drift); three drone setups against a seabird in Murre Sprint; the AquaMAV against a gannet in Plunge Dive |
 | Bernoulli, with examples | Flight school lesson "Bernoulli and the rotor" (garden hose, pressure jump at the disc, the "longer path" myth); quiz gates |
 | Sections: Learn, Build (puzzle), Test (run and compare), Challenge | The Learn / Build / Test / Challenge tabs; the 3D drag-and-drop hangar; Test Lab with run comparison; the delivery map |
 | Keep everything already built | The website's pages 01–04 are unchanged; the game is page 05 |
@@ -153,12 +153,25 @@ Performance, measured in the browser:
 |---|---|
 | A drone that flies, goes under water and flies out | Atlantis Rescue: take-off from the island, dive, swim, breach, land on the boat; the hybrid air / water / air model (`src/physics/aquatic.js`, `src/sim/hybridDrone.js`) |
 | Under water it relies on buoyancy, not lift | The ballast tank (B floods or blows it): net buoyancy in the HUD, the telemetry and the CSV; the pod hand-over makes the drone 0.43 kg heavy in water |
-| Diving birds, origami or folding wings | Partly: the water entry (come down under 2 m/s; a faster one is a slam, its g shown, and counts as a knock). Folding arms and diving birds are only in the spec (§5.6, §8 R7), not in the game yet |
+| Diving birds, origami or folding wings | Plunge Dive: Imperial's AquaMAV folds its wings (under 0.5 s) and dives beside a northern gannet (spec §5.9). Murre Sprint races a thick-billed murre (§5.8). In Atlantis, the water entry: come down under 2 m/s; a faster one is a slam, its g shown, and counts as a knock. Her quadcopter's arms do not fold (R7 stays in the spec, §8) |
 | Motors insulated from the water | The refit's Sealed motors step (potting resistance; flat out in the sea a filled-potting motor settles at 57.9 °C, unfilled epoxy 172.5 °C); the telemetry's "through the potting" row |
 | Propellers that work in both media | The same props in air and water ("Why not water propellers?" on the Sealed motors step); the quiz gates on rpm and current in water |
 | It comes out wet | The wet-exit film and its evaporation (W16): latent heat, film mass and wet-bulb in the telemetry and the energy balance after a breach; `latent_W` and `film_g` in the CSV |
 | Navy missions, lost cave divers | The level's job: find a lost diver in a sea cave, hand over the rescue pod, lead the diver out |
 | "The game can project the best way to create the drone and simulate it" | The refit workshop (what comes off, what goes on, with the model's numbers) and its test flight: the autopilot flies the level with the kit before you do, pass or fail |
+
+**From the professor** (the Atlantis demo of 3 December; the spec's answers are in `docs/aquatic_model.md` §0):
+
+| Ask | In the game |
+|---|---|
+| Keep the air props (29× slower) or fit a water drive: "do both and have the user choose" | Choose your drone, before the Atlantis build: her props straight on the motors (the Loon Copter's way), a two-speed gearbox (TJ-FlyingFish's) or eight rotors (the Rutgers Naviator's). Each has its own build step, 3D model, top speed, par time and limit, all from the model |
+| Different types of underwater drones, the ones already built | Each card is a published vehicle and links its paper. A fourth, locked card is Imperial's AquaMAV: it plunge-dives but cannot swim, so it cannot fly this level |
+| Going under, it should fold, like a bird | Plunge Dive (Bass Rock): the AquaMAV folds its wings and dives beside a gannet. Her quadcopter does not morph, because no published multirotor does; its gearbox units swivel to steer under water |
+| Two or three drones compete, a diving bird as the baseline: which gets closest? | Murre Sprint: her props, the gearbox and water props against a thick-billed murre over 50 m, with the power each one burns. The Atlantis results compare all three drives with the murre. Plunge Dive: the AquaMAV against the gannet |
+| Go faster, with time going faster too | Atlantis and Murre Sprint play back 6× faster on a key, with the real speed still shown |
+| Heat transfer in air against water, the waterproofing's thermal resistance | The Sealed motors step (the potting in series), the drone cards (heat at the same swim), the telemetry's "through the potting" row |
+| Saving energy, endurance, the battery | Dinner Rush (the battery reserve), the Murre Sprint's 25 kJ star and power ledger, the Plunge Dive's energy ledger and entropy. Recharging under water is not in the game |
+| Removing and refitting parts on the real drone (push-out, collect, reinstall) | Not in the game: the refit is a workshop step before the flight. She left open whether it is needed |
 
 **From the project website** (Victoria's Flight Test and Design trials pages):
 
@@ -167,7 +180,7 @@ Performance, measured in the browser:
 | FT-01 Nominal conditions | First Delivery (tagged FT-01) |
 | FT-02 Into the heat (fans off, step in) | Cool on a Budget (tagged FT-02): a hot hand-over with the fans off, a limited cooling charge |
 | FT-03 Loss of cooling | Fan Failure (tagged FT-03): the fans die in flight |
-| FT-04 Endurance limit | Partly: in every flight, reaching the 20 % battery reserve cuts the power and the drone falls. No level is built around the battery yet. |
+| FT-04 Endurance limit | Dinner Rush (tagged FT-04): the drone starts 12 minutes into its shift with 53 % charge, the 20 % reserve cuts the power, and the third star is landing with 25 % or more |
 | FT-05 Every gram counts | Partly: Test Lab designs any heat sink the site allows (with its mass); the 95 g target is not a goal in the game yet |
 | Design trials | Test Lab (tagged Design trials): the same inputs and ranges, a 3D heat sink and the forecast |
 | Engineering score | The same formula on every results screen (parity-tested against the website) |
