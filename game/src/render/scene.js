@@ -335,9 +335,10 @@ export class GameScene {
 
   // Build the static world for a session. refit: the player's waterproof
   // refit kit on the water level (a REFITS name, src/sim/refit.js), else
-  // null; drive: its water drive ("geared": the gearbox units, R5b).
+  // null; drive: its water drive ("geared": the gearbox units, R5b;
+  // "coaxial": the Naviator's lower rotors, R9).
   load(session, { refit = null, drive = null } = {}) {
-    if (refit && drive === "geared") refit = withDrive(REFITS[refit], "geared");
+    if (refit && (drive === "geared" || drive === "coaxial")) refit = withDrive(REFITS[refit], drive);
     // a new world starts without x-ray (its veil and tags would otherwise linger)
     this.xrayVeil?.classList.remove("on");
     this.xrayLines?.classList.remove("on");

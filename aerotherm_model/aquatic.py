@@ -211,6 +211,8 @@ class RefitParameters:
     gearbox_mass: float = 0.0              # kg per motor [A38]
     servo_mass: float = 0.0                # kg per unit, the swivel servo (estimate, W20)
     prop_diameter: float = 0.0             # m, water props scaled from her 15x5 at the same P/D (W21); 0: her props
+    coaxial: bool = False                  # the Naviator layout (R9, W22): a second motor and prop under each arm
+    kappa_int: float = 1.2818              # coaxial induced-power interference factor (W22) [A40], used when coaxial
 
 
 REFIT = RefitParameters(name="refit, filled potting")
@@ -223,18 +225,40 @@ GEARED = dict(drive="geared", gear_ratio=5.0, gear_eta_water=0.787, gear_eta_air
 
 
 def with_drive(refit, drive):
-    """The kit with her props on the motors ("direct") or the R5b gearbox drive ("geared")."""
+    """The kit with her props on the motors ("direct"), the R5b gearbox drive ("geared"), or the
+    Naviator layout ("coaxial", W22: a second motor and prop under each arm; fly it with
+    naviator_system(system), 8 of her branches)."""
     if drive == "direct":
         return replace(refit, drive="direct", gear_ratio=1.0, gear_eta_water=1.0, gear_eta_air=1.0,
-                       gearbox_mass=0.0, servo_mass=0.0)
+                       gearbox_mass=0.0, servo_mass=0.0, coaxial=False)
+    if drive in ("geared", "coaxial") and refit.hull == "none":
+        raise ValueError("Her unchanged drone has no water drive.")
     if drive == "geared":
-        if refit.hull == "none":
-            raise ValueError("Her unchanged drone has no water drive.")
-        return replace(refit, **GEARED)
-    raise ValueError(f"Unknown drive: {drive!r} (expected 'direct' or 'geared')")
+        return replace(refit, coaxial=False, **GEARED)
+    if drive == "coaxial":
+        return replace(refit, drive="coaxial", gear_ratio=1.0, gear_eta_water=1.0, gear_eta_air=1.0,
+                       gearbox_mass=0.0, servo_mass=0.0, coaxial=True)
+    raise ValueError(f"Unknown drive: {drive!r} (expected 'direct', 'geared' or 'coaxial')")
+
+
+def naviator_system(system=SYSTEM):
+    """Her system with 8 branches (W22): each arm carries two of her motor + prop + ESC + sink
+    branches, one over the other (the Rutgers Naviator's X8). Her model's branches stay symmetric."""
+    return replace(system, n_motors=8, n_escs=8, n_fans=8, n_heatsinks=8)
+
+
+def induced_power_ideal(thrust, rho, D, speed=0.0):
+    """Momentum theory, one rotor in axial flow (W22): T v_i with
+    v_i = -V/2 + sqrt((V/2)^2 + T/(2 rho A)), A the disk [W]; at rest T^1.5/sqrt(2 rho A)."""
+    if thrust <= 0:
+        return 0.0
+    A = math.pi * D**2 / 4
+    V = max(0.0, speed)
+    return thrust * (-V / 2 + math.sqrt((V / 2) ** 2 + thrust / (2 * rho * A)))
 
 
 REFIT_GEARED = with_drive(replace(REFIT, name="refit, geared drive"), "geared")
+REFIT_NAVIATOR = with_drive(replace(REFIT, name="refit, Naviator layout (8 rotors)"), "coaxial")
 
 
 def water_prop_system(system=SYSTEM, refit=None):
@@ -655,6 +679,7 @@ def max_water_thrust(circuit=CIRCUIT, system=SYSTEM, motor=MOTOR, esc=ESC, speed
     ct = circuit.ct_factor * prop["CT"]
     G = 1.0 if refit is None else refit.gear_ratio
     eta = 1.0 if refit is None else refit.gear_eta_water
+    kappa = refit.kappa_int if refit is not None and refit.coaxial else 1.0
     Kt = torque_constant(motor)
     T_m = motor.temp_limit if T_m is None else T_m
     R = circuit.resistance * (1 + circuit.temp_coefficient * (T_m - circuit.reference_temp))
@@ -663,6 +688,9 @@ def max_water_thrust(circuit=CIRCUIT, system=SYSTEM, motor=MOTOR, esc=ESC, speed
     def ok(n):
         J = V / (n * D)
         Q = prop["CQ"] * (1 - circuit.cq_drop * min(J, circuit.j_zero) / circuit.j_zero) * rho * n**2 * D**5
+        if kappa != 1.0:    # W22: the coaxial pair's extra induced power, as torque on this rotor
+            T = max(0.0, ct * rho * n**2 * D**4 * (1 - J / circuit.j_zero))
+            Q += (kappa - 1.0) * induced_power_ideal(T, rho, D, V) / (2 * math.pi * n)
         I = Q / (G * eta * Kt) + circuit.no_load_current
         return I <= circuit.max_current and (2 * math.pi * n * G * Kt + I * R) <= battery.voltage
 
@@ -678,7 +706,7 @@ def max_water_thrust(circuit=CIRCUIT, system=SYSTEM, motor=MOTOR, esc=ESC, speed
 
 def propeller_operating_point(thrust, rho, T_m=25.0, circuit=CIRCUIT, system=SYSTEM, battery=BATTERY,
                               motor=MOTOR, esc=ESC, fan=FAN, heatsink=HEATSINK, prop=None, cal=None,
-                              speed=0.0, gear_ratio=1.0, gear_eta=1.0):
+                              speed=0.0, gear_ratio=1.0, gear_eta=1.0, kappa_int=1.0):
     """
     Per-motor operating point for a thrust T [N] in a fluid of density
     rho (§4.4). Works in air too, to show the similarity laws (RC-2):
@@ -718,6 +746,10 @@ def propeller_operating_point(thrust, rho, T_m=25.0, circuit=CIRCUIT, system=SYS
     omega = 2 * math.pi * n
     Kt = torque_constant(motor)
     Q = prop["CQ"] * (1 - circuit.cq_drop * J / circuit.j_zero) * rho * n**2 * D**5
+    # W22: in a coaxial pair each rotor needs (kappa_int - 1) more of its ideal induced power
+    # (momentum theory, the pair in each other's flow), carried as torque at this rotor's speed
+    p_int = (kappa_int - 1.0) * induced_power_ideal(thrust, rho, D, speed) if driven else 0.0
+    Q += p_int / omega if driven else 0.0
     Qm = Q / (gear_ratio * gear_eta)
     omega_m = omega * gear_ratio
     I_m = Qm / Kt + (circuit.no_load_current if driven else 0.0)
@@ -737,6 +769,7 @@ def propeller_operating_point(thrust, rho, T_m=25.0, circuit=CIRCUIT, system=SYS
         branch_power_W=p, duty=(V_emf + I_m * R) / battery.voltage,
         electrical_rpm=60 * n * gear_ratio * circuit.pole_pairs, tip_speed=math.pi * D * n,
         advance_ratio=J, motor_rpm=60 * n * gear_ratio, gear_loss_W=shaft - Q * omega, prop_W=Q * omega,
+        interference_W=p_int,
     )
 
 
@@ -952,41 +985,76 @@ def her_rates(y, throttle, control, system=SYSTEM, battery=BATTERY, motor=MOTOR,
     return model.rates(y, throttle, control, system, battery, motor, esc, fan, heatsink)
 
 
-def geared_air_throttle(throttle, refit=REFIT, system=SYSTEM):
+def coax_air_extra(thrust, refit=REFIT, system=SYSTEM, esc=ESC, motor=MOTOR):
+    """W22 in air: the electrical power a rotor of a coaxial pair needs on top of her table's, for
+    the same thrust: (kappa_int - 1) times its ideal induced power (momentum theory, hover form),
+    through her ESC and motor efficiencies [W]. 0 for a single-rotor layout."""
+    if not refit.coaxial:
+        return 0.0
+    return (refit.kappa_int - 1.0) * induced_power_ideal(thrust, system.air_density, system.propeller_diameter) \
+        / (esc.efficiency * motor.efficiency)
+
+
+def geared_air_throttle(throttle, refit=REFIT, system=SYSTEM, esc=ESC, motor=MOTOR):
     """
     The throttle on her table whose electrical power drives her prop
     through the geared drive's direct path (W20): the same thrust needs
     the motor to give P_shaft / eta_air, so P(thr_eff) = P(thr) / eta_air
-    (her ESC and motor efficiencies unchanged). Direct drive: unchanged.
+    (her ESC and motor efficiencies unchanged); in a coaxial pair (W22)
+    plus the interference power, coax_air_extra. Otherwise unchanged.
     Above her table (thr_eff > 1) the thrust is not available: raises.
     """
-    if throttle == MOTORS_STOPPED or refit.gear_eta_air >= 1.0:
+    if throttle == MOTORS_STOPPED or (refit.gear_eta_air >= 1.0 and not refit.coaxial):
         return throttle
-    target = model.propulsion(throttle, system)[0] / refit.gear_eta_air
+    p, thrust, _ = model.propulsion(throttle, system)
+    target = (p + coax_air_extra(thrust, refit, system, esc, motor)) / refit.gear_eta_air
     if target > POWER_DATA[-1] + 1e-9:
-        raise ValueError("That thrust is beyond her motor data through the gearbox.")
+        raise ValueError("That thrust is beyond her motor data through the gearbox or the coaxial pair.")
     return float(np.interp(target, POWER_DATA, THROTTLE_DATA))
 
 
-def geared_max_throttle(refit=REFIT):
-    """Her throttle whose thrust the geared drive can still give at full power (W20)."""
-    if refit.gear_eta_air >= 1.0:
+def geared_max_throttle(refit=REFIT, system=SYSTEM, esc=ESC, motor=MOTOR):
+    """Her throttle whose thrust the drive can still give at full power (W20, W22)."""
+    if refit.gear_eta_air >= 1.0 and not refit.coaxial:
         return THROTTLE_DATA[-1]
-    return float(np.interp(POWER_DATA[-1] * refit.gear_eta_air, POWER_DATA, THROTTLE_DATA))
+    if not refit.coaxial:
+        return float(np.interp(POWER_DATA[-1] * refit.gear_eta_air, POWER_DATA, THROTTLE_DATA))
+    lo, hi = THROTTLE_DATA[0], THROTTLE_DATA[-1]
+
+    def need(thr):
+        p, thrust, _ = model.propulsion(thr, system)
+        return (p + coax_air_extra(thrust, refit, system, esc, motor)) / refit.gear_eta_air
+
+    if need(hi) <= POWER_DATA[-1]:
+        return hi
+    for _ in range(80):
+        mid = 0.5 * (lo + hi)
+        lo, hi = (mid, hi) if need(mid) <= POWER_DATA[-1] else (lo, mid)
+    return lo
 
 
 def _rates_air(y, throttle, control, refit, sea, system, battery, motor, esc, fan, heatsink, rh=None):
     ctrl = control if refit.fans else PASSIVE   # R2: no fans, her passive branch
-    thr_eff = geared_air_throttle(throttle, refit, system)
+    thr_eff = geared_air_throttle(throttle, refit, system, esc, motor)
     r = her_rates(y[:4], thr_eff, ctrl, system, battery, motor, esc, fan, heatsink)
     if thr_eff != throttle:
         # her rates at the motor's real power; the thrust and rpm are the
         # prop's (the gear loss, P_shaft (1/eta - 1), leaves at the gearbox
         # to the air with the shaft work; her motor convection is taken at
-        # the effective point, 1-2 % more rpm: slightly optimistic, W20)
+        # the effective point, 1-2 % more rpm: slightly optimistic, W20).
+        # A coaxial pair's interference power (W22) leaves in the wake, also with the shaft work.
         p0, thrust0, rpm0 = model.propulsion(throttle, system)
+        extra = coax_air_extra(thrust0, refit, system, esc, motor)
+        shaft_extra = system.n_motors * (r["branch_power_W"] - p0) * esc.efficiency * motor.efficiency
+        # (split for the record only: no gearbox, all of it interference; no pair, all of it gear loss)
+        if refit.gear_eta_air >= 1.0:
+            interference = shaft_extra
+        elif not refit.coaxial:
+            interference = 0.0
+        else:
+            interference = system.n_motors * extra * esc.efficiency * motor.efficiency
         r = dict(r, throttle=throttle, thrust_N=thrust0, rpm=rpm0,
-                 gear_loss_W=system.n_motors * (r["branch_power_W"] - p0) * esc.efficiency * motor.efficiency)
+                 gear_loss_W=shaft_extra - interference if refit.gear_eta_air < 1.0 else 0.0, interference_W=interference)
     Tb, Te, Tm, Th = (float(v) for v in y[:4])
     Ta = system.ambient_temp
     film_m, film_s = _films(y)
@@ -1020,6 +1088,7 @@ def _rates_air(y, throttle, control, refit, sea, system, battery, motor, esc, fa
         r["motor_conductance_W_K"] if R_seal == 0 else 1 / (R_seal + 1 / r["motor_conductance_W_K"]),
         None))
     out["gear_loss_W"] = r.get("gear_loss_W", 0.0)
+    out["interference_W"] = r.get("interference_W", 0.0)
     return out
 
 
@@ -1051,6 +1120,7 @@ def _common_new_keys(medium, T_motor_env, T_sink_env, Ts, R_seal, sens_m, lat_m,
         advance_ratio=np.nan,
         motor_rpm=np.nan,
         gear_loss_W=0.0,
+        interference_W=0.0,
     )
     if op is not None:
         keys.update(op)
@@ -1069,7 +1139,8 @@ def _rates_water(y, wi, refit, sea, system, battery, motor, esc, fan, heatsink, 
     op = water_propulsion(wi.thrust, Tm, sea, circuit=circuit, system=sys_w, battery=battery, motor=motor,
                           esc=esc, fan=fan, heatsink=heatsink, prop=prop, cal=cal,
                           speed=wi.speed if wi.advance is None else wi.advance,
-                          gear_ratio=refit.gear_ratio, gear_eta=refit.gear_eta_water)
+                          gear_ratio=refit.gear_ratio, gear_eta=refit.gear_eta_water,
+                          kappa_int=refit.kappa_int if refit.coaxial else 1.0)
     p = op["branch_power_W"]
     p_prop = system.n_motors * p
     I = p_prop / battery.voltage            # fans stopped in water (R2b), none in R2
@@ -1137,6 +1208,7 @@ def _rates_water(y, wi, refit, sea, system, battery, motor, esc, fan, heatsink, 
              duty=op["duty"], cavitation_number=cavitation_number(op["rpm"], wi.depth, sea, sys_w),
              swim_speed_m_s=wi.speed, sink_conductance_W_K=sink["conductance"],
              advance_ratio=op["advance_ratio"], motor_rpm=op["motor_rpm"],
+             interference_W=system.n_motors * op["interference_W"],
              gear_loss_W=system.n_motors * op["gear_loss_W"])))
     return out
 
@@ -1466,7 +1538,8 @@ def steady_water(wi, refit=REFIT, sea=DUBAI, system=SYSTEM, motor=MOTOR, esc=ESC
     op = water_propulsion(wi.thrust, Tm, sea, circuit=circuit, system=water_prop_system(system, refit), motor=motor,
                           esc=esc, heatsink=heatsink, prop=prop, cal=cal,
                           speed=wi.speed if wi.advance is None else wi.advance,
-                          gear_ratio=refit.gear_ratio, gear_eta=refit.gear_eta_water)
+                          gear_ratio=refit.gear_ratio, gear_eta=refit.gear_eta_water,
+                          kappa_int=refit.kappa_int if refit.coaxial else 1.0)
     q_e = op["esc_heat_W"]
     Th = _bisect_increasing(
         lambda T: sink_convection_water(T, wi.speed, sea, system, heatsink)["conductance"] * (T - Tw) - q_e,
@@ -1598,7 +1671,7 @@ def hover_throttle(mass, system=SYSTEM):
 def thrust_to_weight(mass, system=SYSTEM, refit=None):
     """Maximum published static thrust over weight (through the geared
     drive's direct path, W20: the thrust at geared_max_throttle)."""
-    top = THRUST_DATA[-1] if refit is None else float(np.interp(geared_max_throttle(refit), THROTTLE_DATA, THRUST_DATA))
+    top = THRUST_DATA[-1] if refit is None else float(np.interp(geared_max_throttle(refit, system), THROTTLE_DATA, THRUST_DATA))
     return system.n_motors * top * system.newtons_per_kgf / (mass * system.gravity)
 
 

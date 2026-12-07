@@ -16,11 +16,11 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { makeParams } from "../physics/params.js";
-import { REFITS, hoverThrottle } from "../physics/aquatic.js";
+import { REFITS } from "../physics/aquatic.js";
 import { CORNERS } from "../sim/assembly.js";
 import {
   REFIT_KITS, DEFAULT_REFIT, refitSteps, kitCard, buildSheetMass, stepDone, sealedKit, kitFacts, herFacts,
-  DRIVE_LABEL, driveFacts,
+  DRIVE_LABEL, driveFacts, hoverAt,
 } from "../sim/refit.js";
 import {
   layout, GROUND_CLEARANCE, ESC_Z, armAngle, frameGeometries, motorGeometry, propGeometry, propDiscGeometry, escGeometry,
@@ -31,6 +31,7 @@ import {
   batteryInHull, tankGeometry, tankPosition, rescuePodGeometry, rescuePodPosition, pottingGeometry, gpsMastGeometry,
   gearboxGeometry, servoGeometry, REFIT_MATERIALS, POTTING_LOOK,
 } from "../render/refitParts.js";
+import { coaxLowerMotorY } from "../render/droneModel.js";
 import { icon } from "./icons.js";
 import { cachedTrial, peekTrial } from "../sim/trial.js";
 import { trialWords } from "./setup.js";
@@ -224,8 +225,19 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
     g.add(new THREE.Mesh(gbGeo, gearMat), new THREE.Mesh(svGeo, servoMat));
     return shadows(g);
   }
-  const BUILDERS = { hull: hullModel, potted: () => motorModel({ potted: true, withProp: false }), tank: tankModel, rescuepod: podModel, gearbox: gearboxModel };
-  const BENCH_SCALE = { hull: 1.0, potted: 2.2, tank: 1.5, rescuepod: 1.0, gearbox: 2.6 };
+  // the Naviator's lower rotor (R9): a potted motor and prop, mirrored (upside down
+  // under the arm, the mirror image of her prop: the pusher a lower rotor needs);
+  // the mirror is an inner group, so the part's own scale stays positive for the tweens
+  function coaxModel() {
+    const g = new THREE.Group(), inner = new THREE.Group();
+    inner.scale.y = -1;
+    inner.add(motorModel({ potted: true, withProp: true }));
+    g.add(inner);
+    g.userData = { inner };
+    return shadows(g);
+  }
+  const BUILDERS = { hull: hullModel, potted: () => motorModel({ potted: true, withProp: false }), tank: tankModel, rescuepod: podModel, gearbox: gearboxModel, coaxrotor: coaxModel };
+  const BENCH_SCALE = { hull: 1.0, potted: 2.2, tank: 1.5, rescuepod: 1.0, gearbox: 2.6, coaxrotor: 1.6 };
 
   // where each install slot is, drone-local
   function slotPose(st, sl) {
@@ -233,6 +245,7 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
     if (sl.accepts === "tank") return { pos: tankAt.clone(), q: new THREE.Quaternion() };
     if (sl.accepts === "rescuepod") return { pos: podAt.clone(), q: new THREE.Quaternion() };
     const c = CORNERS.find((x) => x.key === sl.corner);
+    if (sl.accepts === "coaxrotor") return armPose(c, coaxLowerMotorY(P), L.half);
     return armPose(c, L.motorY, L.half);
   }
   const installed = {};           // slot id -> model
@@ -370,7 +383,7 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
     st.piles.forEach((pile, i) => {
       const model = BUILDERS[pile.type]();
       const x = n === 1 ? 0 : (i - (n - 1) / 2) * 0.55;
-      const lift = { hull: RL.R * 1.02, potted: 0.04, tank: 0.06, rescuepod: RL.podR + 0.005, gearbox: 0.035 }[pile.type];
+      const lift = { hull: RL.R * 1.02, potted: 0.04, tank: 0.06, rescuepod: RL.podR + 0.005, gearbox: 0.035, coaxrotor: 0.07 }[pile.type];
       const home = new THREE.Vector3(x, BENCH_Y + lift, BENCH_Z);
       const scale = BENCH_SCALE[pile.type];
       model.position.copy(home); model.scale.setScalar(scale);
@@ -394,7 +407,10 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
 
   // ---------------------------------------------------------------- panel
   const her = herFacts();
-  const throttleAt = (m) => { try { return hoverThrottle(m); } catch { return null; } };
+  // her table's hover throttle, shared by the motors fitted so far (the Naviator: 4, then
+  // 8 as its lower rotors go on; under her table's lowest point, the 0.50 point, F3)
+  const fittedMotors = () => P.system.n_motors + Object.entries(installed).filter(([k, m]) => k.startsWith("coax-") && m && m !== "pending").length;
+  const throttleAt = (m) => { try { return hoverAt(m, { ...P.system, n_motors: fittedMotors() }); } catch { return null; } };
   function sheetHtml() {
     const m = buildSheetMass(steps, done, P), target = kitFacts(kit, { ...at, drive: drive ?? "direct" }).mass;
     const loaded = done.pod ? m : m + P.system.payload_mass;     // hover with the 2 kg aboard, pod or parcel
@@ -437,7 +453,7 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
     done[st.id] = id;
     // the build changes with the choice: the geared drive adds its gearbox step
     steps = refitSteps(kit, P, { ...at, drive });
-    renderPanel(id === "geared" ? "Gearbox drive. Fit a unit under each prop next." : "Same props: nothing to add.", "good");
+    renderPanel({ geared: "Gearbox drive. Fit a unit under each prop next.", coaxial: "Eight rotors. Fit a lower rotor under each arm next." }[id] ?? "Same props: nothing to add.", "good");
     check();
   }
   function renderPanel(feedback = "", cls = "") {
@@ -477,7 +493,9 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
         <div><b>${f.motorLimitS === null ? "never" : `${Math.round(f.motorLimitS)} s`}</b><span>Motors to 80 °C in ${f.ambient} °C air</span></div>
         <div><b>${df.topSpeed.toFixed(2)} m/s</b><span>top swim</span></div>
       </div>
-      <p class="hg-short">Worse in air, far better in water: keep the air legs short.${REFITS[kit].fans ? " Stop the fans before you dive." : ""}</p>
+      <p class="hg-short">${d === "coaxial"
+        ? `Eight motors share the weight: hovering they settle at ${f.motorEndC.toFixed(1)} °C, under the line, and the battery reaches its limit first, at ${Math.round(f.batteryLimitS)} s. Under water it draws the most power.`
+        : "Worse in air, far better in water: keep the air legs short."}${REFITS[kit].fans ? " Stop the fans before you dive." : ""}</p>
       ${trialHtml()}
       ${goHtml()}`;
     wireGo();
@@ -998,6 +1016,7 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
         potting: REFITS[kit].potting,
         tank: !!installed.tank && installed.tank !== "pending",
         gearboxes: Object.entries(installed).filter(([k, m]) => k.startsWith("gearbox-") && m && m !== "pending").length,
+        lowerRotors: Object.entries(installed).filter(([k, m]) => k.startsWith("coax-") && m && m !== "pending").length,
         pod: !!installed.rescuepod && installed.rescuepod !== "pending",
         batteryInHull: battery.position.distanceTo(batteryInHull(P, ALL)) < 1e-3,
         escsInHull: escs.every((e, i) => e.position.distanceTo(branchesAt[i].esc) < 1e-3),

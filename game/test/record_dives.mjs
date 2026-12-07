@@ -15,13 +15,14 @@
 //   python3 test/make_dive_reference.py
 // Writes test/dive_inputs.json.
 
-import { writeFileSync } from "node:fs";
+import { writeFileSync, readFileSync } from "node:fs";
 import { missionById } from "../src/sim/missions.js";
 import { Session } from "../src/sim/session.js";
 import { DivePilot } from "../src/sim/divePilot.js";
 
 // the four kits on her props, and the standard kit on the R5b gearbox drive ("geared")
-export const KITS = ["filled", "unfilled", "aluminium", "fans", "geared"];
+// and in the R9 Naviator layout ("coaxial", eight rotors)
+export const KITS = ["filled", "unfilled", "aluminium", "fans", "geared", "coaxial"];
 const SIG = 12;   // significant digits kept (the replay then agrees with the game to ~1e-10 °C)
 const num = (v) => (v === null || v === undefined ? null : Number(v.toPrecision(SIG)));
 const inputJson = (v) => {
@@ -34,7 +35,7 @@ const inputJson = (v) => {
 
 export function recordDive(refit, { seed = 7919, limit = 900 } = {}) {
   const M = missionById("deep-dive");
-  const s = new Session(M, refit === "geared" ? { refit: "filled", drive: "geared" } : { refit });
+  const s = new Session(M, refit === "geared" || refit === "coaxial" ? { refit: "filled", drive: refit } : { refit });
   const pilot = new DivePilot({ react: 0.15, yawTol: 5, seed });
   const d = s.player;
   const control = { ...d.cfg.control };
@@ -73,7 +74,9 @@ export function recordDive(refit, { seed = 7919, limit = 900 } = {}) {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const kits = process.argv.slice(2).length ? process.argv.slice(2) : KITS;
-  const out = { recorded: "game/src/sim/divePilot.js, seed 7919, mission deep-dive", kits: {} };
+  // (naming some kits re-records only those, keeping the others in the file)
+  const prev = process.argv.slice(2).length ? JSON.parse(readFileSync(new URL("./dive_inputs.json", import.meta.url))).kits : {};
+  const out = { recorded: "game/src/sim/divePilot.js, seed 7919, mission deep-dive", kits: { ...prev } };
   for (const k of kits) {
     const rec = recordDive(k);
     out.kits[k] = rec;

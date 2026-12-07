@@ -820,3 +820,42 @@ def test_w21_murre_sprint_grid_top_speeds_power_and_cavitation():
             assert op["phase_current_A"] <= CIRCUIT.max_current + 1e-6
             worst = max(worst, tau / (0.304 * sigma**0.49))
     assert 0.8 < worst < 0.9
+
+
+# ---------------------------------------------------------------- W22: the Naviator layout (coaxial pairs)
+def test_w22_naviator_coaxial_interference_and_the_rutgers_bench():
+    from dataclasses import replace as _r
+    RN, S8 = aq.REFIT_NAVIATOR, aq.naviator_system()
+    rho = aq.seawater(DUBAI.sea_temp, DUBAI.salinity)["rho"]
+    D = SYSTEM.propeller_diameter
+    A_disk = math.pi * D**2 / 4
+    # the interference power, by hand: (kappa - 1) T^1.5 / sqrt(2 rho A) at rest (momentum theory),
+    # carried as extra torque at the rotor's own speed
+    T = 5.0
+    o1 = aq.water_propulsion(T, 40.0)
+    o2 = aq.water_propulsion(T, 40.0, kappa_int=RN.kappa_int)
+    near((o2["torque_Nm"] - o1["torque_Nm"]) * o2["omega"], (RN.kappa_int - 1) * T**1.5 / math.sqrt(2 * rho * A_disk), 1e-9)
+    near(o2["interference_W"], (RN.kappa_int - 1) * T**1.5 / math.sqrt(2 * rho * A_disk), 1e-9)
+    assert o2["rpm"] == o1["rpm"], "the same thrust needs the same prop speed; only the torque grows"
+    # in axial flow the ideal induced power falls (climb momentum theory)
+    assert aq.induced_power_ideal(T, rho, D, 0.8) < aq.induced_power_ideal(T, rho, D, 0.0)
+    # Leishman & Syal's momentum value for a lower rotor in the fully developed slipstream [A40]
+    near(RN.kappa_int, 1.2818, 1e-9)
+    # 8 of her branches: 4 more motors, props, ESCs and sinks; their fans come off with the refit
+    added = 4 * (SYSTEM.motor_installed_mass + SYSTEM.propeller_mass + aq.ESC.mass + aq.HEATSINK.mass + RN.potting_mass_per_motor)
+    near(aq.refit_mass(RN, system=S8) - aq.refit_mass(REFIT), added, 1e-9)
+    near(aq.refit_mass(RN, system=S8), 8.100, 0.0005)
+    # negatively buoyant like the real NV5 (-4.9 N, Maia 2018): it holds depth on thrust
+    assert -8.5 < aq.net_buoyancy(RN, 0.5, system=S8) < -7.5
+    # most thrust: 30 A at rest, less per motor than a single rotor's 41.46 N (the pair's interference)
+    near(aq.max_water_thrust(system=S8, refit=RN), 33.47, 0.01)
+    # a little faster than her 4 props flat out (more thrust, the same drag), 0.97 vs 0.885 m/s
+    near(aq.max_swim_speed(system=S8, CdA=0.10, refit=RN), 0.968, 0.002)
+    # validation against the Rutgers bench (Soni 2016, MS thesis, App. 6.1, Figs. 22-23: an MN4014
+    # 330 KV on a 15x5 in water gave about 6.2 kgf at about 36 A): our circuit model on her MN4014
+    # (400 KV), with only the winding's torque constant scaled to 330 KV, gives the same thrust there
+    m330 = _r(MOTOR, kv=330.0)
+    kt_ratio = aq.torque_constant(m330) / aq.torque_constant(MOTOR)
+    q_per_t = aq.PROP["CQ"] / aq.PROP["CT"] * D
+    thrust_36A = (36.0 - CIRCUIT.no_load_current) * aq.torque_constant(MOTOR) * kt_ratio / q_per_t
+    assert abs(thrust_36A / SYSTEM.newtons_per_kgf - 6.2) < 0.3, f"{thrust_36A / SYSTEM.newtons_per_kgf:.2f} kgf"

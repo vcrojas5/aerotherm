@@ -1125,12 +1125,19 @@ export class Hud {
       this.quiz.hidden = false;
       const box = this.quizRingBox(g, project), m = this.quizBlocked ? 40 : 16; // (a margin: the camera keeps turning after this frame)
       const hits = () => { const r = this.quiz.getBoundingClientRect(); return !!box && box.left < r.right + m && box.right > r.left - m && box.top < r.bottom + m && box.bottom > r.top - m; };
-      this.quiz.classList.remove("low");
+      this.quiz.classList.remove("low", "mini");
       if (hits()) { this.quiz.classList.add("low"); if (hits()) this.quiz.classList.remove("low"); }
       this.quizBlocked = hits();
-      if (this.quizBlocked) this.quiz.hidden = true;
+      // flying through, it steps aside for the last second; lingering with the rings filling the
+      // view (a slow drone hovering metres from them, for over a second) it does not vanish: it
+      // shrinks to a strip along the top edge, the question and its answers still there
+      if (!this.quizBlocked) this.quizBlockedAt = null;
+      else this.quizBlockedAt ??= s.time;
+      const linger = this.quizBlocked && s.time - this.quizBlockedAt > 1.0;
+      if (linger) this.quiz.classList.add("mini");
+      else if (this.quizBlocked) this.quiz.hidden = true;
       else if (wasHidden) { this.quiz.classList.remove("in"); void this.quiz.offsetWidth; this.quiz.classList.add("in"); }
-    } else { this.quiz.hidden = true; this.quizBlocked = false; }
+    } else { this.quiz.hidden = true; this.quizBlocked = false; this.quizBlockedAt = null; }
     this.root.classList.toggle("quiz-up", !this.quiz.hidden);
 
     this.prompt.hidden = p.status !== "parked" || !this.countdownEl.hidden;

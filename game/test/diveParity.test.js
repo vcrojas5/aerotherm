@@ -22,12 +22,13 @@ import { makeControl } from "../src/physics/thermal.js";
 
 const rec = JSON.parse(readFileSync(new URL("./dive_inputs.json", import.meta.url)));
 const ref = JSON.parse(readFileSync(new URL("./dive_reference.json", import.meta.url)));
-const KITS = ["filled", "unfilled", "aluminium", "fans", "geared"];
+const KITS = ["filled", "unfilled", "aluminium", "fans", "geared", "coaxial"];
+const REFIT_OF = { geared: A.REFIT_GEARED, coaxial: A.REFIT_NAVIATOR };
 
 // the game's thermal model for this recording (HybridDroneSim's makeAquaticModel call)
 function gameModel(r) {
   return A.makeAquaticModel({
-    P: makeParams({ system: r.system }), refit: r.refit === "geared" ? A.REFIT_GEARED : A.REFITS[r.refit], sea: A.makeSea(r.sea), control: makeControl(r.control),
+    P: A.branchParams(makeParams({ system: r.system }), REFIT_OF[r.refit] ?? A.REFITS[r.refit]), refit: REFIT_OF[r.refit] ?? A.REFITS[r.refit], sea: A.makeSea(r.sea), control: makeControl(r.control),
   });
 }
 
@@ -45,7 +46,7 @@ function replay(r) {
 
 const worst = { temp: 0, film: 0, energy: 0, rejected: 0, game: 0 };
 
-test("the recording covers the four kits, the geared drive, and every kind of step the level makes", () => {
+test("the recording covers the four kits, the geared drive, the eight rotors, and every kind of step the level makes", () => {
   assert.deepEqual(Object.keys(rec.kits).sort(), [...KITS].sort());
   for (const k of KITS) {
     const r = rec.kits[k];

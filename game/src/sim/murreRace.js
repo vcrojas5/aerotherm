@@ -194,7 +194,11 @@ export class MurreRace {
     this.pace = pace == null ? this.swim.maxSpeed : Math.min(pace, this.swim.maxSpeed);
     // the flight-state shape swim.js steps (flight.js makeFlightState): gear bottom
     // so the props (level) are RACE.depth down; heading yaw 0 is -z, down the lane
-    this.state = { pos: { x: 0, y: -(RACE.depth + SWIM.propHeight), z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, airborne: true };
+    // The rotor axis starts upright, forward thrust: what stepSwim sets on its
+    // first step anyway (swim.js), set here so the state is whole before it
+    // (a renderer may draw a frame before the first 1/120 s step).
+    this.state = { pos: { x: 0, y: -(RACE.depth + SWIM.propHeight), z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, airborne: true,
+      axis: { x: 0, y: 1, z: 0 }, thrustSign: 1 };
     this.y0 = this.state.pos.y;
     this.t = 0;
     this.distance = 0;
@@ -352,6 +356,67 @@ export function murreFacts(sea = RACE.sea, P = dubaiParams()) {
   };
 }
 
+// ---------------------------------------------------------------- the two birds
+// The professor's baseline is the murre's routine swim: 1.6 m/s is the speed
+// a wild thick-billed murre holds diving and climbing [B2], its cruise, not
+// its best. Its sprint is offered too:
+//  [B7] Swennen, C., Duiven, P. (1991). Diving speed and food-size selection
+//       in common guillemots, Uria aalge. Netherlands Journal of Sea
+//       Research 27(2):191-196, doi 10.1016/0077-7579(91)90012-P (abstract):
+//       captive birds swimming horizontally under water toward food, mean
+//       2.18 m/s, the fastest recorded 2.57 m/s.
+// MR7 The sprint bird holds the mean 2.18 m/s over the 50 m: the speed
+//   those birds sustained (a single fastest reading, 2.57 m/s, is not a
+//   pace held over 50 m). It is the common guillemot, the same genus: no
+//   burst speed of a wild thick-billed murre was found. Its power is not
+//   measured: estimated as the cruise's 27 W [B1] scaled by (v/1.6)^3 (drag
+//   ~ v^2 at the same efficiency), 68 W, marked as an estimate. The 27 W
+//   itself is the dive's average metabolic rate, not the swim's alone.
+export const BIRDS = Object.freeze({
+  cruise: Object.freeze({
+    id: "cruise", label: "Cruise", speed: MURRE.swim, powerW: 27, measured: true,
+    species: "Thick-billed murre, wild", source: "Lovvorn et al. 2004 [B2]; power Elliott et al. 2013 [B1]",
+  }),
+  sprint: Object.freeze({
+    id: "sprint", label: "Sprint", speed: 2.18, max: 2.57, powerW: 27 * (2.18 / MURRE.swim) ** 3, measured: false,
+    species: "Common guillemot, captive", source: "Swennen & Duiven 1991 [B7]; power estimated (MR7)",
+  }),
+});
+export const birdTime = (bird) => RACE.distance / bird.speed;
+
+// The race's numbers for a bird: its time and its energy over the 50 m, its
+// cost of transport (metabolic), and the MR5 drag bound at its speed.
+export function birdFacts(bird = BIRDS.cruise, sea = RACE.sea, P = dubaiParams()) {
+  const b = MURRE_SWIM, v = bird.speed, rho = seaRho(sea), g = P.system.gravity;
+  const dragMax = (b.muscleEffMax * bird.powerW) / v;
+  return {
+    ...bird, time: birdTime(bird), mass: b.mass, wingEff: b.wingEff,
+    energy: bird.powerW * birdTime(bird),
+    cot: bird.powerW / (b.mass * g * v),
+    dragMax, cdaMax: (2 * dragMax) / (rho * v * v),
+  };
+}
+
+// What keeping up with a bird costs the drone: its steady battery power at
+// the bird's speed (null if the setup cannot swim that fast), and that over
+// the bird's power.
+export function keepUp(setup, bird = BIRDS.cruise) {
+  const top = setupSheet({ prop: setup.prop, gear: setup.gear }).top;
+  if (top < bird.speed) return { reaches: false, top, power: setupSheet({ prop: setup.prop, gear: setup.gear }).power, ratio: null };
+  const s = setupSheet({ prop: setup.prop, gear: setup.gear, pace: bird.speed });
+  return { reaches: true, top, power: s.power, drag: s.drag, ratio: s.power / bird.powerW };
+}
+
+// Measured underwater speeds of real aerial-aquatic drones, for scale on the
+// results screen (each from its paper or, where marked, a press release).
+export const REAL_DRONES = Object.freeze([
+  { name: "Loon Copter", speed: "0.5 m/s (average)", note: "quadcopter, ballast", source: "Alzu'bi et al. 2018, J. Field Robotics 35:764, doi 10.1002/rob.21777" },
+  { name: "Naviator", speed: "0.3–1 m/s (cruising)", note: "8 props", source: "Maia et al. 2015, arXiv:1507.01932" },
+  { name: "MIT flapping robot", speed: "about 1 m/s", note: "flapping wings, <300 g", source: "Zufferey et al. 2026, Science, doi 10.1126/science.aeb6744 (press release)" },
+  { name: "TJ-FlyingFish", speed: "up to 2 m/s", note: "geared quadcopter", source: "Liu et al. 2023, ICRA, arXiv:2301.12344; speed from the CUHK press release" },
+  { name: "Nezha-SeaDart", speed: "3.0 m/s (max)", note: "fixed wing, 437 W", source: "Jin et al. 2025, J. Field Robotics 42:137, doi 10.1002/rob.22399" },
+]);
+
 // The drone's side of the same comparison at the bird's 1.6 m/s, from the model
 export function droneAtMurreSpeed(setup, sea = RACE.sea) {
   const s = setupSheet({ ...setup, pace: MURRE.swim });
@@ -369,7 +434,7 @@ export const LEAST_WIN_J = 23834;
 export const ENERGY_BUDGET_J = Math.round((1.05 * LEAST_WIN_J) / 100) * 100;   // 25.0 kJ
 export const SPRINT_STARS = Object.freeze([
   { label: "Swim the 50 m", test: (r) => r.finished },
-  { label: `Beat the murre (${MURRE_TIME.toFixed(2)} s)`, test: (r) => r.beatMurre },
+  { label: `Beat the cruising murre (${MURRE_TIME.toFixed(2)} s)`, test: (r) => r.beatMurre },
   { label: `Beat it on ${(ENERGY_BUDGET_J / 1000).toFixed(1)} kJ or less`, test: (r) => r.beatMurre && r.energy <= ENERGY_BUDGET_J },
 ]);
 export function sprintStars(result) { return SPRINT_STARS.map((s) => ({ label: s.label, earned: !!s.test(result) })); }

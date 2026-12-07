@@ -9,7 +9,7 @@ import { energyResidual, netBuoyancy, seaRho, dubaiParams } from "../src/physics
 import { SWIM } from "../src/physics/swim.js";
 import {
   MurreRace, runRace, raceRefit, propEfficiency, propEfficiencyPeak, neutralFill, setupSheet, paceOptions, murreFacts, droneAtMurreSpeed, sprintStars,
-  RACE, MURRE_TIME, PROPS, GEARS, ENTRANTS, LEAST_WIN_J, ENERGY_BUDGET_J, MURRE_SWIM,
+  RACE, MURRE_TIME, PROPS, GEARS, ENTRANTS, LEAST_WIN_J, ENERGY_BUDGET_J, MURRE_SWIM, BIRDS, birdFacts, keepUp, birdTime,
 } from "../src/sim/murreRace.js";
 
 const near = (a, b, tol, what = "") => assert.ok(Math.abs(a - b) <= tol, `${what} ${a} vs ${b} (tol ${tol})`);
@@ -162,4 +162,45 @@ test("bad setups are refused", () => {
   assert.throws(() => raceRefit({ prop: 18, gear: 1 }), /water prop/);
   assert.throws(() => raceRefit({ prop: 15, gear: 0.5 }), /Gear ratio/);
   assert.deepEqual(paceOptions(0.62), [0.5, 0.55, 0.6, null]);
+});
+
+test("the two birds: cruise is the wild murre's 1.6 m/s, sprint the guillemots' 2.18 m/s; the cruise facts are murreFacts'", () => {
+  near(BIRDS.cruise.speed, 1.6, 1e-12); near(BIRDS.sprint.speed, 2.18, 1e-12); near(BIRDS.sprint.max, 2.57, 1e-12);
+  near(birdTime(BIRDS.sprint), 50 / 2.18, 1e-12);
+  const c = birdFacts(BIRDS.cruise), m = murreFacts();
+  for (const k of ["energy", "cot", "dragMax", "cdaMax"]) near(c[k], m[k], 1e-12, k);
+  // sprint power: the cruise 27 W scaled by v^3 (an estimate, MR7): 68 W
+  near(BIRDS.sprint.powerW, 27 * (2.18 / 1.6) ** 3, 1e-9); assert.equal(BIRDS.sprint.measured, false);
+  near(BIRDS.sprint.powerW, 68.3, 0.1);
+  // the drag bound scales as v^2 with it, so the drone's drag over it is the same at either speed
+  const s = birdFacts(BIRDS.sprint);
+  const dragAt = (v) => 0.5 * seaRho(RACE.sea) * SWIM.cdAVertical * v * v;
+  near(dragAt(2.18) / s.dragMax, dragAt(1.6) / c.dragMax, 1e-9);
+});
+
+test("keeping up costs power: the best drone burns 23x the cruising bird's 27 W; her props cannot reach it; none reaches the sprint but 8 in at 3:1", () => {
+  const w = keepUp({ prop: 6, gear: 1 }, BIRDS.cruise);
+  assert.ok(w.reaches); near(w.power, 633, 1); near(w.ratio, 633 / 27, 0.1);
+  const g = keepUp({ prop: 15, gear: 5 }, BIRDS.cruise);
+  near(g.power, 1341, 1); assert.ok(g.ratio > 49 && g.ratio < 50);
+  assert.equal(keepUp({ prop: 15, gear: 1 }, BIRDS.cruise).reaches, false);
+  // the least power at the cruise speed over every setup is still over 20x the bird's
+  let least = Infinity;
+  for (const prop of PROPS) for (const gear of GEARS) { const k = keepUp({ prop, gear }, BIRDS.cruise); if (k.reaches) least = Math.min(least, k.ratio); }
+  assert.ok(least > 20, `least ${least}`);
+  // the sprint (2.18 m/s): only setups with a top speed over it can keep up, at kilowatts
+  const reach = [];
+  for (const prop of PROPS) for (const gear of GEARS) { const k = keepUp({ prop, gear }, BIRDS.sprint); if (k.reaches) reach.push(`${prop}/${gear}`); assert.ok(!k.reaches || k.power > 1000); }
+  assert.deepEqual(reach, ["8/3", "12/5", "15/8"]);
+  // over 50 m from a standing start, only the 8 in 3:1 beats the sprinting bird (21.73 s against 22.94 s)
+  assert.ok(runRace({ prop: 8, gear: 3 }).time < birdTime(BIRDS.sprint));
+  for (const [prop, gear] of [[12, 5], [15, 8], [6, 1]]) assert.ok(runRace({ prop, gear }).time > birdTime(BIRDS.sprint), `${prop}/${gear}`);
+});
+
+test("a fresh race's state is whole before its first step (a renderer may draw first), and seeding it changes nothing", () => {
+  const r = new MurreRace({ prop: 15, gear: 5 });
+  assert.deepEqual(r.state.axis, { x: 0, y: 1, z: 0 });
+  assert.equal(r.state.thrustSign, 1);
+  // the same as swim.js's own first-step default: the race is unchanged (raceParity's recording check holds it bit for bit)
+  near(runRace({ prop: 15, gear: 5 }).time, 30.63, 0.01);
 });

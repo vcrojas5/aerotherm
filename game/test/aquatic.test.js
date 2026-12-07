@@ -340,3 +340,45 @@ test("game states: motors stopped on a pad, the 30 A sprint, full and empty ball
   assert.ok(dropped < 0 && Math.abs(dropped + 4.18 - 2.01) < 0.02, "pod gone: heavy even with the tank blown");
   assert.throws(() => A.displacedVolume(A.REFITS.filled, 1.2, P0), /between 0 and 1/);
 });
+
+// ------------------------------------------------------------ W22: the Naviator layout (8 of her branches, coaxial pairs)
+test("W22 Naviator: rates, steady states, limits, mass and a full run match the Python (8 branches, coaxial interference)", () => {
+  const nv = ref.naviator;
+  const P8 = (air = 41.9) => A.naviatorParams(makeParams({ system: { ambient_temp: air, initial_temp: air } }));
+  const cfg = A.makeAquaticModel({ P: P8(), refit: A.REFIT_NAVIATOR, sea: A.DUBAI, control: CONTROLS.Continuous });
+  const skip = new Set(["air_mass_flow_in_kg_s", "air_mass_flow_out_kg_s", "motor_convection_area_m2"]);
+  for (const c of nv.rates) {
+    const js = A.ratesHybrid(c.y, c.medium, c.input, cfg);
+    ref.rate_keys.forEach((k, i) => { if (!skip.has(k) && c.out[i] !== undefined) close(js[k], c.out[i], 1e-9, 1e-12, `naviator ${c.medium} ${JSON.stringify(c.input)} ${k}`); });
+  }
+  for (const s of nv.steady) {
+    const js = A.steadyWater(s.input, cfg);
+    for (const k of ["motor_C", "esc_C", "sink_C", "motor_G", "total_power_W"]) close(js[k], s[k], 1e-9, 1e-12, `naviator steady ${s.input.thrust} ${k}`);
+  }
+  const L = nv.limits, S8 = A.naviatorParams(P0), R = A.REFIT_NAVIATOR;
+  close(A.refitMass(R, S8), L.mass, 1e-12, 0, "mass");
+  close(A.netBuoyancy(R, 0.5, A.DUBAI, S8), L.net_half, 1e-9, 1e-12, "net half");
+  close(A.netBuoyancy(R, 0.0, A.DUBAI, S8), L.net_blown, 1e-9, 1e-12, "net blown");
+  close(A.displacedVolume(R, 0.5, S8), L.volume_half, 1e-12, 0, "volume");
+  for (const [v, t] of Object.entries(L.max_thrust)) close(A.maxWaterThrust(S8, A.CIRCUIT, { speed: Number(v), refit: R }), t, 1e-9, 1e-12, `max thrust ${v}`);
+  close(A.maxSwimSpeed(A.DUBAI, S8, 0.10, A.CIRCUIT, R), L.top_flat, 1e-9, 0, "top, props flat on");
+  close(A.maxSwimSpeed(A.DUBAI, S8, 0.05, A.CIRCUIT, R), L.top_level, 1e-9, 0, "top, level");
+  close(A.gearedMaxThrottle(R, S8.system, S8), L.max_throttle, 1e-12, 0, "max throttle");
+  close(A.thrustToWeight(A.refitMass(R, S8), S8.system, R), L.thrust_to_weight, 1e-12, 0, "T/W");
+  close(A.coaxAirExtra((A.refitMass(R, S8) * S8.system.gravity) / 8, R, S8.system, S8), L.air_extra_hover, 1e-12, 0, "air interference at hover");
+  const rho = A.seaRho(A.DUBAI);
+  closeAll(A.propellerOperatingPoint(0.5 * rho * 0.10 * 0.64 / 8, rho, 40, S8, A.CIRCUIT, undefined, undefined, { speed: 0.8, kappa_int: R.kappa_int }), L.op_08, 1e-9, 1e-12, "op 0.8 m/s");
+  // the run, RK4 at 0.1 s against solve_ivp, within 0.02 °C every second
+  for (const run of nv.trajectories) {
+    const rows = A.simulateHybrid(run.segments, A.makeAquaticModel({ P: A.naviatorParams(A.dubaiParams()), refit: R, sea: A.DUBAI, control: CONTROLS.Continuous }));
+    assert.equal(rows.length, run.t.length);
+    rows.forEach((r, i) => {
+      for (const [j, k] of [[0, "battery"], [1, "esc"], [2, "motor"], [3, "sink"]]) assert.ok(Math.abs(r.y[j] - run[k][i]) < 0.02, `${run.name} ${k} at ${run.t[i]} s: JS ${r.y[j]} vs Python ${run[k][i]}`);
+      assert.ok(Math.abs(r.residual) < 1e-4);
+    });
+    assert.ok(run.max_residual_J < 1e-4);
+  }
+  // the physics, by another route: the interference torque is (kappa - 1) of the ideal induced power at the rotor's speed
+  const T = 5, o1 = A.propellerOperatingPoint(T, rho, 40, S8), o2 = A.propellerOperatingPoint(T, rho, 40, S8, A.CIRCUIT, undefined, undefined, { kappa_int: R.kappa_int });
+  close((o2.torque_Nm - o1.torque_Nm) * o2.omega, (R.kappa_int - 1) * T ** 1.5 / Math.sqrt(2 * rho * Math.PI * 0.381 ** 2 / 4), 1e-12, 0, "interference power, static momentum theory");
+});

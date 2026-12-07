@@ -33,6 +33,7 @@ import { mountRefit3D } from "./refit3d.js";
 import { mountDroneSelect } from "./droneSelect.js";
 import { diveFailureDetail } from "../sim/diveTelemetry.js";
 import { KIT_LABEL, DRIVE_LABEL, birdCompare } from "../sim/refit.js";
+import { DRIVES } from "../physics/aquatic.js";
 
 export const progress = new Progress(browserStorage());
 
@@ -740,7 +741,7 @@ function diveSummary(r) {
 // on the same wings): only like-for-like numbers (sim/refit.js birdCompare).
 function birdTable(mine, ambient) {
   const c = birdCompare(Number.isFinite(ambient) ? { ambient } : {}), m = c.murre;
-  const cols = [["direct", c.direct], ["geared", c.geared]];
+  const cols = DRIVES.map((k) => [k, c[k]]);
   const head = cols.map(([k]) => `<th class="${k === mine ? "me" : ""}">${DRIVE_LABEL[k]}${k === mine ? " <small>you</small>" : ""}</th>`).join("");
   const row = (label, cells, bird) => `<tr><td>${label}</td>${cells.map(([k, v]) => `<td class="n${k === mine ? " me" : ""}">${v}</td>`).join("")}<td class="n bird">${bird}</td></tr>`;
   const ratio = Math.round(c[c.closest].mass / m.mass);

@@ -288,10 +288,15 @@ export function maxThrustPerMotor(va, ve, P) {
   // drive_eta: the water level's geared drive passes her motor's full power
   // through a 94.9 % direct path (aquatic.js W20); every other drone: 1
   const pMax = POWER_DATA[POWER_DATA.length - 1] * (P.system.drive_eta ?? 1);
-  if (powerForFlight(hi, va, ve, P) <= pMax) return hi;
+  // coax_kappa: the water level's Naviator layout (aquatic.js W22): a coaxial pair's rotor needs
+  // (kappa - 1) more of its ideal induced power (hover form) on top of her table's; every other drone: 1
+  const kappa = P.system.coax_kappa ?? 1, A = (Math.PI * P.system.propeller_diameter ** 2) / 4;
+  const need = (T) => powerForFlight(T, va, ve, P)
+    + (kappa > 1 ? ((kappa - 1) * T ** 1.5) / Math.sqrt(2 * P.system.air_density * A) / (P.esc.efficiency * P.motor.efficiency) : 0);
+  if (need(hi) <= pMax) return hi;
   for (let i = 0; i < 60; i++) {
     const mid = 0.5 * (lo + hi);
-    if (powerForFlight(mid, va, ve, P) > pMax) hi = mid; else lo = mid;
+    if (need(mid) > pMax) hi = mid; else lo = mid;
   }
   return lo;
 }

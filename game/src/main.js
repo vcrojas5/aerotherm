@@ -432,6 +432,12 @@ function start() {
       if (ffEl.dataset.label !== label) { ffEl.dataset.label = label; ffEl.innerHTML = label; ffEl.classList.toggle("off", !playing); }
       ffEl.hidden = !(game.ff.armed && after.segment !== null);
       if (!ffEl.isConnected) hudRoot.append(ffEl);
+      // a quiz card at the top (its question can run to two lines): the tag sits under it, not on its answers
+      if (!ffEl.hidden) {
+        const q = hudRoot.querySelector(".panel.quiz"), qr = q && !q.hidden && !q.classList.contains("low") ? q.getBoundingClientRect() : null;
+        const top = qr && qr.height > 0 ? `${Math.round(qr.bottom - hudRoot.getBoundingClientRect().top + 8)}px` : "";
+        if (ffEl.style.top !== top) ffEl.style.top = top;
+      }
       game.ffOn = ff;
       // the first quiz gate passed: the slow-water card, then the autopilot (once a flight)
       if (s.mission.fastForward && !game.ff.armed && s.playerRacer.nextGate >= 1 && !s.done && !game.slowCard) {

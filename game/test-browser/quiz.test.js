@@ -36,6 +36,18 @@ function flyAndSample(maxSeconds) {
     }
     return any ? { left: Math.max(0, l), right: Math.min(W, r), top: Math.max(0, t), bottom: Math.min(H, b) } : null;
   };
+  // the answer marks alone (each ring's centre and the letter under it): what the strip, the card
+  // shrunk when the rings fill the view, must never cover
+  const markBoxes = (g) => {
+    const out = [];
+    for (const ring of g.rings) for (const [y, pad] of [[ring.y, 22], [ring.y - 6.6, 18]]) {
+      const v = new V(ring.x, y, ring.z).project(cam);
+      if (v.z > 1 || v.z < -1) continue;
+      const px = (v.x + 1) / 2 * W, py = (1 - v.y) / 2 * H;
+      out.push({ left: px - pad, right: px + pad, top: py - pad, bottom: py + pad });
+    }
+    return out;
+  };
   const out = window.__qzOut ?? (window.__qzOut = { gates: {}, ringHits: [], coachHits: [], t: 0 });
   let t = 0;
   while (t < maxSeconds && !s.done && A.game.state === "play") {
@@ -51,8 +63,10 @@ function flyAndSample(maxSeconds) {
       rec.maxShown = Math.max(rec.maxShown, d);
       rec.shownSec += 0.2;
       if (tip?.classList.contains("soon")) rec.comingUpWhileShown = true;
-      const box = ringBox(g);
-      if (box && area(box, card) > 1) out.ringHits.push({ gate: g.index, d: Math.round(d), card: [card.left, card.top, card.right, card.bottom].map(Math.round), box: [box.left, box.top, box.right, box.bottom].map(Math.round) });
+      // the full card stays off the rings; the strip (rings filling the view) off their answer marks
+      const mini = document.querySelector("#hud .panel.quiz").classList.contains("mini");
+      const boxes = mini ? markBoxes(g) : [ringBox(g)].filter(Boolean);
+      for (const box of boxes) if (area(box, card) > 1) out.ringHits.push({ gate: g.index, d: Math.round(d), mini, card: [card.left, card.top, card.right, card.bottom].map(Math.round), box: [box.left, box.top, box.right, box.bottom].map(Math.round) });
       const coach = vis(document.querySelector("#hud .coach"));
       if (coach && area(coach, card) > 1) out.coachHits.push({ gate: g.index, d: Math.round(d) });
     } else if (tip?.classList.contains("soon") && /Question coming up/.test(tip.textContent)) rec.comingUp = true;

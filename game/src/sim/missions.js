@@ -683,11 +683,13 @@ export const MISSIONS = [
     // (3:05-3:17 of wall clock), sloppy 5:39-6:19; through the 5:1 water
     // gear, 1.76 m/s: quick 3:10-3:41 (2:10-2:40), sloppy 3:37-4:55. Par:
     // the quick pilot's slowest plus 9-11 s; the limit leaves the sloppy
-    // pilot over a minute.
+    // pilot over a minute. The Naviator's eight rotors (W22, measured
+    // 2026-12-06 the same way), 0.97 m/s: quick 4:58-5:10 (2:56-3:07),
+    // sloppy 5:38-5:46; par 5:20, limit 7:00.
     timeLimit: 360,
     par: 230,
-    timeLimitBy: { direct: 450, geared: 360 },
-    parBy: { direct: 340, geared: 230 },
+    timeLimitBy: { direct: 450, geared: 360, coaxial: 420 },
+    parBy: { direct: 340, geared: 230, coaxial: 320 },
     brief: [
       "A cave diver is lost in the Cave of Poseidon, under drowned Atlantis. Hop off the island to the marker, drop into the sea, swim three quiz gates over the temple to the cave.",
       "Through the squeeze, up into the air pocket: land by the diver on the ledge to hand over the rescue pod. Drop back into the pool, out by the sea door, breach and land on the research boat.",
@@ -696,7 +698,7 @@ export const MISSIONS = [
     stars: [
       { label: "Get the pod to the diver and land on the boat", test: (r) => r.delivered },
       { label: "Keep the motors 10 °C under their limit", test: (r) => r.delivered && r.peakMargins.find((m) => m.label === "Motor").margin >= 10 },
-      { label: "Finish within the par (3:50 gearbox, 5:40 same props)", resultLabel: (r) => `Finish within ${fmtPar(r.par)}`, test: (r) => r.delivered && r.time <= r.par },
+      { label: "Finish within the par (3:50 gearbox, 5:20 eight rotors, 5:40 same props)", resultLabel: (r) => `Finish within ${fmtPar(r.par)}`, test: (r) => r.delivered && r.time <= r.par },
     ],
   },
 ];

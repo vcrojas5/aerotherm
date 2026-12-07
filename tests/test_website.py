@@ -105,7 +105,7 @@ def test_dive_test_setup_cave_pocket_and_kits(app):
 def test_field_manual_lists_the_water_assumptions(app):
     open_page(app, "04 / FIELD MANUAL")
     ids = [list(t.value.index) for t in app.table]
-    assert [f"W{i}" for i in range(1, 22)] in ids
+    assert [f"W{i}" for i in range(1, 23)] in ids
     assert [f"SW{i}" for i in range(1, 8)] in ids
     assert [f"RC-{i}" for i in range(1, 11)] in ids
 

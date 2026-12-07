@@ -20,19 +20,44 @@
 import {
   REFITS, DUBAI_AIR_TEMP, DUBAI, makeAquaticModel, dubaiParams, simulateHybrid, refitMass, hoverThrottle,
   thrustToWeight, netBuoyancy, sealResistance, seaRho, steadyWater, maxWaterThrust, withDrive, DRIVES, maxSwimSpeed,
-  propellerOperatingPoint, CIRCUIT, ratesHybrid,
+  propellerOperatingPoint, CIRCUIT, ratesHybrid, branchParams,
 } from "../physics/aquatic.js";
 import { SWIM } from "../physics/swim.js";
-import { makeParams, aircraftMass } from "../physics/params.js";
+import { makeParams, aircraftMass, sinkMass, THRUST_DATA, THROTTLE_DATA } from "../physics/params.js";
 
 export const DEFAULT_REFIT = "filled";
 // the kits, standard first; each other kit changes one thing from it
 export const REFIT_KITS = ["filled", "unfilled", "fans", "aluminium"];
 // short names (the results screen, the leaderboard)
 export const KIT_LABEL = { filled: "Sealed, filled potting", unfilled: "Sealed, unfilled potting", fans: "IP68 fans kept", aluminium: "Aluminium hull" };
-// the two water drives (R5b, W20), with the real drone each copies
-export const DRIVE_LABEL = { direct: "Same props", geared: "Two-speed gearbox" };
-export const DRIVE_SOURCE = { direct: "Loon Copter · Oakland University, 2018", geared: "TJ-FlyingFish · Tongji University, 2023" };
+// the three water drives (R5b, W20, W22), with the real drone each copies
+export const DRIVE_LABEL = { direct: "Same props", geared: "Two-speed gearbox", coaxial: "Eight rotors" };
+export const DRIVE_SOURCE = { direct: "Loon Copter · Oakland University, 2018", geared: "TJ-FlyingFish · Tongji University, 2023", coaxial: "Naviator · Rutgers University, 2015" };
+// the research papers behind them
+export const DRIVE_PAPER = {
+  direct: { cite: "Alzu'bi et al., Journal of Field Robotics, 2018", url: "https://doi.org/10.1002/rob.21777" },
+  geared: { cite: "Liu et al., ICRA 2023 (arXiv 2301.12344)", url: "https://arxiv.org/abs/2301.12344" },
+  coaxial: { cite: "Maia, Soni & Diez, arXiv 1507.01932, 2015", url: "https://arxiv.org/abs/1507.01932" },
+};
+// A real aerial-aquatic drone that cannot do this level (the drone select
+// shows it locked): Imperial's AquaMAV plunge-dives with its wings swept
+// back, but has no working way to swim. Siddall, Ortega Ancel & Kovač 2017
+// [A5] (docs/aquatic_model.md): 201.3 g (Table 1); the propeller's underwater thrust "very
+// inefficient" (§9); drag "would arrest the vehicle within approximately
+// 1 m" (§6.2); it leaves the water on a 1 s CO2 water-jet burst (§2).
+export const AQUAMAV = Object.freeze({
+  name: "AquaMAV", source: "Imperial College London, 2017", mass: 0.2013, stopM: 1,
+  // water-tunnel drag, wings folded: C_D 0.0312 on the open wing's 0.056 m^2 (Table 3, Table 2);
+  // its simulated terminal dive speed 36.6 m/s, its measured field impact 9.1 m/s (§6.1, §8)
+  cdWater: 0.0312, refArea: 0.056, diveTerminal: 36.6, impactMeasured: 9.1,
+  paper: { cite: "Siddall, Ortega Ancel & Kovač, Interface Focus, 2017", url: "https://doi.org/10.1098/rsfs.2016.0085" },
+});
+// the parameter set a drive flies with: the Naviator layout doubles her branches (W22)
+const driveParams = (P, refit) => branchParams(P, refit);
+// her hover throttle; under her table's lowest point (8 rotors share the weight: 1.07 kgf a
+// motor against 1.25) the 0.50 point, the conservative rule F3 (docs/aquatic_model.md §4.7)
+export const hoverAt = (mass, system) =>
+  (mass * system.gravity) / system.n_motors / system.newtons_per_kgf < THRUST_DATA[0] ? THROTTLE_DATA[0] : hoverThrottle(mass, system);
 
 // Does this mission start with the waterproof refit? The water level
 // sets `refit: true` (or `aquatic: true`); a stub with either works.
@@ -83,7 +108,7 @@ function crossing(rows, i, limit) {
 // A motor flat out under water: the thrust at the 30 A continuous limit
 // and where the motor settles there (steady state in the sea)
 function water30A(cfg) {
-  const thrustN = maxWaterThrust(cfg.P, cfg.circuit);
+  const thrustN = maxWaterThrust(cfg.P, cfg.circuit, { refit: cfg.refit });   // through the drive's own gear or coaxial pair
   return { thrustN, motorC: steadyWater({ thrust: thrustN }, cfg).motor_C, seaC: cfg.sea.sea_temp };
 }
 export const waterFlatOut = (kit, { ambient = DUBAI_AIR_TEMP } = {}) => water30A(makeAquaticModel({ P: dubaiParams({}, ambient), refit: refitPreset(kit) }));
@@ -97,15 +122,17 @@ const driveCache = new Map();
 export function driveFacts(drive, { ambient = DUBAI_AIR_TEMP, kit = DEFAULT_REFIT } = {}) {
   const key = `${drive}|${ambient}|${kit}`;
   if (driveCache.has(key)) return driveCache.get(key);
-  const refit = refitPreset(kit, drive), P = dubaiParams({}, ambient), rho = seaRho(DUBAI), v = DRIVE_COMPARE_SPEED;
+  const refit = refitPreset(kit, drive), P = driveParams(dubaiParams({}, ambient), refit), rho = seaRho(DUBAI), v = DRIVE_COMPARE_SPEED;
   const T = (0.5 * rho * SWIM.cdAVertical * v * v) / P.system.n_motors;
-  const op = propellerOperatingPoint(T, rho, 40, P, CIRCUIT, undefined, undefined, { speed: v, gear_ratio: refit.gear_ratio, gear_eta: refit.gear_eta_water });
+  const op = propellerOperatingPoint(T, rho, 40, P, CIRCUIT, undefined, undefined,
+    { speed: v, gear_ratio: refit.gear_ratio, gear_eta: refit.gear_eta_water, kappa_int: refit.coaxial ? refit.kappa_int : 1.0 });
   const powerW = P.system.n_motors * op.branch_power_W;
   const f = {
-    drive, ratio: refit.gear_ratio, extraKg: refitMass(refit) - refitMass(REFITS[kit]),
+    drive, ratio: refit.gear_ratio, motors: P.system.n_motors, extraKg: refitMass(refit, P) - refitMass(REFITS[kit]),
     topSpeed: maxSwimSpeed(DUBAI, P, SWIM.cdAVertical, CIRCUIT, refit),
     at: v, currentA: op.phase_current_A, powerW, kJPerM: powerW / v / 1000, motorHeatW: op.motor_heat_W,
     propRpm: op.rpm, motorRpm: op.motor_rpm, gearLossW: P.system.n_motors * op.gear_loss_W,
+    interferenceW: P.system.n_motors * (op.interference_W ?? 0),
   };
   driveCache.set(key, f);
   return f;
@@ -125,10 +152,10 @@ export function kitFacts(kit, { ambient = DUBAI_AIR_TEMP, seconds = 700, drive =
   const key = `${kit}|${ambient}|${seconds}|${drive}`;
   if (factsCache.has(key)) return factsCache.get(key);
   const refit = refitPreset(kit, drive);
-  const P = dubaiParams({}, ambient);
+  const P = driveParams(dubaiParams({}, ambient), refit);
   const limits = { motor: P.motor.temp_limit, esc: P.esc.temp_limit, battery: P.battery.temp_limit };
-  const mass = refitMass(refit);
-  const throttle = hoverThrottle(mass);
+  const mass = refitMass(refit, P);
+  const throttle = hoverAt(mass, P.system);
   const cfg = makeAquaticModel({ P, refit });
   const rows = simulateHybrid([["air", seconds, throttle]], cfg, { dt: 0.1, outputStep: 1 });
   const last = rows[rows.length - 1].y;
@@ -141,7 +168,8 @@ export function kitFacts(kit, { ambient = DUBAI_AIR_TEMP, seconds = 700, drive =
     massDelta: mass - refitMass(REFITS[DEFAULT_REFIT]),
     throttle,
     hoverPowerW: rows[0].rates.propulsion_power_W,
-    thrustToWeight: thrustToWeight(mass, undefined, drive === "direct" ? null : refit),
+    thrustToWeight: thrustToWeight(mass, P.system, drive === "direct" ? null : refit),
+    motors: P.system.n_motors,
     limits,
     motorLimitS: crossing(rows, 2, limits.motor),
     escLimitS: crossing(rows, 1, limits.esc),
@@ -216,7 +244,7 @@ export function kitCard(kit, opts) {
 // Both cards show the same model numbers (driveFacts).
 function driveStep(kit, opts) {
   const at = { ambient: opts.ambient ?? DUBAI_AIR_TEMP, kit };
-  const d = driveFacts("direct", at), g = driveFacts("geared", at);
+  const d = driveFacts("direct", at), g = driveFacts("geared", at), c = driveFacts("coaxial", at);
   const card = (f) => [[`${f.topSpeed.toFixed(2)} m/s`, "top swim"], [`${f.currentA.toFixed(1)} A`, `a motor, ${f.at} m/s`], [`${Math.round(f.powerW)} W`, `battery, ${f.at} m/s`]];
   return {
     id: "drive", kind: "choose", title: "Water drive",
@@ -226,8 +254,10 @@ function driveStep(kit, opts) {
       { id: "direct", title: DRIVE_LABEL.direct, sub: DRIVE_SOURCE.direct, stats: card(d), line: `No extra parts. Flat out it swims ${d.topSpeed.toFixed(2)} m/s.` },
       { id: "geared", title: DRIVE_LABEL.geared, sub: DRIVE_SOURCE.geared, stats: card(g),
         line: `A ${g.ratio}:1 water gear lets the motor spin ${g.ratio}× faster at ${Math.round(100 / (g.ratio * refitPreset(kit, "geared").gear_eta_water))} % of the torque. +${Math.round(g.extraKg * 1000)} g.` },
+      { id: "coaxial", title: DRIVE_LABEL.coaxial, sub: DRIVE_SOURCE.coaxial, stats: card(c),
+        line: `A second motor and prop under each arm: 8 share the push. +${Math.round(c.extraKg * 1000)} g.` },
     ],
-    facts: { direct: d, geared: g },
+    facts: { direct: d, geared: g, coaxial: c },
   };
 }
 function gearboxStep(kit, P) {
@@ -239,6 +269,28 @@ function gearboxStep(kit, P) {
     stats: [[`${r.gear_ratio}:1`, "water gear"], [`+${g(P.system.n_motors * unit)}`, "4 units"], [`${Math.round(r.gear_eta_water * 100)} %`, "gear efficiency"]],
     piles: [{ type: "gearbox", label: "Gearbox unit", spec: `${r.gear_ratio}:1 · ${g(unit)}`, n: P.system.n_motors, mass: unit }],
     slots: ["a", "b", "c", "d"].map((k) => ({ id: `gearbox-${k}`, accepts: "gearbox", corner: k })),
+  };
+}
+
+// The Naviator layout (R9, W22): a second potted motor, prop and ESC
+// under each arm, spinning the other way (the Rutgers X8). The unit's
+// mass is one more of her branches (motor, ESC, prop, heat sink) plus
+// its potting, and its fan only if the kit keeps the fans; the sheet then
+// sums to refitMass(kit, naviatorParams(P)).
+export function coaxUnitMass(refit, P = makeParams()) {
+  const s = P.system;
+  return s.motor_installed_mass + P.esc.mass + s.propeller_mass + sinkMass(P.heatsink) + refit.potting_mass_per_motor + (refit.fans ? P.fan.mass : 0);
+}
+function coaxStep(kit, P, opts) {
+  const r = refitPreset(kit, "coaxial"), unit = coaxUnitMass(r, P), g = (kg) => `${Math.round(kg * 1000)} g`;
+  const d = driveFacts("coaxial", { ambient: opts.ambient ?? DUBAI_AIR_TEMP, kit });
+  return {
+    id: "coax", kind: "install", title: "Lower rotors", auto: true,
+    ask: "Fit a second motor and prop under each arm.",
+    short: `Each lower rotor spins the other way, in the upper one's wake: that costs ${Math.round((r.kappa_int - 1) * 100)} % more induced power, but 8 props share the push.`,
+    stats: [["8", "rotors"], [`+${g(P.system.n_motors * unit)}`, "4 units"], [`${d.topSpeed.toFixed(2)} m/s`, "top swim"]],
+    piles: [{ type: "coaxrotor", potting: r.potting, label: "Lower rotor", spec: `MN4014 + prop + ESC · ${g(unit)}`, n: P.system.n_motors, mass: unit }],
+    slots: ["a", "b", "c", "d"].map((k) => ({ id: `coax-${k}`, accepts: "coaxrotor", corner: k })),
   };
 }
 
@@ -260,10 +312,10 @@ export function selectFacts({ ambient = DUBAI_AIR_TEMP, kit = DEFAULT_REFIT } = 
   const drives = {};
   for (const d of DRIVES) {
     const df = driveFacts(d, { ambient, kit }), kf = kitFacts(kit, { ambient, drive: d });
-    drives[d] = { drive: d, label: DRIVE_LABEL[d], source: DRIVE_SOURCE[d], ratio: df.ratio, topSpeed: df.topSpeed, at: v, currentA: df.currentA, powerW: df.powerW, motorHeatW: df.motorHeatW, mass: kf.mass, airLimitS: kf.motorLimitS };
+    drives[d] = { drive: d, label: DRIVE_LABEL[d], source: DRIVE_SOURCE[d], paper: DRIVE_PAPER[d], ratio: df.ratio, motors: df.motors, topSpeed: df.topSpeed, at: v, currentA: df.currentA, powerW: df.powerW, motorHeatW: df.motorHeatW, mass: kf.mass, airLimitS: kf.motorLimitS, airEndC: kf.motorEndC };
   }
   const f = {
-    drives, at: v, ambient,
+    drives, at: v, ambient, airWindowS: kitFacts(kit, { ambient }).seconds,
     cool: { air: air.motor_total_conductance_W_K, water: water.motor_total_conductance_W_K, ratio: water.motor_total_conductance_W_K / air.motor_total_conductance_W_K,
       hAir: air.motor_h_W_m2K, hWater: water.motor_h_W_m2K },
     // her motor's current hovering the refit in air (the same circuit model as under water, §4.4)
@@ -294,7 +346,7 @@ export function birdCompare({ ambient = DUBAI_AIR_TEMP, kit = DEFAULT_REFIT } = 
   const out = {};
   for (const drive of DRIVES) {
     const refit = refitPreset(kit, drive), df = driveFacts(drive, { ambient, kit });
-    out[drive] = { drive, mass: refitMass(refit), swim: df.topSpeed, depth: refit.hull === "aluminium" ? [400, 400] : [70, 140], swimW: df.powerW, at: df.at };
+    out[drive] = { drive, mass: refitMass(refit, driveParams(makeParams(), refit)), swim: df.topSpeed, depth: refit.hull === "aluminium" ? [400, 400] : [70, 140], swimW: df.powerW, at: df.at };
   }
   // closest to the bird: the drive whose top swim speed is nearest the murre's
   const closest = DRIVES.reduce((a, b) => (Math.abs(out[b].swim - MURRE.swim) < Math.abs(out[a].swim - MURRE.swim) ? b : a));
@@ -367,6 +419,7 @@ export function refitSteps(kit = DEFAULT_REFIT, P = makeParams(), opts = {}) {
     // (picked on the drone select before the build, opts.picked: no choice step)
     ...(opts.picked ? [] : [driveStep(kit, opts)]),
     ...(drive === "geared" ? [gearboxStep(kit, P)] : []),
+    ...(drive === "coaxial" ? [coaxStep(kit, P, opts)] : []),
     {
       id: "ballast", kind: "install", title: "Ballast tank",
       ask: "Drop the piston tank into the hull.",

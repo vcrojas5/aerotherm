@@ -340,6 +340,50 @@ for run in RUNS:
     )
     ref["trajectories"].append(out)
 
+# --- 8. W22: the Naviator layout (8 of her branches, a coaxial pair on each arm), "naviator":
+# rates in air (her table's throttles; below it the 0.50 point, F3) and in water (the drag shared by 8),
+# steady states, the limits, the mass and buoyancy, and a run (air, dive, swim, float, air)
+RN = aq.REFIT_NAVIATOR
+def nav_sys(air=41.9):
+    return aq.naviator_system(system_for(air))
+nv = {"rates": [], "steady": [], "limits": {}, "trajectories": []}
+for i, T in enumerate(STATES[:4]):
+    y = T + [1000.0 * i, 400.0, 2.0, 300.0, 0.0, 0.0]
+    for thr in (0.5, 0.6, 0.75, aq.geared_max_throttle(RN, nav_sys())):
+        nv["rates"].append(dict(y=y, medium="air", input=thr))
+    nv["rates"].append(dict(y=y, medium="air", input=MOTORS_STOPPED))
+    for v in (0.0, 0.5, 0.8):
+        nv["rates"].append(dict(y=y, medium="water", input=wi_json(WaterInput(aq.drag_force(v, CdA=0.10) / 8 + 1.0, v, 2.0))))
+    nv["rates"].append(dict(y=y, medium="surface", input=None))
+for c in nv["rates"]:
+    r = aq.rates_hybrid(np.array(c["y"]), c["medium"], input_py(c["medium"], c["input"]), CONTROLS["Continuous"], RN, DUBAI,
+                        nav_sys())
+    c["out"] = [r.get(k) for k in RATE_KEYS]
+for wi in (WaterInput(1.0), WaterInput(aq.drag_force(0.5, CdA=0.10) / 8, 0.5, 2.0), WaterInput(aq.drag_force(0.8, CdA=0.10) / 8, 0.8, 2.0)):
+    st = aq.steady_water(wi, refit=RN, system=nav_sys())
+    nv["steady"].append(dict(input=wi_json(wi), motor_C=st["motor_C"], esc_C=st["esc_C"], sink_C=st["sink_C"],
+                             motor_G=st["motor_G"], total_power_W=st["total_power_W"]))
+S8 = aq.naviator_system()
+nv["limits"] = dict(
+    mass=aq.refit_mass(RN, system=S8), net_half=aq.net_buoyancy(RN, 0.5, system=S8), net_blown=aq.net_buoyancy(RN, 0.0, system=S8),
+    volume_half=aq.displaced_volume(RN, 0.5, system=S8),
+    max_thrust={str(v): aq.max_water_thrust(system=S8, speed=v, refit=RN) for v in (0.0, 0.3, 0.5, 0.8, 1.0)},
+    top_flat=aq.max_swim_speed(system=S8, CdA=0.10, refit=RN), top_level=aq.max_swim_speed(system=S8, refit=RN),
+    max_throttle=aq.geared_max_throttle(RN, S8), thrust_to_weight=aq.thrust_to_weight(aq.refit_mass(RN, system=S8), S8, RN),
+    air_extra_hover=aq.coax_air_extra(aq.refit_mass(RN, system=S8) * S8.gravity / 8, RN, S8),
+    op_08=aq.water_propulsion(aq.drag_force(0.8, CdA=0.10) / 8, 40.0, speed=0.8, kappa_int=RN.kappa_int, system=S8),
+)
+nav_run = [("Air 1", "air", 60.0, 0.5), ("Swim", "water", 120.0, WaterInput(aq.drag_force(0.6, CdA=0.10) / 8 + 1.0, 0.6, 3.0)),
+           ("Float", "surface", 20.0, None), ("Air 2", "air", 60.0, 0.5)]
+df = aq.simulate_hybrid(nav_run, refit=RN, sea=DUBAI, control=CONTROLS["Continuous"], system=aq.naviator_system(aq.dubai_system()))
+keep = df[np.isclose(df.time_s % 1.0, 0.0) | np.isclose(df.time_s % 1.0, 1.0)]
+nv["trajectories"].append(dict(
+    name="Naviator: air, swim 0.6 m/s, float, air", segments=[[n, m, d, input_json(i)] for n, m, d, i in nav_run],
+    t=keep.time_s.round(6).tolist(), medium=keep.medium.tolist(), battery=keep.battery_C.tolist(), esc=keep.esc_C.tolist(),
+    motor=keep.motor_C.tolist(), sink=keep.sink_C.tolist(), energy_J=keep.battery_energy_used_J.tolist()[::10],
+    max_residual_J=float(df.energy_residual_J.abs().max())))
+ref["naviator"] = nv
+
 path = Path(__file__).with_name("aquatic_reference.json")
 path.write_text(json.dumps(clean(ref)))
 print(f"wrote {path.name}: {len(ref['rates'])} rate states, {len(ref['trajectories'])} runs, "

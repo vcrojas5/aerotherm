@@ -124,19 +124,33 @@ export function makeRefit(overrides = {}) {
     gearbox_mass: 0.0,           // kg per motor [A38]
     servo_mass: 0.0,             // kg per unit, the swivel servo (estimate, W20)
     prop_diameter: 0.0,          // m, water props scaled from her 15x5 at the same P/D (W21); 0: her props
+    coaxial: false,              // the Naviator layout (R9, W22): a second motor and prop under each arm
+    kappa_int: 1.2818,           // coaxial induced-power interference factor (W22) [A40], used when coaxial
     ...overrides,
   };
 }
 // R5b: the two-speed gearbox drive (W20), on any kit: withDrive(kit, "geared")
 export const GEARED = Object.freeze({ drive: "geared", gear_ratio: 5.0, gear_eta_water: 0.787, gear_eta_air: 0.949, gearbox_mass: 0.045, servo_mass: 0.040 });
-export const DRIVES = Object.freeze(["direct", "geared"]);
+export const DRIVES = Object.freeze(["direct", "geared", "coaxial"]);
+// her props on the motors ("direct"), the R5b gearbox ("geared"), or the Naviator layout ("coaxial",
+// W22: a second motor and prop under each arm; fly it with naviatorParams(P), 8 of her branches)
 export function withDrive(refit, drive) {
-  if (drive === "direct") return Object.freeze({ ...refit, drive: "direct", gear_ratio: 1.0, gear_eta_water: 1.0, gear_eta_air: 1.0, gearbox_mass: 0.0, servo_mass: 0.0 });
-  if (drive === "geared") {
-    if (refit.hull === "none") throw new Error("Her unchanged drone has no water drive.");
-    return Object.freeze({ ...refit, ...GEARED });
-  }
-  throw new RangeError(`Unknown drive: ${drive} (expected 'direct' or 'geared')`);
+  const plain = { gear_ratio: 1.0, gear_eta_water: 1.0, gear_eta_air: 1.0, gearbox_mass: 0.0, servo_mass: 0.0 };
+  if (drive === "direct") return Object.freeze({ ...refit, drive: "direct", ...plain, coaxial: false });
+  if ((drive === "geared" || drive === "coaxial") && refit.hull === "none") throw new Error("Her unchanged drone has no water drive.");
+  if (drive === "geared") return Object.freeze({ ...refit, coaxial: false, ...GEARED });
+  if (drive === "coaxial") return Object.freeze({ ...refit, drive: "coaxial", ...plain, coaxial: true });
+  throw new RangeError(`Unknown drive: ${drive} (expected 'direct', 'geared' or 'coaxial')`);
+}
+// Her parameters with 8 branches (W22): each arm carries two of her motor + prop + ESC + sink
+// branches, one over the other (the Rutgers Naviator's X8); her model's branches stay symmetric
+export const naviatorParams = (P) => ({ ...P, system: { ...P.system, n_motors: 8, n_escs: 8, n_fans: 8, n_heatsinks: 8 } });
+export const branchParams = (P, refit) => (refit?.coaxial ? naviatorParams(P) : P);
+// Momentum theory, one rotor in axial flow (W22): T v_i, v_i = -V/2 + sqrt((V/2)^2 + T/(2 rho A)) [W]
+export function inducedPowerIdeal(thrust, rho, D, speed = 0.0) {
+  if (!(thrust > 0)) return 0.0;
+  const A = (Math.PI * D ** 2) / 4, V = Math.max(0, speed);
+  return thrust * (-V / 2 + Math.sqrt((V / 2) ** 2 + thrust / (2 * rho * A)));
 }
 export const REFITS = Object.freeze({
   filled: Object.freeze(makeRefit({ name: "refit, filled potting" })),
@@ -147,6 +161,8 @@ export const REFITS = Object.freeze({
 });
 // the standard kit on the geared drive (the Python's REFIT_GEARED)
 export const REFIT_GEARED = withDrive(makeRefit({ name: "refit, geared drive" }), "geared");
+// the standard kit in the Naviator layout (the Python's REFIT_NAVIATOR; with naviatorParams)
+export const REFIT_NAVIATOR = withDrive(makeRefit({ name: "refit, Naviator layout (8 rotors)" }), "coaxial");
 
 // The parameters as the water props see them (W21): her parameters with the
 // water props' diameter, when the refit fits geometrically similar props of
@@ -382,12 +398,17 @@ function propSpeed(thrust, rho, D, ct, advance, j0) {
 export function maxWaterThrust(P = makeParams(), circuit = CIRCUIT, { speed = 0.0, refit = null, Tm = null, sea = DUBAI } = {}) {
   const rho = seaRho(sea), prop = propellerCoefficients(P), D = waterPropParams(P, refit).system.propeller_diameter;   // W21
   const ct = circuit.ct_factor * prop.CT, G = refit ? refit.gear_ratio : 1.0, eta = refit ? refit.gear_eta_water : 1.0;
+  const kappa = refit?.coaxial ? refit.kappa_int : 1.0;
   const Kt = torqueConstant(P.motor), T_m = Tm ?? P.motor.temp_limit;
   const R = circuit.resistance * (1 + circuit.temp_coefficient * (T_m - circuit.reference_temp));
   const V = Math.max(0, speed), Vb = P.battery.voltage;
   const ok = (n) => {
     const J = V / (n * D);
-    const Q = prop.CQ * (1 - (circuit.cq_drop * Math.min(J, circuit.j_zero)) / circuit.j_zero) * rho * n ** 2 * D ** 5;
+    let Q = prop.CQ * (1 - (circuit.cq_drop * Math.min(J, circuit.j_zero)) / circuit.j_zero) * rho * n ** 2 * D ** 5;
+    if (kappa !== 1.0) {   // W22: the coaxial pair's extra induced power, as torque on this rotor
+      const T = Math.max(0, ct * rho * n ** 2 * D ** 4 * (1 - J / circuit.j_zero));
+      Q += ((kappa - 1.0) * inducedPowerIdeal(T, rho, D, V)) / (2 * Math.PI * n);
+    }
     const I = Q / (G * eta * Kt) + circuit.no_load_current;
     return I <= circuit.max_current && 2 * Math.PI * n * G * Kt + I * R <= Vb;
   };
@@ -407,7 +428,7 @@ export function maxWaterThrust(P = makeParams(), circuit = CIRCUIT, { speed = 0.
 // ESC loss ∝ I^2 (W13); torque control down to ~50 rpm assumed (W7).
 // Throws above the continuous current (no extrapolation, like propulsion()).
 export function propellerOperatingPoint(thrust, rho, T_m, P, circuit = CIRCUIT, prop = propellerCoefficients(P),
-  cal = continuityCalibration(P, circuit), { speed = 0.0, gear_ratio = 1.0, gear_eta = 1.0 } = {}) {
+  cal = continuityCalibration(P, circuit), { speed = 0.0, gear_ratio = 1.0, gear_eta = 1.0, kappa_int = 1.0 } = {}) {
   if (thrust < 0) throw new RangeError("Thrust demand must be a magnitude (>= 0).");
   const { system, motor, battery } = P;
   const D = system.propeller_diameter;
@@ -417,7 +438,10 @@ export function propellerOperatingPoint(thrust, rho, T_m, P, circuit = CIRCUIT, 
   const J = driven ? Math.max(0, speed) / (n * D) : 0.0;
   const omega = 2 * Math.PI * n;
   const Kt = torqueConstant(motor);
-  const Q = prop.CQ * (1 - (circuit.cq_drop * J) / circuit.j_zero) * rho * n ** 2 * D ** 5;
+  let Q = prop.CQ * (1 - (circuit.cq_drop * J) / circuit.j_zero) * rho * n ** 2 * D ** 5;
+  // W22: in a coaxial pair each rotor needs (kappa_int - 1) more of its ideal induced power, as torque
+  const p_int = driven ? (kappa_int - 1.0) * inducedPowerIdeal(thrust, rho, D, speed) : 0.0;
+  if (driven) Q += p_int / omega;
   const Qm = Q / (gear_ratio * gear_eta), omega_m = omega * gear_ratio;
   const I_m = Qm / Kt + (driven ? circuit.no_load_current : 0.0);
   if (I_m > circuit.max_current + 1e-9) {
@@ -433,6 +457,7 @@ export function propellerOperatingPoint(thrust, rho, T_m, P, circuit = CIRCUIT, 
     motor_heat_W: q_m, esc_heat_W: q_e, branch_power_W: shaft + q_m + q_e, duty: (V_emf + I_m * R) / battery.voltage,
     electrical_rpm: 60 * n * gear_ratio * circuit.pole_pairs, tip_speed: Math.PI * D * n,
     advance_ratio: J, motor_rpm: 60 * n * gear_ratio, gear_loss_W: shaft - Q * omega, prop_W: Q * omega,
+    interference_W: p_int,
   };
 }
 
@@ -545,7 +570,7 @@ function newKeys(medium, Tme, Tse, Ts, R_seal, sm, lm, mm, sh, lh, mh, fm, fs, G
     motor_evaporation_kg_s: mm, sink_sensible_W: sh, sink_latent_W: lh, sink_evaporation_kg_s: mh,
     motor_film_kg: fm, sink_film_kg: fs, phase_current_A: NaN, torque_Nm: NaN, back_emf_V: NaN, duty: NaN,
     cavitation_number: NaN, swim_speed_m_s: 0.0, sink_conductance_W_K: NaN, advance_ratio: NaN, motor_rpm: NaN,
-    gear_loss_W: 0.0, ...extra,
+    gear_loss_W: 0.0, interference_W: 0.0, ...extra,
   };
 }
 
@@ -556,30 +581,52 @@ const motorArea = (motor) => (motor.convection_model === "cylinder" ? motorSurfa
 // the geared drive's direct path (W20): P(thr_eff) = P(thr) / eta_air (her
 // ESC and motor efficiencies unchanged). Direct drive: unchanged. Above
 // her table the thrust is not available: throws.
-export function gearedAirThrottle(throttle, refit, system = makeParams().system) {
-  if (throttle === MOTORS_STOPPED || refit.gear_eta_air >= 1.0) return throttle;
-  const target = propulsion(throttle, system).power / refit.gear_eta_air;
-  if (target > POWER_DATA[POWER_DATA.length - 1] + 1e-9) throw new RangeError("That thrust is beyond her motor data through the gearbox.");
+// W22 in air: the electrical power a rotor of a coaxial pair needs on top of her table's, for the
+// same thrust: (kappa_int - 1) times its ideal induced power (hover form), through her ESC and
+// motor efficiencies [W]; 0 for a single-rotor layout
+export function coaxAirExtra(thrust, refit, system = makeParams().system, eff = makeParams()) {
+  if (!refit?.coaxial) return 0.0;
+  return ((refit.kappa_int - 1.0) * inducedPowerIdeal(thrust, system.air_density, system.propeller_diameter)) / (eff.esc.efficiency * eff.motor.efficiency);
+}
+// (and in a coaxial pair, plus coaxAirExtra: W22)
+export function gearedAirThrottle(throttle, refit, system = makeParams().system, eff = makeParams()) {
+  if (throttle === MOTORS_STOPPED || (refit.gear_eta_air >= 1.0 && !refit.coaxial)) return throttle;
+  const p = propulsion(throttle, system);
+  const target = (p.power + coaxAirExtra(p.thrust, refit, system, eff)) / refit.gear_eta_air;
+  if (target > POWER_DATA[POWER_DATA.length - 1] + 1e-9) throw new RangeError("That thrust is beyond her motor data through the gearbox or the coaxial pair.");
   return interp(target, POWER_DATA, THROTTLE_DATA);
 }
-// Her throttle whose thrust the geared drive can still give at full power (W20)
-export const gearedMaxThrottle = (refit) => (refit.gear_eta_air >= 1.0 ? THROTTLE_DATA[THROTTLE_DATA.length - 1]
-  : interp(POWER_DATA[POWER_DATA.length - 1] * refit.gear_eta_air, POWER_DATA, THROTTLE_DATA));
+// Her throttle whose thrust the drive can still give at full power (W20, W22)
+export function gearedMaxThrottle(refit, system = makeParams().system, eff = makeParams()) {
+  const top = THROTTLE_DATA[THROTTLE_DATA.length - 1], pMax = POWER_DATA[POWER_DATA.length - 1];
+  if (refit.gear_eta_air >= 1.0 && !refit.coaxial) return top;
+  if (!refit.coaxial) return interp(pMax * refit.gear_eta_air, POWER_DATA, THROTTLE_DATA);
+  const need = (thr) => { const p = propulsion(thr, system); return (p.power + coaxAirExtra(p.thrust, refit, system, eff)) / refit.gear_eta_air; };
+  if (need(top) <= pMax) return top;
+  let lo = THROTTLE_DATA[0], hi = top;
+  for (let k = 0; k < 80; k++) { const m = 0.5 * (lo + hi); if (need(m) <= pMax) lo = m; else hi = m; }
+  return lo;
+}
 
 function ratesAir(y, throttle, cfg, system, rh) {
   const { P, refit, sea, control, R_seal } = cfg;
   const { fan, heatsink } = P;
   const ctrl = refit.fans ? control : PASSIVE;
   const Ta = system.ambient_temp;
-  const thrEff = gearedAirThrottle(throttle, refit, system);
+  const thrEff = gearedAirThrottle(throttle, refit, system, P);
   let r = rates(y, thrEff, ctrl, P, { ambient: Ta });
-  let gearLoss = 0.0;
+  let gearLoss = 0.0, interference = 0.0;
   if (thrEff !== throttle) {
     // her rates at the motor's real power; the thrust and rpm are the prop's
     // (the gear loss leaves at the gearbox to the air with the shaft work;
-    // her motor convection is taken at the effective point: W20)
+    // her motor convection is taken at the effective point: W20); a coaxial
+    // pair's interference power (W22) leaves in the wake, also with the shaft work
     const p0 = propulsion(throttle, system);
-    gearLoss = system.n_motors * (r.branch_power_W - p0.power) * P.esc.efficiency * P.motor.efficiency;
+    const shaftExtra = system.n_motors * (r.branch_power_W - p0.power) * P.esc.efficiency * P.motor.efficiency;
+    // (split for the record only: no gearbox, all of it interference; no pair, all of it gear loss)
+    interference = refit.gear_eta_air >= 1.0 ? shaftExtra : !refit.coaxial ? 0.0
+      : system.n_motors * coaxAirExtra(p0.thrust, refit, system, P) * P.esc.efficiency * P.motor.efficiency;
+    gearLoss = refit.gear_eta_air < 1.0 ? shaftExtra - interference : 0.0;
     r = { ...r, throttle, thrust_N: p0.thrust, rpm: p0.rpm };
   }
   const [Tb, , Tm, Th] = y;
@@ -607,6 +654,7 @@ function ratesAir(y, throttle, cfg, system, rh) {
     ...newKeys("air", Ta, Ta, m.Ts, R_seal, m.sens, m.lat, m.mdot, r.sink_rejection_W, lat_h, mdot_h, film_m, film_s,
       cfg.G_batt_air, R_seal === 0 ? G_her : 1 / (R_seal + 1 / G_her)),
     gear_loss_W: gearLoss,
+    interference_W: interference,
   };
 }
 
@@ -619,7 +667,7 @@ function ratesWater(y, input, cfg) {
   const Tw = sea.sea_temp;
   const Pw = waterPropParams(P, refit);   // W21: the water props' size (her prop coefficients, cfg.prop)
   const op = propellerOperatingPoint(wi.thrust, seaRho(sea), Tm, Pw, circuit, cfg.prop, cfg.cal,
-    { speed: wi.advance ?? wi.speed, gear_ratio: refit.gear_ratio, gear_eta: refit.gear_eta_water });
+    { speed: wi.advance ?? wi.speed, gear_ratio: refit.gear_ratio, gear_eta: refit.gear_eta_water, kappa_int: refit.coaxial ? refit.kappa_int : 1.0 });
   const p = op.branch_power_W;
   const p_prop = system.n_motors * p;
   const I = p_prop / battery.voltage;
@@ -651,6 +699,7 @@ function ratesWater(y, input, cfg) {
         cavitation_number: cavitationNumber(op.rpm, wi.depth, sea, Pw.system), swim_speed_m_s: wi.speed,
         sink_conductance_W_K: sink.conductance,
         advance_ratio: op.advance_ratio, motor_rpm: op.motor_rpm, gear_loss_W: system.n_motors * op.gear_loss_W,
+        interference_W: system.n_motors * op.interference_W,
       }),
   };
 }
@@ -892,7 +941,7 @@ export function steadyWater(input, cfg) {
   const at = (Tm) => { const y = base.slice(); y[2] = Tm; return ratesHybrid(y, "water", wi, cfg); };
   const Tm = bisectIncreasing((T) => { const r = at(T); return r.motor_rejection_W - r.motor_heat_W; }, Tw - 1.0, Tw + 400.0);
   const op = propellerOperatingPoint(wi.thrust, seaRho(sea), Tm, waterPropParams(P, cfg.refit), cfg.circuit, cfg.prop, cfg.cal,
-    { speed: wi.advance ?? wi.speed, gear_ratio: cfg.refit.gear_ratio, gear_eta: cfg.refit.gear_eta_water });
+    { speed: wi.advance ?? wi.speed, gear_ratio: cfg.refit.gear_ratio, gear_eta: cfg.refit.gear_eta_water, kappa_int: cfg.refit.coaxial ? cfg.refit.kappa_int : 1.0 });
   const q_e = op.esc_heat_W;
   const Th = bisectIncreasing((T) => sinkConvectionWater(T, wi.speed, sea, P.system, P.heatsink).conductance * (T - Tw) - q_e, Tw, Tw + 400.0);
   const r = at(Tm);
@@ -984,7 +1033,7 @@ export function hoverThrottle(mass, system = makeParams().system) {
 
 // Maximum published static thrust over weight (through the geared drive's direct path, W20)
 export const thrustToWeight = (mass, system = makeParams().system, refit = null) =>
-  (system.n_motors * (refit ? interp(gearedMaxThrottle(refit), THROTTLE_DATA, THRUST_DATA) : THRUST_DATA[THRUST_DATA.length - 1])
+  (system.n_motors * (refit ? interp(gearedMaxThrottle(refit, system), THROTTLE_DATA, THRUST_DATA) : THRUST_DATA[THRUST_DATA.length - 1])
     * system.newtons_per_kgf) / (mass * system.gravity);
 
 export function spinUpTorque(rpm, sea = DUBAI, P = makeParams()) {

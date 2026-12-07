@@ -27,7 +27,7 @@ import { aircraftMass } from "../physics/params.js";
 import { MOTORS_STOPPED } from "../physics/thermal.js";
 import { stepFlight } from "../physics/flight.js";
 import {
-  REFITS, withDrive, DUBAI as GULF, makeAquaticModel, initialHybridState, stepHybrid, ratesHybrid, seaRho, energyResidual as hybridResidual,
+  REFITS, withDrive, naviatorParams, DUBAI as GULF, makeAquaticModel, initialHybridState, stepHybrid, ratesHybrid, seaRho, energyResidual as hybridResidual,
   steadyWater, airInput, caveAir,
 } from "../physics/aquatic.js";
 import { SWIM, makeSwim, swimBody, stepSwim, submergedFraction, propDepth, motorsCanSwimTilted, entryShock, tmaxAt } from "../physics/swim.js";
@@ -49,6 +49,8 @@ export class HybridDroneSim extends DroneSim {
     this.refitName = refit;
     this.drive = drive;
     this.refit = withDrive(REFITS[refit], drive);   // R5b: her props on the motors, or the two-speed gearbox (W20)
+    // the Naviator layout (W22): eight of her branches, a coaxial pair on each arm
+    if (this.refit.coaxial) this.P = naviatorParams(this.P);
     this.sea = sea;
     this.podAboard = this.refit.pod;
     this.cfg = makeAquaticModel({ P: this.P, refit: this.refit, sea, control: this.control });
@@ -56,7 +58,7 @@ export class HybridDroneSim extends DroneSim {
     this.y = this.h.y;
     this.swim = makeSwim({ P: this.P, refit: this.refit, sea });
     // flight.js reads the mass through aircraftMass(P): a copy whose payload makes the refit's mass
-    this.Pf = { ...this.P, system: { ...this.P.system, drive_eta: this.refit.gear_eta_air } };
+    this.Pf = { ...this.P, system: { ...this.P.system, drive_eta: this.refit.gear_eta_air, coax_kappa: this.refit.coaxial ? this.refit.kappa_int : 1 } };
     this.mode = "air";            // which motion model runs: "air" (flight.js) or "water" (swim.js)
     this.medium = "air";          // where the thermal model is: air / water / surface
     this.fill = 0;                // ballast tank, 0 blown .. 1 full (take off blown: no water to lift)

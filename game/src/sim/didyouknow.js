@@ -21,7 +21,7 @@ import { hoverPoint } from "./explain.js";
 import { prewarmState } from "./session.js";
 import { designParams, checkDesign, BASELINE_DESIGN } from "./design.js";
 import { flightPayload } from "./missions.js";
-import { REFITS, withDrive, makeAquaticModel, dubaiParams, simulateHybrid, refitMass, hoverThrottle as aquaticHover, waterInput } from "../physics/aquatic.js";
+import { REFITS, withDrive, makeAquaticModel, dubaiParams, simulateHybrid, refitMass, hoverThrottle as aquaticHover, waterInput, branchParams } from "../physics/aquatic.js";
 import { makeSwim, SWIM, tmaxAt } from "../physics/swim.js";
 import { driveFacts, MURRE } from "./refit.js";
 import { waterFacts } from "./quiz.js";
@@ -327,7 +327,7 @@ LEVELS["deep-dive"] = (m) => {
     // 9 July 2026). The murre: 1.6 m/s (Lovvorn et al. 2004). The two
     // drives: the swim model (sim/refit.js driveFacts).
     (() => {
-      const d = driveFacts("direct", { ambient: m.ambient }), g = driveFacts("geared", { ambient: m.ambient });
+      const d = driveFacts("direct", { ambient: m.ambient }), g = driveFacts("geared", { ambient: m.ambient }), c = driveFacts("coaxial", { ambient: m.ambient });
       return card("bird-drones", "Drones that dive like birds",
         `Seabirds fly and swim on the same wings. Imperial's AquaMAV folds its wings to dive like a gannet; MIT's robo-puffin swims, then leaps out to fly.`,
         { value: "24", unit: "m/s", label: "a gannet hitting the water, wings folded" },
@@ -335,9 +335,10 @@ LEVELS["deep-dive"] = (m) => {
           { label: "Murre", value: MURRE.swim, tone: "hot", sub: "seabird, 1 kg" },
           { label: "Robo-puffin", value: 1.0, tone: "air", sub: "MIT, under 0.3 kg" },
           { label: "Gearbox drone", value: g.topSpeed, tone: "air", sub: `${fmt.one(g.topSpeed)} m/s` },
+          { label: "Eight-rotor drone", value: c.topSpeed, tone: "air", sub: `${fmt.one(c.topSpeed)} m/s` },
           { label: "Same-prop drone", value: d.topSpeed, tone: "air", sub: `${fmt.one(d.topSpeed)} m/s` },
         ], caption: "Top swim speed" },
-        { murre: MURRE.swim, geared: g.topSpeed, direct: d.topSpeed });
+        { murre: MURRE.swim, geared: g.topSpeed, coaxial: c.topSpeed, direct: d.topSpeed });
     })(),
   ];
 };
@@ -351,7 +352,8 @@ LEVELS["deep-dive"] = (m) => {
 // than one standing still (the advance ratio, W19). Every number is the
 // swim model's, for the drone flown (her props, or the 5:1 water gear).
 export function slowWaterFacts({ drive = "direct" } = {}) {
-  const sw = makeSwim({ P: dubaiParams(), refit: withDrive(REFITS.filled, drive) });
+  const refit = withDrive(REFITS.filled, drive);
+  const sw = makeSwim({ P: branchParams(dubaiParams(), refit), refit });   // the Naviator: 8 motors (W22)
   const v = sw.maxSpeed, cdA = SWIM.cdAVertical, rhoA = sw.P.system.air_density;
   const drag = (rho, u) => 0.5 * rho * cdA * u * u;
   return {

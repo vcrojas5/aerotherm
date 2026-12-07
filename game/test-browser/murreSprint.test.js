@@ -66,7 +66,7 @@ describe("Murre Sprint (the challenge)", { skip: SKIP, timeout: 5 * 60 * 1000 },
     let stats = await text(page, ".msr-stats");
     assert.match(stats, /2\.17 m\/s/, "6 in direct: top 2.17 m/s");
     assert.match(stats, /53 %/, "6 in props: 53 % prop efficiency");
-    assert.match(await text(page, ".msr-verdict"), /can catch the murre/);
+    assert.match(await text(page, ".msr-verdict"), /faster than the bird: 2\.17 m\/s against 1\.6 m\/s/);
     // her props, direct: cannot catch it
     await page.click('.msr [data-prop="15"]');
     s = await view(page, (v) => v.setup);
@@ -120,18 +120,22 @@ describe("Murre Sprint (the challenge)", { skip: SKIP, timeout: 5 * 60 * 1000 },
       const d = g.getImageData(0, 0, 64, 40).data; const seen = new Set(); for (let i = 0; i < d.length; i += 4) seen.add(`${d[i] >> 4},${d[i + 1] >> 4},${d[i + 2] >> 4}`); return seen.size;
     });
     assert.ok(drawn > 8, `the race scene has ${drawn} colours`);
-    // F: four times faster
-    await page.keyboard.press("f");
+    // Z: six times faster, as the Atlantis dive; the tag says so
+    await page.keyboard.press("z");
     await new Promise((r) => setTimeout(r, 1000));
     const t2 = await view(page, (v) => v.race.t);
-    assert.ok(t2 - t1 > 2.5, `x4: ${t2 - t1} s of race in ~1 s`);
+    assert.ok(t2 - t1 > 4, `x6: ${t2 - t1} s of race in ~1 s`);
+    assert.match(await text(page, ".msr-ff"), /×6 faster than real/);
     // finish it: the results are the race's own result
     await view(page, (v) => v.finishNow());
     await page.waitForFunction(() => window.__aerotherm.screens.sprintView.phase === "results", { timeout: 30000 });
     const r = await view(page, (v) => v.result);
     assert.ok(r.finished && Math.abs(r.time - 25.20) < 0.01, `6 in direct: ${r.time} s`);
     const head = await text(page, ".msr-res-head");
-    assert.match(head, new RegExp(`beat the murre by ${(31.25 - r.time).toFixed(2)} s`));
+    assert.match(head, new RegExp(`beat the cruising murre by ${(31.25 - r.time).toFixed(2)} s`));
+    // the headline is the power: it only beats the bird by burning 23x the bird's 27 W
+    assert.match(head, /only beats the bird by burning 23× its power: 633 W .* 27 W/);
+    assert.match(await text(page, ".msr-why3"), /Loon Copter 0\.5 m\/s/);
     assert.match(head, new RegExp(`${(r.energy / 1000).toFixed(1)} kJ`));
     const table = await text(page, ".msr-table");
     for (const s of ["31.25 s", "59.94 s", "30.63 s", "25.20 s"]) assert.ok(table.includes(s), `${s} in the table`);
@@ -189,6 +193,99 @@ describe("Murre Sprint (the challenge)", { skip: SKIP, timeout: 5 * 60 * 1000 },
     const why = await text(page, ".msr-why3");
     assert.doesNotMatch(why, /NaN|undefined|Infinity/);
     assert.equal((await page.evaluate(() => window.__aerotherm.progress.best("murre-sprint"))).stars, 1);
+    assert.deepEqual(page.errors, []);
+    await page.close();
+  });
+
+  // ---------------------------------------------------------------- the bugs players hit (all with real keys and clicks)
+  // A display faster than the race's 120 Hz step (here 240 Hz, the rAF clock
+  // advanced 4.17 ms a frame): the first frame of a race comes before its
+  // first step. That frame used to throw (the state had no rotor axis yet)
+  // and the throw stopped the frame loop: "Race again" froze, R did nothing.
+  test("on a 240 Hz display: start, Race again and R all run; Z is x6; F is left to full screen", async () => {
+    const page = await h.page({ width: 1280, height: 800, storage: {} });
+    await page.evaluate(() => {
+      const raf = window.requestAnimationFrame.bind(window); let t = performance.now();
+      window.requestAnimationFrame = (cb) => raf(() => cb((t += 1000 / 240)));
+    });
+    await unlocked(page);
+    await page.click('#screen .rm-challenge [data-a="sprint"]');
+    await page.waitForSelector(".msr .dsel-card");
+    const clock = () => view(page, (v) => v.race?.t ?? null);
+    const runs = async (what) => {
+      const a = await clock(); await new Promise((r) => setTimeout(r, 600)); const b = await clock();
+      assert.ok(b > a + 0.05, `${what}: the race clock ${a} -> ${b}`);
+    };
+    await page.click('.msr [data-a="race"]');
+    await runs("first race");
+    // R restarts: back near 0, and running
+    await new Promise((r) => setTimeout(r, 400));
+    const before = await clock();
+    await page.keyboard.press("r");
+    assert.ok((await clock()) < before, "R put the clock back");
+    await runs("after R");
+    // F is not fast-forward here (it is the game's full screen key)
+    const tF = await clock();
+    await page.keyboard.press("f");
+    await new Promise((r) => setTimeout(r, 500));
+    const dF = (await clock()) - tF;
+    assert.ok(dF < 1.0, `F did not speed the race up (${dF} s in 0.5 s)`);
+    if (await page.evaluate(() => !!document.fullscreenElement)) await page.evaluate(() => document.exitFullscreen());
+    await runs("after F");
+    // Z twice: x6, then real speed
+    await page.keyboard.press("z");
+    assert.match(await text(page, ".msr-ff"), /×6/);
+    await page.keyboard.press("z");
+    await new Promise((r) => setTimeout(r, 100));
+    assert.match(await text(page, ".msr-ff"), /Real speed/);
+    // to the results, then Race again: it runs and draws
+    await view(page, (v) => v.finishNow());
+    await page.waitForFunction(() => window.__aerotherm.screens.sprintView.phase === "results", { timeout: 30000 });
+    await page.click('.msr [data-a="again"]');
+    await page.waitForSelector(".msr-stage canvas");
+    await runs("race again");
+    const frames = await page.$eval(".msr-stage canvas", async (c) => {
+      const shot = () => { const t = document.createElement("canvas"); t.width = 48; t.height = 30; const g = t.getContext("2d"); g.drawImage(c, 0, 0, 48, 30); return [...g.getImageData(0, 0, 48, 30).data].join(","); };
+      const a = shot(); await new Promise((r) => setTimeout(r, 500)); return [a, shot()];
+    });
+    assert.notEqual(frames[0], frames[1], "the race again picture moves");
+    // and Enter on the results is Race again too
+    await view(page, (v) => v.finishNow());
+    await page.waitForFunction(() => window.__aerotherm.screens.sprintView.phase === "results", { timeout: 30000 });
+    await page.keyboard.press("Enter");
+    await runs("Enter on the results");
+    assert.deepEqual(page.errors, []);
+    await page.close();
+  });
+
+  test("the sprinting murre: 2.18 m/s; the bird wins against the 6 in props, the power headline says the drone cannot reach it", async () => {
+    const page = await h.page({ width: 1280, height: 800, storage: {} });
+    await unlocked(page);
+    await page.click('#screen .rm-challenge [data-a="sprint"]');
+    await page.waitForSelector(".msr .dsel-card");
+    await page.click('.msr [data-entrant="water-props"]');
+    await page.click('.msr [data-bird="sprint"]');
+    assert.equal(await page.$eval('.msr [data-bird="sprint"]', (b) => b.getAttribute("aria-checked")), "true");
+    assert.match(await text(page, ".dsel-head"), /2\.18 m\/s \(sprint: common guillemot, captive\)/);
+    assert.match(await text(page, ".msr-verdict"), /cannot catch the murre \(2\.18 m\/s\)/);
+    // the knob is kept when an entrant is picked
+    await page.click('.msr [data-entrant="gearbox"]');
+    assert.equal((await view(page, (v) => v.setup)).bird, "sprint");
+    await page.click('.msr [data-entrant="water-props"]');
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(".msr-stage canvas");
+    assert.match(await text(page, ".msr-lanes"), /Murre · sprint/);
+    await view(page, (v) => v.finishNow());
+    await page.waitForFunction(() => window.__aerotherm.screens.sprintView.phase === "results", { timeout: 30000 });
+    const head = await text(page, ".msr-res-head");
+    assert.match(head, /murre wins by 2\.26 s/);
+    assert.match(head, /cannot even reach the bird's 2\.18 m\/s/);
+    assert.match(head, /estimated/);
+    assert.match(await text(page, ".msr-table"), /22\.94 s/);
+    // the stars are still the cruising murre's (the drone's time beats 31.25 s)
+    assert.equal(await page.$$eval(".msr-stars li.got", (l) => l.length), 2);
+    const f = await fits(page);
+    assert.ok(f.scroll <= 0 && f.wide <= 0, JSON.stringify(f));
     assert.deepEqual(page.errors, []);
     await page.close();
   });

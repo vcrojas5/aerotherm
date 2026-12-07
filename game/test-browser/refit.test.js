@@ -139,7 +139,7 @@ describe("waterproof refit step", { skip: SKIP, timeout: 6 * 60 * 1000 }, () => 
 
     await refitByHand(page);
     const look = await rv(page, (r) => r.look);
-    assert.deepEqual({ ...look, potting: undefined }, { shell: false, props: 0, openMotors: 0, fans: 0, hull: "acrylic", ip68: false, potted: 4, potting: undefined, tank: true, gearboxes: 4, pod: true, batteryInHull: true, escsInHull: true });
+    assert.deepEqual({ ...look, potting: undefined }, { shell: false, props: 0, openMotors: 0, fans: 0, hull: "acrylic", ip68: false, potted: 4, potting: undefined, tank: true, gearboxes: 4, lowerRotors: 0, pod: true, batteryInHull: true, escsInHull: true });
     assert.deepEqual(await go(), { disabled: false, lock: "" });
     // the sealed panel: the finished mass in its tiles (the build sheet's bars give way to the test flight)
     // (the gearbox drive: her 7.08 kg refit plus 4 x 85 g of gearbox and servo)

@@ -33,6 +33,18 @@ function flySample(seconds) {
     }
     return any ? { left: Math.max(0, l), right: Math.min(W, r), top: Math.max(0, t), bottom: Math.min(H, b) } : null;
   };
+  // the answer marks alone (each ring's centre and the letter under it): what the strip, the card
+  // shrunk when the rings fill the view, must never cover
+  const markBoxes = (g) => {
+    const out = [];
+    for (const ring of g.rings) for (const [y, pad] of [[ring.y, 22], [ring.y - 6.6, 18]]) {
+      const v = new V(ring.x, y, ring.z).project(cam);
+      if (v.z > 1 || v.z < -1) continue;
+      const px = (v.x + 1) / 2 * W, py = (1 - v.y) / 2 * H;
+      out.push({ left: px - pad, right: px + pad, top: py - pad, bottom: py + pad });
+    }
+    return out;
+  };
   const out = window.__dv ?? (window.__dv = { cards: {}, ringHits: [], labels: new Set(), camInRock: 0, frames: 0, ff: 0, ffFrames: 0, ffText: "", ffBeforeFirstGate: 0, ffInAir: 0, ffInQuiz: 0 });
   for (let t = 0; t < seconds && A.game.state === "play"; t += 0.2) {
     if (out.slowOpen) { out.slowOpen = false; }
@@ -53,8 +65,10 @@ function flySample(seconds) {
     const g = s.nextGate, card = vis(document.querySelector("#hud .panel.quiz"));
     if (g && g.quiz !== undefined && card) {
       out.cards[g.index] = (out.cards[g.index] ?? 0) + 1;
-      const box = ringBox(g);
-      if (box && area(box, card) > 1) out.ringHits.push({ gate: g.index, card: [card.left, card.top, card.right, card.bottom].map(Math.round), box: [box.left, box.top, box.right, box.bottom].map(Math.round) });
+      // the full card stays off the rings; the strip (rings filling the view) off their answer marks
+      const mini = document.querySelector("#hud .panel.quiz").classList.contains("mini");
+      const boxes = mini ? markBoxes(g) : [ringBox(g)].filter(Boolean);
+      for (const box of boxes) if (area(box, card) > 1) out.ringHits.push({ gate: g.index, mini, card: [card.left, card.top, card.right, card.bottom].map(Math.round), box: [box.left, box.top, box.right, box.bottom].map(Math.round) });
     }
   }
   const card = document.querySelector(".dyk .dyk-next");
@@ -104,6 +118,24 @@ describe("The water level in Chrome", { skip: SKIP, timeout: 20 * 60 * 1000 }, (
     // the kit the hangar passes is the one flown
     await start(page, { refit: "aluminium" });
     assert.equal(await page.evaluate(() => window.__aerotherm.game.session.player.refitName), "aluminium");
+    assert.deepEqual(page.errors, []);
+    await page.close();
+  });
+
+  test("hovering a few metres from a quiz ring (the rings fill the view), the question stays on screen as a strip", async () => {
+    // (reported: a slow drone hovering by gate 2 never saw its question: the card stepped aside for good)
+    const page = await h.page({ width: 1440, height: 900 });
+    await page.evaluate(() => { const A = window.__aerotherm; A.setCutscenes(false); A.setIntros(false); A.setSlowCard(false); A.beginFlight(A.missionById("deep-dive"), { refit: "filled", drive: "direct" }); });
+    await page.waitForFunction(() => window.__aerotherm.game.state === "play");
+    await page.evaluate(() => { window.__aerotherm.advance(2.5); window.__aerotherm.divePilot(true, { seed: 7919 }); });
+    let d = 99;
+    for (let i = 0; i < 2000 && d >= 6; i++) d = await page.evaluate(() => { const A = window.__aerotherm, s = A.game.session; A.advance(0.1); const g = s.nextGate, p = s.player.flight.pos; return g?.index === 1 ? Math.hypot(g.center.x - p.x, g.center.z - p.z) : 99; });
+    assert.ok(d < 6, `reached gate 2: ${d} m`);
+    await page.evaluate(() => { window.__aerotherm.divePilot(false); window.__aerotherm.advance(3); });
+    const q = await page.evaluate(() => { const e = document.querySelector("#hud .panel.quiz"); return { hidden: e.hidden, mini: e.classList.contains("mini"), text: e.textContent }; });
+    assert.equal(q.hidden, false, "the question is on screen");
+    assert.match(q.text, /motor current/i);
+    assert.equal((q.text.match(/[ABC]/g) ?? []).length >= 3, true, "and its three answers");
     assert.deepEqual(page.errors, []);
     await page.close();
   });

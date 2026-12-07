@@ -24,7 +24,7 @@ import { quizLead, QUIZ_CUE } from "../src/ui/quizCue.js";
 import { slowWaterCard, slowWaterFacts } from "../src/sim/didyouknow.js";
 import { makeSwim, SWIM, tmaxAt } from "../src/physics/swim.js";
 import { DivePilot } from "../src/sim/divePilot.js";
-import { REFITS, DUBAI, refitMass, seaRho, makeAquaticModel, dubaiParams, simulateHybrid, hoverThrottle, withDrive } from "../src/physics/aquatic.js";
+import { REFITS, DUBAI, refitMass, seaRho, makeAquaticModel, dubaiParams, simulateHybrid, hoverThrottle, withDrive, branchParams } from "../src/physics/aquatic.js";
 import { makeParams } from "../src/physics/params.js";
 import { motorsCanSwim } from "../src/physics/swim.js";
 
@@ -220,9 +220,14 @@ test("the air pocket: the drone surfaces in it, its air is the cave's (33 °C, s
 const MEASURED = {
   direct: { quick: [310, 335], sloppy: [330, 390], wall: [175, 260], par: 340 },
   geared: { quick: [185, 228], sloppy: [210, 305], wall: [120, 245], par: 230 },
+  // the Naviator's eight rotors (W22; measured 2026-12-06): quick 298-310, sloppy 338-346, wall 176-215
+  coaxial: { quick: [285, 318], sloppy: [320, 375], wall: [160, 245], par: 320 },
 };
-test("keyboard pilots: quick and sloppy rescue the diver on every seed, on either drive; the quick one barely touches rock", () => {
-  for (const drive of ["direct", "geared"]) for (const [name, style] of Object.entries(STYLES)) for (const seed of SEEDS) {
+// a motor's peak on the level: hottest on the air leg and swimming flat out; the Naviator's eight
+// share the load, so each runs cooler (measured 51.5-52.4 °C)
+const MOTOR_PEAK = { direct: [52, 62, 68.5], geared: [52, 62, 68.5], coaxial: [47, 57, 60] };
+test("keyboard pilots: quick and sloppy rescue the diver on every seed, on every drive; the quick one barely touches rock", () => {
+  for (const drive of ["direct", "geared", "coaxial"]) for (const [name, style] of Object.entries(STYLES)) for (const seed of SEEDS) {
     const r = kbRun(M, { ...style, seed, drive }), at = `${drive}/${name}/${seed}`;
     assert.equal(r.status, "delivered", `${at}: ${JSON.stringify(r.failure)}`);
     assert.equal(r.dive.drive, drive);
@@ -237,8 +242,8 @@ test("keyboard pilots: quick and sloppy rescue the diver on every seed, on eithe
     assert.ok(r.wall > wlo && r.wall < whi && r.wall < r.time - 50, `${at}: wall ${r.wall} s`);
     // the time star (the drive's par) is the quick pilot's; a sloppy one may miss it
     if (name === "quick") assert.ok(r.stars[2].earned, `${at}: ${r.time} s over the par ${r.par}`);
-    // the motors run hottest on the air leg and swimming flat out: 52-62 °C (sloppy, up to 68)
-    assert.ok(peak(r, "Motor") > 52 && peak(r, "Motor") < (name === "quick" ? 62 : 68.5), `${at}: motor ${peak(r, "Motor")}`);
+    const [mlo, mq, ms] = MOTOR_PEAK[drive];
+    assert.ok(peak(r, "Motor") > mlo && peak(r, "Motor") < (name === "quick" ? mq : ms), `${at}: motor ${peak(r, "Motor")}`);
     assert.ok(r.stars[0].earned && r.stars[1].earned, `${at}`);
   }
 });
@@ -440,13 +445,16 @@ test("fast-forward changes only the playback: the same steps give the same fligh
 });
 
 test("the slow-water card: its numbers are the swim model's (top speed, drag = all the props give there, density ratio), for each drive", () => {
-  for (const [drive, v0, drag0] of [["direct", 0.885, 40.1], ["geared", 1.756, 157.9]]) {
-    const f = slowWaterFacts({ drive }), sw = makeSwim({ P: dubaiParams(), refit: withDrive(REFITS.filled, drive) });
+  for (const [drive, v0, drag0] of [["direct", 0.885, 40.1], ["geared", 1.756, 157.9], ["coaxial", 0.965, 47.7]]) {
+    const r = withDrive(REFITS.filled, drive), f = slowWaterFacts({ drive }), sw = makeSwim({ P: branchParams(dubaiParams(), r), refit: r });
+    assert.equal(f.n, drive === "coaxial" ? 8 : 4);
     // re-derived: at the top speed along the rotor axis the drag takes every newton the props give there (W19)
     assert.ok(Math.abs(f.v - sw.maxSpeed) < 1e-12 && Math.abs(f.v - v0) < 0.01, `${drive} ${f.v}`);
-    // (the cap is tabulated conservatively, one 5 mm/s step: the props give the drag there, to 2 %)
-    assert.ok(4 * tmaxAt(sw, f.v) >= 0.5 * seaRho(DUBAI) * SWIM.cdAVertical * f.v ** 2 - 1e-9, `${drive}: drag = thrust there`);
-    assert.ok(Math.abs(f.dragWater - drag0) < 0.5 && Math.abs(f.thrust - f.dragWater) < 0.02 * f.dragWater, `${drive} ${f.dragWater} ${f.thrust}`);
+    // (the cap is tabulated conservatively, one 5 mm/s step: the props give at least the drag there, and
+    // over it by no more than the thrust one step on loses: 2 % on four motors, 4 % on the Naviator's eight)
+    assert.ok(sw.n * tmaxAt(sw, f.v) >= 0.5 * seaRho(DUBAI) * SWIM.cdAVertical * f.v ** 2 - 1e-9, `${drive}: drag = thrust there`);
+    const stepDrop = sw.n * (tmaxAt(sw, f.v) - tmaxAt(sw, f.v + 0.005));
+    assert.ok(Math.abs(f.dragWater - drag0) < 0.5 && f.thrust - f.dragWater <= stepDrop + 1e-9 && f.thrust - f.dragWater < 0.045 * f.dragWater, `${drive} ${f.dragWater} ${f.thrust}`);
     // a moving prop gives far less than a standing one (her props: 40 N moving against 166 N still)
     assert.ok(f.thrust < 0.3 * f.thrustStill, `${drive}: ${f.thrust} N moving vs ${f.thrustStill} N still`);
     assert.ok(Math.abs(f.ratio - seaRho(DUBAI) / makeParams().system.air_density) < 1e-12 && Math.round(f.ratio) === 865);

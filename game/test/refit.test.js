@@ -10,7 +10,7 @@ import {
   REFIT_KITS, DEFAULT_REFIT, needsRefit, refitPreset, refitFlightOptions, refitFor, kitFacts, kitCard, refitSteps,
   buildSheetMass, sealedKit, stepDone, podFacts, herFacts,
 } from "../src/sim/refit.js";
-import { REFITS, refitMass, hoverThrottle, displacedVolume, withDrive } from "../src/physics/aquatic.js";
+import { REFITS, refitMass, hoverThrottle, displacedVolume, withDrive, naviatorParams } from "../src/physics/aquatic.js";
 import { makeParams, aircraftMass } from "../src/physics/params.js";
 import { MISSIONS } from "../src/sim/missions.js";
 import { refitLayout, refitBranches, TANK_D } from "../src/render/refitParts.js";
@@ -84,6 +84,18 @@ test("the build sheet sums to the model's refitMass for every kit", () => {
     assert.ok(Math.abs(full - kitFacts(k, { drive: "geared" }).mass) < 1e-9);
     assert.ok(Math.abs(full - refitMass(REFITS[k], P) - 4 * 0.085) < 1e-9, "4 x (45 g gearbox + 40 g servo)");
   }
+  // the Naviator layout (W22) adds its lower rotors: the sheet sums to the model's mass with 8 branches
+  for (const k of REFIT_KITS) {
+    const steps = refitSteps(k, P, { drive: "coaxial" });
+    const full = buildSheetMass(steps, allDone(steps, "coaxial"), P), r = withDrive(REFITS[k], "coaxial");
+    assert.ok(Math.abs(full - refitMass(r, naviatorParams(P))) < 1e-9, `${k} coaxial: ${full}`);
+    assert.ok(Math.abs(full - kitFacts(k, { drive: "coaxial" }).mass) < 1e-9);
+    // one of her branches (motor, ESC, prop, sink) and its potting, per arm; its fan too if the kit keeps fans
+    const unit = (aircraftMass(naviatorParams(P), false) - aircraftMass(P, false)) / 4 - (r.fans ? 0 : P.fan.mass) + r.potting_mass_per_motor;
+    assert.ok(Math.abs(full - refitMass(REFITS[k], P) - 4 * unit) < 1e-9, `${k}: 4 units of ${unit} kg`);
+  }
+  // R9 (docs/aquatic_model.md §8): the standard kit's Naviator is +1.015 kg
+  assert.ok(Math.abs(kitFacts("filled", { drive: "coaxial" }).massDelta - 1.0154) < 0.001);
   // §5.1: 5.705 -> 7.085 kg for the standard refit
   assert.ok(Math.abs(refitMass(REFITS.filled) - 7.085) < 0.001);
   assert.ok(Math.abs(herFacts().mass - 5.705) < 0.001);
@@ -102,7 +114,10 @@ test("the essential parts: strip motors, fans, shell; fit hull, four potted moto
   assert.deepEqual([g[4].piles[0].type, g[4].slots.length], ["gearbox", 4]);
   const ch = steps[3];
   assert.equal(ch.kind, "choose");
-  assert.deepEqual(ch.options.map((o) => o.id), ["direct", "geared"]);
+  assert.deepEqual(ch.options.map((o) => o.id), ["direct", "geared", "coaxial"]);
+  const c = refitSteps("filled", P, { drive: "coaxial" });
+  assert.deepEqual(c.map((s) => s.id), ["strip", "drybox", "motors", "drive", "coax", "ballast", "pod"]);
+  assert.deepEqual([c[4].piles[0].type, c[4].slots.length, c[4].piles[0].potting], ["coaxrotor", 4, "filled"]);
   // the cards are the model's: the gearbox swims about twice as fast on about a third of the current
   assert.ok(ch.facts.geared.topSpeed / ch.facts.direct.topSpeed > 1.9 && ch.facts.geared.currentA < 0.35 * ch.facts.direct.currentA);
   assert.deepEqual(steps[0].remove.map((r) => [r.type, r.n]), [["prop", 4], ["motor", 4], ["fan", 4], ["shell", 1]]);
@@ -257,4 +272,46 @@ test("the drone select: its numbers are the model's, by another route; picked be
   // picked on the select: the build has no choice step
   assert.deepEqual(refitSteps("filled", P, { drive: "geared", picked: true }).map((s) => s.id), ["strip", "drybox", "motors", "gearbox", "ballast", "pod"]);
   assert.deepEqual(refitSteps("filled", P, { drive: "direct", picked: true }).map((s) => s.id), ["strip", "drybox", "motors", "ballast", "pod"]);
+  assert.deepEqual(refitSteps("filled", P, { drive: "coaxial", picked: true }).map((s) => s.id), ["strip", "drybox", "motors", "coax", "ballast", "pod"]);
+});
+
+test("the Naviator card (W22): eight branches on one battery, each rotor of a pair paying the interference", async () => {
+  const { selectFacts, kitFacts: kf } = await import("../src/sim/refit.js");
+  const A = await import("../src/physics/aquatic.js");
+  const x = selectFacts().drives.coaxial, r = withDrive(REFITS.filled, "coaxial"), P8 = naviatorParams(A.dubaiParams());
+  const rho = A.seaRho(A.DUBAI), v = 0.8;
+  // by hand: the drag (C_dA 0.10) shared by EIGHT motors, the pair's kappa as extra torque
+  const op = A.propellerOperatingPoint((0.5 * rho * 0.10 * v * v) / 8, rho, 40, P8, A.CIRCUIT, undefined, undefined, { speed: v, kappa_int: 1.2818 });
+  assert.ok(Math.abs(x.currentA - op.phase_current_A) < 1e-9 && Math.abs(x.powerW - 8 * op.branch_power_W) < 1e-9);
+  assert.ok(Math.abs(x.mass - refitMass(r, naviatorParams(P))) < 1e-12);
+  assert.ok(Math.abs(x.topSpeed - A.maxSwimSpeed(A.DUBAI, P8, 0.10, A.CIRCUIT, r)) < 1e-12);
+  // the spec's R9 row: top swim 0.968 m/s; at 0.8 m/s 20.9 A a motor, 661 W
+  assert.ok(Math.abs(x.topSpeed - 0.968) < 0.002 && Math.abs(x.currentA - 20.9) < 0.05 && Math.abs(x.powerW - 661) < 1, JSON.stringify(x));
+  assert.equal(x.paper.url, "https://arxiv.org/abs/1507.01932");
+  // its trade-offs against her props on four motors: a little faster, cooler motors (each carries less),
+  // but a kilogram heavier and more battery power swimming (eight sets of losses)
+  const D = selectFacts().drives.direct;
+  assert.ok(x.topSpeed > D.topSpeed && x.topSpeed < 1.15 * D.topSpeed);
+  assert.ok(x.currentA < D.currentA && x.motorHeatW < 0.7 * D.motorHeatW);
+  assert.ok(x.mass - D.mass > 1.0 && x.powerW > 1.3 * D.powerW);
+  // in the hot air: eight motors share the weight, under her table's lowest point (the 0.50 point, F3),
+  // so hovering never takes a motor to 80 °C; the T/W rises to 2.3
+  const k = kf("filled", { drive: "coaxial" });
+  assert.equal(k.throttle, 0.5);
+  assert.equal(k.motorLimitS, null);
+  assert.ok(k.thrustToWeight > 2.2 && k.thrustToWeight < 2.35, `${k.thrustToWeight}`);
+});
+
+test("the locked AquaMAV: the paper's own drag stops it within about a metre, however fast it dives", async () => {
+  const { AQUAMAV: A } = await import("../src/sim/refit.js");
+  const { seaRho, DUBAI } = await import("../src/physics/aquatic.js");
+  // drag alone (its 201 g against 1/2 rho C_D S v^2; buoyancy and the added mass of a slender body only
+  // shorten it): v = v0 exp(-x / L), L = 2 m / (rho C_D S), about 0.22 m
+  const L = (2 * A.mass) / (seaRho(DUBAI) * A.cdWater * A.refArea);
+  assert.ok(L > 0.2 && L < 0.25, `${L} m`);
+  // from its measured 9.1 m/s impact, or even its 36.6 m/s terminal dive, it is down to a slow
+  // 0.3 m/s within the paper's "approximately 1 m" (and four times the speed buys only 0.3 m more)
+  const stop = (v0) => L * Math.log(v0 / 0.3);
+  assert.ok(stop(A.impactMeasured) < 0.8 && stop(A.diveTerminal) < 1.1 && stop(A.diveTerminal) - stop(A.impactMeasured) < 0.35);
+  assert.equal(A.paper.url, "https://doi.org/10.1098/rsfs.2016.0085");
 });

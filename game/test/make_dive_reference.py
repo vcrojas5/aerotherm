@@ -27,7 +27,7 @@ from aerotherm_model.parameters import SYSTEM  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 KITS = {"filled": aq.REFIT, "unfilled": aq.REFIT_UNFILLED, "aluminium": aq.REFIT_ALUMINIUM, "fans": aq.REFIT_FANS,
-        "geared": aq.REFIT_GEARED}
+        "geared": aq.REFIT_GEARED, "coaxial": aq.REFIT_NAVIATOR}
 
 
 def to_input(medium, inp):
@@ -51,6 +51,8 @@ def replay(rec):
     s = rec["system"]
     system = replace(SYSTEM, ambient_temp=s["ambient_temp"], initial_temp=s["initial_temp"],
                      payload_mass=s["payload_mass"])
+    if refit.coaxial:   # the Naviator layout: eight of her branches (W22)
+        system = aq.naviator_system(system)
     sea = aq.SeaParameters(**rec["sea"])
     c = rec["control"]
     control = CoolingControl(c["mode"], c["speed"], c.get("start_temp", 45.0), c.get("full_temp", 70.0))

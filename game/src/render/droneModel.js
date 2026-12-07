@@ -44,6 +44,10 @@ const BLADES_BELOW_RPM = 400;
 // [30, 150] deg about the arms for yaw, [A38]): 45 deg at the full yaw rate
 const SWIVEL_MAX = Math.PI / 4, SWIVEL_FULL_RATE = 1.5;
 const ARM_BOTTOM = 0.012;   // just under the 20 mm arm tube
+// the Naviator's lower motor (R9): her motor mirrored through the arm's centre
+// line, so its centre sits this far below the frame origin (the workshop
+// fits it there, src/ui/refit3d.js)
+export const coaxLowerMotorY = (P) => { const L = layout(P), mid = (L.motorY - P.motor.height / 2 - ARM_BOTTOM) / 2; return 2 * mid - L.motorY; };
 
 function thermalMaterial(look) {
   const m = new THREE.MeshStandardMaterial({ color: look.color, roughness: look.roughness, metalness: look.metalness, emissive: 0x000000, vertexColors: true });
@@ -202,6 +206,13 @@ export function createDrone({ color = 0xc34b30, accent = 0xf2efe8, params, pod =
   // one unit that a servo swivels about the arm to steer under water
   // (TJ-FlyingFish, [A38]); the prop turns with it
   const geared = !!R && R.drive === "geared";
+  // the Naviator layout (R9, W22; Rutgers [A41]): a second potted motor under
+  // each arm, upside down, its prop below spinning the other way. Built as the
+  // upper rotor mirrored through the arm's centre line (scale y −1): a mirror
+  // image of her prop is the pusher a lower rotor needs, and spun the other
+  // way it blows down too
+  const coaxial = !!R && R.drive === "coaxial";
+  const armMidY = (L.motorY + coaxLowerMotorY(P)) / 2;
   const pottingGeo = geared ? pottingGeometry(P) : null, gbGeo = geared ? gearboxGeometry(P) : null, svGeo = geared ? servoGeometry(P) : null;
   const pottingMat = geared ? REFIT_MATERIALS.potting(R.potting) : null, gearMat = geared ? REFIT_MATERIALS.gearbox() : null, servoMat = geared ? REFIT_MATERIALS.servo() : null;
   for (const { sx, sz, dir } of corners) {
@@ -233,6 +244,23 @@ export function createDrone({ color = 0xc34b30, accent = 0xf2efe8, params, pod =
       arm.add(servo);
     }
     b.swivel = 0;
+
+    b.lower = null;
+    if (coaxial) {
+      const lo = new THREE.Group();
+      lo.position.set(0, 2 * armMidY, half);
+      lo.scale.y = -1;
+      const lm = new THREE.Mesh(motorGeo, motorMat); lm.position.y = L.motorY; lo.add(lm);
+      if (R.potting !== "none") { const lp = new THREE.Mesh(pottingGeometry(P), REFIT_MATERIALS.potting(R.potting)); lp.position.y = L.motorY; lo.add(lp); }
+      const lprop = new THREE.Group();
+      lprop.position.y = L.propY;
+      const lb = new THREE.Mesh(blades[b.dir], bladeMat), ld = new THREE.Mesh(discGeo, discMat);
+      ld.position.y = 0.002; ld.castShadow = false; ld.renderOrder = 2;
+      lprop.add(lb, ld);
+      lo.add(lprop);
+      arm.add(lo);
+      b.lower = { group: lo, prop: lprop, blades: lb, disc: ld };
+    }
 
     // Propeller: blades + motion-blur disc, spinning together
     b.prop = new THREE.Group();
@@ -477,6 +505,11 @@ export function createDrone({ color = 0xc34b30, accent = 0xf2efe8, params, pod =
       b.prop.rotation.y = b.propAngle;
       b.blades.visible = showBlades;
       b.disc.visible = spin > 0;
+      if (b.lower) {   // counter-rotating (the mirror keeps rotation.y's sense: −angle turns it the other way)
+        b.lower.prop.rotation.y = -b.propAngle;
+        b.lower.blades.visible = showBlades;
+        b.lower.disc.visible = spin > 0;
+      }
       b.fanAngle += (fan * 5000 > 0 ? Math.min(fan * 5000, VISUAL_MAX_RPM) : 0) / 60 * Math.PI * 2 * dt;
       if (b.fanRotor) { if (R) b.fanRotor.rotation.y = b.fanAngle; else b.fanRotor.rotation.z = b.fanAngle; }
     }
@@ -517,6 +550,15 @@ export function createDrone({ color = 0xc34b30, accent = 0xf2efe8, params, pod =
 
   setXray(false);
   // (payload: the pod or parcel mesh; the water level's diver takes the rescue pod from it, render/divePieces.js)
-  return { group, update, setYaw, setXray, setColors, anchors, partAnchors, beacon, payload, refit: R ? { ...R } : null, get xray() { return xrayOn; }, get swivel() { return branches.map((b) => b.swivel); } };
+  // a motor's centre, world frame (the drone select's close-up looks at one)
+  function motorAt(i = 0, lower = false) {
+    group.updateMatrixWorld(true);
+    const b = branches[i];
+    if (lower && b.lower) return new THREE.Vector3(0, L.motorY, 0).applyMatrix4(b.lower.group.matrixWorld);
+    return new THREE.Vector3(0, L.motorY, b.local.half).applyMatrix4(new THREE.Matrix4().makeRotationY(b.local.armAngle)).applyMatrix4(group.matrixWorld);
+  }
+  // the geared drive's units swivelled by `angle` about their arms (posed, not flown: the drone select)
+  function setSwivel(angle) { for (const b of branches) if (b.unit) { b.swivel = angle; b.unit.rotation.z = angle; } }
+  return { group, update, setYaw, setXray, setColors, anchors, partAnchors, motorAt, setSwivel, beacon, payload, refit: R ? { ...R } : null, rotors: branches.length * (coaxial ? 2 : 1), get xray() { return xrayOn; }, get swivel() { return branches.map((b) => b.swivel); } };
 }
 
