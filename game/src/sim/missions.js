@@ -740,10 +740,10 @@ export const MURRE_SPRINT = {
   depth: SPRINT_RACE.depth,
   birdTime: MURRE_TIME,
   energyBudget: ENERGY_BUDGET_J,
-  tagline: `Tune her sealed drone and race a thick-billed murre over ${SPRINT_RACE.distance} m under water.`,
+  tagline: `Pick a drone, set it up and race a thick-billed murre over ${SPRINT_RACE.distance} m under water.`,
   brief: [
     `A seabird that flies and dives on the same wings holds ${SPRINT_RACE.distance / MURRE_TIME} m/s under water. Can her drone keep up?`,
-    "Pick the water props, the water gear and the pace. Every number is the model's, and faster always costs energy and heat.",
+    "Pick one of the same four drones as Atlantis, set it up (props, gear, the bird, the pace), build it or skip the build, and race. Every number is the model's, and faster always costs energy and heat.",
   ],
   stars: SPRINT_STARS,
 };

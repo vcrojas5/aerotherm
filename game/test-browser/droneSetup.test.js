@@ -94,7 +94,7 @@ describe("Set up your drone (the water level)", { skip: SKIP, timeout: 10 * 60 *
     const fa = await pick("fans", "IP68 fans kept");
     assert.ok(parseInt(fa.rows.airEsc.v) > parseInt(al.rows.airEsc.v) + 60, `${fa.rows.airEsc.v} vs ${al.rows.airEsc.v}`);
     assert.match(fa.knobs[3].line, /^\+80 g\. In the air the ESCs last \d+ s against \d+ s\. Under water the fans stop\.$/);
-    assert.deepEqual(await page.evaluate(() => window.__aerotherm.screens.setupView.setup), { drive: "geared", gear: 3, kit: "fans+aluminium", potting: "filled", fans: true, hull: "aluminium" });
+    assert.deepEqual(await page.evaluate(() => window.__aerotherm.screens.setupView.setup), { type: "geared", gear: 3, prop: 15, kit: "fans+aluminium", drive: "geared", potting: "filled", fans: true, hull: "aluminium" });
     // back to the select and in again: the setup is as it was left
     await page.click('.dset [data-a="back"]');
     await page.waitForSelector(".dsel-cards");
@@ -139,7 +139,7 @@ describe("Set up your drone (the water level)", { skip: SKIP, timeout: 10 * 60 *
     const f = await page.evaluate(() => { const g = window.__aerotherm.game, p = g.session.player; return { opts: g.setup.opts, ratio: p.refit.gear_ratio, top: p.swim.maxSpeed, par: g.session.par, saved: window.__aerotherm.progress.load().refit }; });
     assert.equal(f.opts.gear, 8); assert.equal(f.opts.drive, "geared"); assert.equal(f.opts.refit, "filled");
     assert.equal(f.ratio, 8); assert.ok(Math.abs(f.top - 2.2) < 0.01, `the flight's top swim speed: ${f.top}`); assert.equal(f.par, 220);
-    assert.deepEqual(f.saved, { done: true, kit: "filled", drive: "geared", gear: 8 });
+    assert.deepEqual(f.saved, { done: true, kit: "filled", drive: "geared", gear: 8, type: "geared" });
     assert.deepEqual(page.errors, []);
     await page.close();
   });

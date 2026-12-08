@@ -19,7 +19,7 @@ import { mountHangar3D } from "./hangar3d.js";
 import { mountSinkView } from "./sinkView3d.js";
 import { ROADMAP, MAP_SVG, unlockedIds, pinHead, legPath, LANDMARKS, CHALLENGE_PINS, challengeOpen } from "./roadmap.js";
 import { challengeById } from "../sim/missions.js";
-import { mountMurreSprint } from "./murreRace.js";
+import { mountMurreSprint, murreImage } from "./murreRace.js";
 import { icon, medallion, ICON_PATHS } from "./icons.js";
 import { flightCsv, csvFilename } from "../sim/export.js";
 import * as classboard from "../net/classboard.js";
@@ -30,8 +30,8 @@ import { openTestLab } from "./labSim.js";
 import { playDidYouKnow } from "./cutscene.js";
 import { needsRefit, refitFlightOptions } from "../sim/refit.js";
 import { mountRefit3D } from "./refit3d.js";
-import { mountDroneSelect } from "./droneSelect.js";
-import { mountDroneSetup } from "./droneSetup.js";
+import { mountDroneSelect, raceDeck } from "./droneSelect.js";
+import { mountDroneSetup, normalise, driveOf, raceSetup, fromRace } from "./droneSetup.js";
 import { diveFailureDetail } from "../sim/diveTelemetry.js";
 import { kitLabel, DRIVE_LABEL, birdCompare } from "../sim/refit.js";
 import { DRIVES } from "../physics/aquatic.js";
@@ -327,22 +327,27 @@ export class Screens {
         </div>`;
   }
 
-  // The Murre Sprint (src/ui/murreRace.js): tune, race, results, all in
-  // one overlay. Each finished race is recorded like a delivery's (its
-  // stars; the tie-break is the energy, less is better).
-  murreSprint(id = "murre-sprint", initial = null) {
+  // The Murre Sprint: the same drone select, setup and build as the water
+  // level's (one flow for both, below), then the race (src/ui/murreRace.js).
+  murreSprint(id = "murre-sprint") {
+    return this.droneSelect(challengeById(id));
+  }
+  // the race itself, for a setup (sim/murreRace.js); each finished race is
+  // recorded like a delivery's (its stars; the tie-break: less energy)
+  murreRace(mission, cfg) {
     this.clear();
     this.actions.setOverlay?.(true);
-    const saved = progress.load().sprint ?? null;
     const v = mountMurreSprint(document.body, {
-      kicker: `Challenge · ${challengeById(id).place}`,
+      kicker: this.waterKicker(mission),
       skin: skinById(progress.skin()),
-      initial: initial ?? saved,
+      setup: raceSetup(cfg),
       onResult: (r, stars) => {
-        progress.record(id, { stars, total: -Math.round(r.energy) });
+        progress.record(mission.id, { stars, total: -Math.round(r.energy) });
         progress.update((d) => { d.sprint = { ...r.setup }; });
       },
-      onExit: () => this.roadmap(id),
+      // Retune: back to the same setup screen, with this setup
+      onRetune: (st) => { const c = fromRace(st ?? raceSetup(cfg)); this.keepWater(mission, c); this.droneSetup(mission, c.type); },
+      onExit: () => this.roadmap(mission.id),
     });
     this.sprintView = v;
     this.cleanup = () => { v.dispose(); this.sprintView = null; this.actions.setOverlay?.(false); };
@@ -481,72 +486,92 @@ export class Screens {
     return levelSetup(this, mission, { progress, kicker: `${num ? `Delivery ${num} · ` : ""}${placeOf(mission)}`, ftTag: ftTag(mission) });
   }
 
-  // ------------------------------------------------------------ waterproof refit
-  // The water level's setup: strip what can't get wet, fit the sealed
-  // parts, pick the kit (src/ui/refit3d.js). Start flight needs a sealed
-  // drone; the kit goes to the flight as options.refit.
-  // The water level's drone select (src/ui/droneSelect.js): which drone
-  // to build, as a game's character select; then the build of that drone.
+  // ------------------------------------------------------------ the water levels
+  // One flow for both water levels (the rescue at Atlantis and the Murre
+  // Sprint): choose the drone (src/ui/droneSelect.js), set it up
+  // (src/ui/droneSetup.js), build it or skip the build (src/ui/refit3d.js),
+  // then the flight or the race. The same four drones and the same setup
+  // screen; Atlantis locks the water-prop drone (it can't fly), the race
+  // adds the bird and the pace.
+  isRace(mission) { return mission?.kind === "challenge"; }
+  waterKicker(mission) {
+    if (this.isRace(mission)) return `Challenge · ${mission.place}`;
+    const stop = ROADMAP.find((r) => r.id === mission.id);
+    const num = stop ? ROADMAP.indexOf(stop) + 1 : null;
+    return `${num ? `Delivery ${num} · ` : ""}${mission.title ?? ""}`;
+  }
+  // the setup kept for each level: this session's, else the saved one
+  waterConfig(mission) {
+    this.water ??= {};
+    if (this.water[mission.id]) return this.water[mission.id];
+    const d = progress.load();
+    if (this.isRace(mission)) return d.sprint ? fromRace(d.sprint) : null;
+    const r = d.refit;
+    return r ? normalise({ type: r.type ?? (r.drive === "coaxial" ? "coaxial" : r.drive === "geared" ? "geared" : "direct"), kit: r.kit, gear: r.gear ?? null }) : null;
+  }
+  keepWater(mission, c) { this.water ??= {}; this.water[mission.id] = { ...c }; }
+
   droneSelect(mission) {
     this.clear();
     this.actions.setOverlay?.(true);
-    const stop = ROADMAP.find((r) => r.id === mission.id);
-    const num = stop ? ROADMAP.indexOf(stop) + 1 : null;
-    const saved = progress.load().refit;
+    const race = this.isRace(mission);
     const v = mountDroneSelect(document.body, {
       mission,
-      kicker: `${num ? `Delivery ${num} · ` : ""}${mission.title ?? ""}`,
+      deck: race ? raceDeck(murreImage()) : null,
+      kicker: this.waterKicker(mission),
       skin: skinById(progress.skin()),
-      picked: this.refitDrive ?? saved?.drive ?? null,
-      onPick: (drive) => { this.refitDrive = drive; this.droneSetup(mission, drive); },
+      picked: this.waterConfig(mission)?.type ?? null,
+      onPick: (type) => this.droneSetup(mission, type),
       onExit: () => this.roadmap(mission.id),
     });
     this.selectView = v;
     this.cleanup = () => { v.dispose(); this.selectView = null; this.actions.setOverlay?.(false); };
   }
 
-  // Set up the chosen drone (src/ui/droneSetup.js): its water gear, potting,
-  // hull and fans, with the model's numbers for each choice; then its build.
-  // "Back to drone type selection" returns to the select, the setup kept.
-  droneSetup(mission, drive) {
+  // Set up the chosen drone: its gear, props, potting, hull and fans (the
+  // race: the bird and the pace too), with the model's numbers for each.
+  droneSetup(mission, type) {
     this.clear();
     this.actions.setOverlay?.(true);
-    const stop = ROADMAP.find((r) => r.id === mission.id);
-    const num = stop ? ROADMAP.indexOf(stop) + 1 : null;
-    const saved = progress.load().refit;
-    const keep = ({ kit, gear }) => { this.refitKit = kit; if (drive === "geared") this.refitGear = gear; };
+    const race = this.isRace(mission);
     const v = mountDroneSetup(document.body, {
-      mission, drive,
-      kicker: `${num ? `Delivery ${num} · ` : ""}${mission.title ?? ""}`,
-      kit: this.refitKit ?? saved?.kit,
-      gear: this.refitGear ?? saved?.gear ?? null,
+      mission, race, type,
+      kicker: this.waterKicker(mission),
+      config: this.waterConfig(mission),
       skin: skinById(progress.skin()),
-      onBack: (c) => { keep(c); this.droneSelect(mission); },
-      onBuild: (c) => { keep(c); this.refit(mission, drive); },
+      onBack: (c) => { this.keepWater(mission, c); this.droneSelect(mission); },
+      onBuild: (c) => { this.keepWater(mission, c); this.refit(mission, c); },
     });
     this.setupView = v;
     this.cleanup = () => { v.dispose(); this.setupView = null; this.actions.setOverlay?.(false); };
   }
 
-  refit(mission, picked = null) {
+  // Build the set-up drone (or skip the build), then fly or race it.
+  refit(mission, cfg = null) {
     this.clear();
     this.actions.setOverlay?.(true);
-    const stop = ROADMAP.find((r) => r.id === mission.id);
-    const num = stop ? ROADMAP.indexOf(stop) + 1 : null;
+    const race = this.isRace(mission);
+    const c = normalise(cfg ?? this.waterConfig(mission) ?? {});
+    const drive = driveOf(c);
     const saved = progress.load().refit;
+    const go = (kit) => {
+      const done = { ...c, kit };
+      this.keepWater(mission, done);
+      if (race) return this.murreRace(mission, done);
+      progress.update((d) => { d.refit = { done: true, kit, drive, gear: c.gear ?? null, type: c.type }; });
+      this.actions.startMission(mission, refitFlightOptions(mission, kit, drive, c.gear ?? null));
+    };
     const r = mountRefit3D(document.body, {
       mission,
-      kicker: num ? `Delivery ${num}` : MAPS[mission.map]?.name ?? "",
-      kit: this.refitKit ?? saved?.kit,
-      gear: picked === "geared" ? this.refitGear ?? saved?.gear ?? null : null,
-      drive: saved?.drive ?? null,
-      picked,
+      kicker: race ? "Murre Sprint" : ROADMAP.find((x) => x.id === mission.id) ? `Delivery ${ROADMAP.findIndex((x) => x.id === mission.id) + 1}` : MAPS[mission.map]?.name ?? "",
+      kit: c.kit, gear: c.gear ?? null, drive, picked: drive, prop: c.prop,
+      race: race ? raceSetup(c) : null,
       skin: skinById(progress.skin()),
-      returning: !!saved?.done,
-      onDone: (kit, drive, gear = null) => progress.update((d) => { d.refit = { done: true, kit, drive, gear }; }),
-      onStart: (kit, { drive, gear = null } = {}) => { this.refitKit = kit; progress.update((d) => { d.refit = { done: true, kit, drive, gear }; }); this.actions.startMission(mission, refitFlightOptions(mission, kit, drive, gear)); },
-      // back: to the setup of the drone it came from (or the map)
-      onExit: () => (picked ? this.droneSetup(mission, picked) : this.roadmap(mission.id)),
+      returning: race ? !!progress.load().sprint : !!saved?.done,
+      onDone: (kit) => { if (!race) progress.update((d) => { d.refit = { done: true, kit, drive, gear: c.gear ?? null, type: c.type }; }); },
+      onStart: (kit) => go(kit),
+      // back: to the setup of the drone it came from
+      onExit: () => this.droneSetup(mission, c.type),
     });
     this.refitView = r;
     this.cleanup = () => { r.dispose(); this.refitView = null; this.actions.setOverlay?.(false); };

@@ -34,7 +34,11 @@ DEPTH = 2.0           # m
 BATTERY_C = 45.0      # degC, where the battery's warming rate is quoted (sim/refit.js SETUP_BATTERY_C)
 HOVER_S = 700.0
 CONTINUOUS = CoolingControl("constant", 1.0)
-SETUPS = [("direct", None), ("geared", 3), ("geared", 5), ("geared", 8), ("coaxial", None)]
+INCH = 0.0254
+# (drive, gear, prop in): her 15 in props on every drone that flies; the Murre
+# Sprint's swim-only drone on water props of the same shape (W21), direct or geared
+SETUPS = [("direct", None, 15), ("geared", 3, 15), ("geared", 5, 15), ("geared", 8, 15), ("coaxial", None, 15)] + [
+    (d, g, p) for p in (6, 8, 10, 12) for d, g in (("direct", None), ("geared", 3), ("geared", 5), ("geared", 8))]
 
 
 def kit_name(potting, fans, hull):
@@ -66,10 +70,12 @@ for potting in ("filled", "unfilled"):
         for hull in ("acrylic", "aluminium"):
             kit = kit_name(potting, fans, hull)
             base = replace(aq.REFIT, name=kit, potting=potting, fans=fans, hull=hull)
-            for drive, gear in SETUPS:
+            for drive, gear, prop in SETUPS:
                 refit = aq.with_drive(base, drive)
                 if gear is not None:
                     refit = replace(refit, gear_ratio=float(gear))
+                if prop != 15:
+                    refit = replace(refit, prop_diameter=prop * INCH)
                 system = aq.dubai_system(AIR)
                 if drive == "coaxial":
                     system = aq.naviator_system(system)
@@ -89,7 +95,9 @@ for potting in ("filled", "unfilled"):
                 throttle = float(aq.THROTTLE_DATA[0]) if kgf < aq.THRUST_DATA[0] else aq.hover_throttle(mass, system)
                 # the hover does not depend on the water gear (the air path is direct at any ratio)
                 hk = (kit, drive)
-                if hk not in hover_cache:
+                if prop != 15:
+                    hv = None      # water props can't lift it: no air side
+                elif hk not in hover_cache:
                     df = aq.simulate_hybrid([("air", HOVER_S, throttle)], refit=refit, sea=aq.DUBAI, control=CONTINUOUS,
                                             system=system, output_step=1.0, max_step=0.5)
                     hover_cache[hk] = dict(
@@ -97,10 +105,11 @@ for potting in ("filled", "unfilled"):
                         battery_s=crossing(df, "battery_C", BATTERY.temp_limit),
                         motor_end_C=df.motor_C.iloc[-1], esc_end_C=df.esc_C.iloc[-1],
                         hover_power_W=df.propulsion_power_W.iloc[0])
-                hv = hover_cache[hk]
+                if prop == 15:
+                    hv = hover_cache[hk]
                 op = st["op"]
                 out["setups"].append(dict(
-                    kit=kit, drive=drive, gear=gear, motors=n,
+                    kit=kit, drive=drive, gear=gear, prop=prop, motors=n,
                     top=r(top), drag=r(drag), phase_A=r(op["phase_current_A"]), duty=r(op["duty"]),
                     advance=r(op["advance_ratio"]), prop_W=r(op["prop_W"]), thrust_N=r(op["thrust_N"]),
                     motor_rpm=r(op["motor_rpm"]), rpm=r(op["rpm"]), gear_loss_W=r(op["gear_loss_W"]),
@@ -110,10 +119,10 @@ for potting in ("filled", "unfilled"):
                     battery_rejection_W=r(rt["battery_rejection_W"]), battery_cap=r(caps[0]),
                     seal_K_W=r(aq.seal_resistance(refit)),
                     mass=r(mass), throttle=r(throttle), thrust_to_weight=r(aq.thrust_to_weight(mass, system, None if drive == "direct" else refit)),
-                    hover={k: r(v) for k, v in hv.items()},
+                    hover=None if hv is None else {k: r(v) for k, v in hv.items()},
                 ))
-                print(kit, drive, gear, f"top {top:.3f}", f"motor {st['motor_C']:.1f}", f"batt {rt['battery_heat_W']:.0f} W",
-                      f"hover motor {hv['motor_s']}", flush=True)
+                print(kit, drive, gear, prop, f"top {top:.3f}", f"motor {st['motor_C']:.1f}", f"batt {rt['battery_heat_W']:.0f} W",
+                      f"hover motor {hv['motor_s'] if hv else '-'}", flush=True)
 
 (HERE / "setup_reference.json").write_text(json.dumps(out, indent=1) + "\n")
 print(f"wrote {HERE / 'setup_reference.json'}: {len(out['setups'])} setups")

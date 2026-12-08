@@ -206,6 +206,29 @@ describe("waterproof refit step", { skip: SKIP, timeout: 6 * 60 * 1000 }, () => 
     await page.close();
   });
 
+  // Skip build: the same drone, sealed as the steps would have it, straight to the flight
+  test("Skip build: the set-up drone flies at once, its setup kept", async () => {
+    const page = await h.page({ width: 1440, height: 900, storage: {} });
+    await page.evaluate(() => { const a = window.__aerotherm; a.setCutscenes(false); a.screens.briefing(a.missionById("deep-dive")); });
+    await page.waitForSelector(".dsel-cards");
+    await page.evaluate(() => window.__aerotherm.screens.selectView.pick("geared"));
+    await page.click('.dsel [data-a="build"]');
+    await page.waitForSelector(".dset");
+    await page.evaluate(() => { const v = window.__aerotherm.screens.setupView; v.set("gear", 3); v.set("hull", "aluminium"); });
+    await page.click('.dset [data-a="build"]');
+    await page.waitForSelector(".refit3d .rf-skip");
+    assert.equal(await page.$eval(".refit3d .rf-skip", (b) => b.textContent.trim()), "Skip build");
+    assert.equal(await rv(page, (r) => r.sealed), false, "nothing built yet");
+    await page.click('.refit3d [data-a="skip"]');
+    await page.waitForFunction(() => ["intro", "howto", "play"].includes(window.__aerotherm.game.state), { timeout: 20000 });
+    assert.equal(await page.$(".refit3d"), null);
+    const o = await page.evaluate(() => window.__aerotherm.game.setup.opts);
+    assert.deepEqual({ refit: o.refit, drive: o.drive, gear: o.gear }, { refit: "aluminium", drive: "geared", gear: 3 });
+    assert.deepEqual(await page.evaluate(() => window.__aerotherm.progress.load().refit), { done: true, kit: "aluminium", drive: "geared", gear: 3, type: "geared" });
+    assert.deepEqual(page.errors, []);
+    await page.close();
+  });
+
   test("helpers, the remembered kit, back and the 1280 x 800 layout", async () => {
     const page = await h.page({ width: 1280, height: 800, storage: RETURNING });
     await captureMission(page, "fan-failure");
@@ -221,9 +244,9 @@ describe("waterproof refit step", { skip: SKIP, timeout: 6 * 60 * 1000 }, () => 
     await stub();
     assert.equal(await page.$('.refit3d [data-a="all"]'), null, "a first-time refit has no shortcut");
     // nothing overlaps: panel, back button, the guide label; no horizontal scroll
-    const boxes = await page.evaluate(() => Object.fromEntries([["panel", ".rf-panel"], ["back", ".refit3d .hg-back"], ["guide", ".refit3d .rf-guide"]].map(([k, s]) => { const r = document.querySelector(s).getBoundingClientRect(); return [k, { l: r.left, r: r.right, t: r.top, b: r.bottom }]; })));
+    const boxes = await page.evaluate(() => Object.fromEntries([["panel", ".rf-panel"], ["back", ".refit3d .hg-back"], ["skip", ".refit3d .rf-skip"], ["guide", ".refit3d .rf-guide"]].map(([k, s]) => { const r = document.querySelector(s).getBoundingClientRect(); return [k, { l: r.left, r: r.right, t: r.top, b: r.bottom }]; })));
     const apart = (a, b) => a.r <= b.l || b.r <= a.l || a.b <= b.t || b.b <= a.t;
-    for (const [a, b] of [["panel", "back"], ["guide", "panel"]]) assert.ok(apart(boxes[a], boxes[b]), `${a} overlaps ${b}: ${JSON.stringify(boxes)}`);
+    for (const [a, b] of [["panel", "back"], ["guide", "panel"], ["skip", "back"], ["skip", "panel"], ["skip", "guide"]]) assert.ok(apart(boxes[a], boxes[b]), `${a} overlaps ${b}: ${JSON.stringify(boxes)}`);
     assert.ok(boxes.panel.b <= 800 && boxes.panel.r <= 1280);
     // "Remove one / Place one for me" finish it, one step at a time
     for (let i = 0; i < 20 && !(await rv(page, (r) => r.sealed)); i++) {
@@ -242,7 +265,7 @@ describe("waterproof refit step", { skip: SKIP, timeout: 6 * 60 * 1000 }, () => 
     await page.waitForSelector("#screen .roadmap-sheet");
     assert.equal(await page.$(".refit3d"), null);
     // (and the water drive picked: the first card, her props)
-    assert.deepEqual(await page.evaluate(() => window.__aerotherm.progress.load().refit), { done: true, kit: "filled", drive: "direct", gear: null });
+    assert.deepEqual(await page.evaluate(() => window.__aerotherm.progress.load().refit), { done: true, kit: "filled", drive: "direct", gear: null, type: "direct" });
     await stub();
     await page.waitForSelector(".refit3d");
     assert.equal(await rv(page, (r) => r.kit), "filled");

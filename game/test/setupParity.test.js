@@ -66,13 +66,13 @@ test("the gearbox's water ratio: 3, 5 or 8, the standard 5 when none is given; o
 });
 
 test("every setup on offer: the sheet's numbers are the Python model's", () => {
-  assert.equal(ref.setups.length, 40);
+  assert.equal(ref.setups.length, 40 + 8 * 16);   // her props: 8 kits x 5 drives; water props: 8 kits x 4 sizes x 4 gears
   assert.equal(ref.battery_C, SETUP_BATTERY_C);
   const seen = new Set();
   for (const p of ref.setups) {
-    const what = `${p.kit} ${p.drive}${p.gear ? ` ${p.gear}:1` : ""}`;
-    const s = diveSetupSheet({ drive: p.drive, gear: p.gear, kit: p.kit }, { ambient: ref.air });
-    seen.add(`${s.kit}|${s.drive}|${s.gear}`);
+    const what = `${p.kit} ${p.drive}${p.gear ? ` ${p.gear}:1` : ""} ${p.prop} in`;
+    const s = diveSetupSheet({ drive: p.drive, gear: p.gear, kit: p.kit, prop: p.prop }, { ambient: ref.air });
+    seen.add(`${s.kit}|${s.drive}|${s.gear}|${s.prop}`);
     assert.equal(s.motors, p.motors, what);
     // the top speed is tabulated in 5 mm/s steps in the game (swim.js), solved to 1e-9 in Python
     close(s.top, p.top, 0, 1e-6, `${what} top speed`);
@@ -91,6 +91,8 @@ test("every setup on offer: the sheet's numbers are the Python model's", () => {
     close(s.batteryToSeaW, p.battery_rejection_W, 1e-6, 1e-6, `${what} battery to the sea`);
     close(s.batteryWarmCPerMin, ((p.battery_heat_W - p.battery_rejection_W) / p.battery_cap) * 60, 1e-6, 1e-6, `${what} battery warming`);
     close(s.sealKW, p.seal_K_W, 1e-9, 0, `${what} seal`);
+    close(s.mass, p.mass, 1e-12, 0, `${what} mass`);
+    if (p.prop !== 15) { assert.equal(s.air, null, `${what}: water props, no air side`); assert.equal(p.hover, null); continue; }
     close(s.air.mass, p.mass, 1e-12, 0, `${what} mass`);
     close(s.air.throttle, p.throttle, 1e-9, 0, `${what} hover throttle`);
     close(s.air.thrustToWeight, p.thrust_to_weight, 1e-9, 0, `${what} T/W`);
@@ -104,7 +106,8 @@ test("every setup on offer: the sheet's numbers are the Python model's", () => {
     close(s.air.escEndC, p.hover.esc_end_C, 0, 0.02, `${what} ESC after the hover`);
   }
   // every kit with every drive and ratio the screen offers was checked
-  for (const kit of ALL_KITS) for (const [d, g] of [["direct", null], ["geared", 3], ["geared", 5], ["geared", 8], ["coaxial", null]]) assert.ok(seen.has(`${kit}|${d}|${g}`), `${kit} ${d} ${g}`);
+  for (const kit of ALL_KITS) for (const [d, g] of [["direct", null], ["geared", 3], ["geared", 5], ["geared", 8], ["coaxial", null]]) assert.ok(seen.has(`${kit}|${d}|${g}|15`), `${kit} ${d} ${g}`);
+  for (const kit of ALL_KITS) for (const prop of [6, 8, 10, 12]) for (const [d, g] of [["direct", null], ["geared", 3], ["geared", 5], ["geared", 8]]) assert.ok(seen.has(`${kit}|${d}|${g}|${prop}`), `${kit} ${d} ${g} ${prop} in`);
 });
 
 test("what each choice does, by the model (the trade-offs the screen states)", () => {

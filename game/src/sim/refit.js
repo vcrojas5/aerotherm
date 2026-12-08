@@ -20,7 +20,7 @@
 import {
   REFITS, DUBAI_AIR_TEMP, DUBAI, makeAquaticModel, dubaiParams, simulateHybrid, refitMass, hoverThrottle,
   thrustToWeight, netBuoyancy, sealResistance, seaRho, steadyWater, maxWaterThrust, withDrive, DRIVES, maxSwimSpeed,
-  propellerOperatingPoint, CIRCUIT, ratesHybrid, branchParams, waterInput, GEARED,
+  propellerOperatingPoint, CIRCUIT, ratesHybrid, branchParams, waterInput, GEARED, waterPropParams, propellerCoefficients, continuityCalibration,
 } from "../physics/aquatic.js";
 import { SWIM } from "../physics/swim.js";
 import { makeParams, aircraftMass, sinkMass, THRUST_DATA, THROTTLE_DATA } from "../physics/params.js";
@@ -143,13 +143,16 @@ export const waterFlatOut = (kit, { ambient = DUBAI_AIR_TEMP } = {}) => water30A
 // energy per metre, a motor's heat. Same kit, same sea.
 export const DRIVE_COMPARE_SPEED = 0.8;
 const driveCache = new Map();
-export function driveFacts(drive, { ambient = DUBAI_AIR_TEMP, kit = DEFAULT_REFIT, gear = null } = {}) {
+export function driveFacts(drive, { ambient = DUBAI_AIR_TEMP, kit = DEFAULT_REFIT, gear = null, prop = 15 } = {}) {
   const G = drive === "geared" ? gear ?? DEFAULT_GEAR : null;
-  const key = `${drive}|${ambient}|${kit}|${G}`;
+  const key = `${drive}|${ambient}|${kit}|${G}|${prop}`;
   if (driveCache.has(key)) return driveCache.get(key);
-  const refit = refitPreset(kit, drive, G), P = driveParams(dubaiParams({}, ambient), refit), rho = seaRho(DUBAI), v = DRIVE_COMPARE_SPEED;
+  const preset = refitPreset(kit, drive, G);
+  // water props (W21): the size only; her prop's coefficients and calibration (as aquatic.js steadyWater)
+  const refit = prop === 15 ? preset : Object.freeze({ ...preset, prop_diameter: prop * 0.0254 });
+  const P = driveParams(dubaiParams({}, ambient), refit), rho = seaRho(DUBAI), v = DRIVE_COMPARE_SPEED;
   const T = (0.5 * rho * SWIM.cdAVertical * v * v) / P.system.n_motors;
-  const op = propellerOperatingPoint(T, rho, 40, P, CIRCUIT, undefined, undefined,
+  const op = propellerOperatingPoint(T, rho, 40, waterPropParams(P, refit), CIRCUIT, propellerCoefficients(P), continuityCalibration(P, CIRCUIT),
     { speed: v, gear_ratio: refit.gear_ratio, gear_eta: refit.gear_eta_water, kappa_int: refit.coaxial ? refit.kappa_int : 1.0 });
   const powerW = P.system.n_motors * op.branch_power_W;
   const f = {
@@ -245,22 +248,32 @@ export function podFacts(refit = REFITS[DEFAULT_REFIT], P = makeParams()) {
 // Every number is the validated model's (physics/aquatic.js, parity with
 // aerotherm_model/aquatic.py in test/setupParity.test.js).
 export const SETUP_BATTERY_C = 45;     // °C: the pack's temperature the warming rate is quoted at (about where the air hop leaves it)
+// Props: her 15 in (every drone that has to fly), or smaller water props of
+// the same shape (W21), for a swim-only drone (the Murre Sprint): they can't
+// lift it in air, so such a setup has no air side.
+export const HER_PROP_IN = 15, WATER_PROPS = Object.freeze([6, 8, 10, 12]);
+const INCH = 0.0254;
 const sheetCache = new Map();
-export function diveSetupSheet({ drive = "direct", gear = null, kit = DEFAULT_REFIT } = {}, { ambient = DUBAI_AIR_TEMP } = {}) {
+export function diveSetupSheet({ drive = "direct", gear = null, kit = DEFAULT_REFIT, prop = HER_PROP_IN } = {}, { ambient = DUBAI_AIR_TEMP } = {}) {
   const G = drive === "geared" ? gear ?? DEFAULT_GEAR : null;
-  const key = `${drive}|${G}|${kit}|${ambient}`;
+  if (prop !== HER_PROP_IN && !WATER_PROPS.includes(prop)) throw new RangeError(`No ${prop} in prop (her 15 in, or water props ${WATER_PROPS.join(", ")})`);
+  if (prop !== HER_PROP_IN && drive === "coaxial") throw new RangeError("The eight-rotor drone keeps her 15 in props");
+  const key = `${drive}|${G}|${kit}|${prop}|${ambient}`;
   if (sheetCache.has(key)) return sheetCache.get(key);
-  const refit = refitPreset(kit, drive, G), P = driveParams(dubaiParams({}, ambient), refit), rho = seaRho(DUBAI), n = P.system.n_motors;
+  const preset = refitPreset(kit, drive, G);
+  const refit = prop === HER_PROP_IN ? preset : Object.freeze({ ...preset, prop_diameter: prop * INCH });
+  const P = driveParams(dubaiParams({}, ambient), refit), rho = seaRho(DUBAI), n = P.system.n_motors;
   const cfg = makeAquaticModel({ P, refit });
   const top = maxSwimSpeed(DUBAI, P, SWIM.cdAVertical, CIRCUIT, refit);
   const drag = 0.5 * rho * SWIM.cdAVertical * top * top;
   const wi = waterInput({ thrust: drag / n, speed: top, depth: 2 });
   const st = steadyWater(wi, cfg), op = st.op;
   const r = ratesHybrid([SETUP_BATTERY_C, st.esc_C, st.motor_C, st.sink_C, 0, 0, 0, 0, 0, 0], "water", wi, cfg);
-  const air = kitFacts(kit, { ambient, drive });
+  const kf = kitFacts(kit, { ambient, drive });
+  const air = prop === HER_PROP_IN ? kf : null;     // water props can't fly it
   const limits = { motor: P.motor.temp_limit, esc: P.esc.temp_limit, battery: P.battery.temp_limit };
   const out = {
-    drive, gear: G, kit, parts: kitParts(kit), motors: n, ambient, seaC: DUBAI.sea_temp, limits,
+    drive, gear: G, kit, prop, parts: kitParts(kit), motors: n, ambient, seaC: DUBAI.sea_temp, limits,
     top, drag, thrustPerMotor: drag / n,
     phaseA: op.phase_current_A, currentLimitA: CIRCUIT.max_current, duty: op.duty, voltageBound: op.duty > 0.97,
     advance: op.advance_ratio, propEff: op.prop_W > 0 ? (op.thrust_N * top) / op.prop_W : 0,
@@ -270,9 +283,10 @@ export function diveSetupSheet({ drive = "direct", gear = null, kit = DEFAULT_RE
     batteryWarmCPerMin: ((r.battery_heat_W - r.battery_rejection_W) / cfg.caps[0]) * 60,
     motorSteadyC: st.motor_C, escSteadyC: st.esc_C, motorHeatW: op.motor_heat_W, sealKW: sealResistance(refit),
     kJPerM: st.total_power_W / top / 1000,
-    air: { mass: air.mass, throttle: air.throttle, hoverPowerW: air.hoverPowerW, thrustToWeight: air.thrustToWeight,
+    mass: kf.mass,
+    air: air && { mass: air.mass, throttle: air.throttle, hoverPowerW: air.hoverPowerW, thrustToWeight: air.thrustToWeight,
       motorLimitS: air.motorLimitS, escLimitS: air.escLimitS, batteryLimitS: air.batteryLimitS, motorEndC: air.motorEndC, escEndC: air.escEndC, seconds: air.seconds },
-    depthRating: air.depthRating, netBlownN: air.netBlownN,
+    depthRating: kf.depthRating, netBlownN: kf.netBlownN,
   };
   sheetCache.set(key, out);
   return out;
@@ -284,9 +298,12 @@ export function diveSetupSheet({ drive = "direct", gear = null, kit = DEFAULT_RE
 // else the same), and a verdict. Pure text and numbers from
 // diveSetupSheet, so test/setupView.test.js can hold every figure to it.
 const secs = (x, window) => (x == null ? `never in ${Math.round(window / 60)} min` : `${Math.round(x)} s`);
+// at.air === false: a level with no air leg (the Murre Sprint): no air bars,
+// and the fans' line says what they do there (nothing but add mass).
 export function diveSetupView(setup, at = {}) {
-  const s = diveSetupSheet(setup, at), L = s.limits;
-  const other = (change) => diveSetupSheet({ drive: s.drive, gear: s.gear, kit: s.kit, ...change }, at);
+  const { air: airLeg = true, ...amb } = at;
+  const s = diveSetupSheet(setup, amb), L = s.limits;
+  const other = (change) => diveSetupSheet({ drive: s.drive, gear: s.gear, kit: s.kit, prop: s.prop, ...change }, amb);
   const withParts = (parts) => other({ kit: kitOf({ ...s.parts, ...parts }) });
   const minToLimit = s.batteryWarmCPerMin > 0 ? ((L.battery - SETUP_BATTERY_C) / s.batteryWarmCPerMin) * 60 : null;   // s, from 45 °C, flat out
   const water = [
@@ -297,15 +314,22 @@ export function diveSetupView(setup, at = {}) {
     { k: "motor", label: `Motor, held flat out in the ${Math.round(s.seaC)} °C sea`, v: `${Math.round(s.motorSteadyC)} °C of ${L.motor}`, w: (s.motorSteadyC - s.seaC) / (2 * (L.motor - s.seaC)), mark: 0.5, bad: s.motorSteadyC > L.motor },
     { k: "eff", label: `Prop efficiency (advance ratio ${s.advance.toFixed(2)})`, v: `${Math.round(s.propEff * 100)} %`, w: s.propEff },
   ];
-  const a = s.air, win = a.seconds;
-  const air = [
+  const a = airLeg ? s.air : null, win = a?.seconds ?? 700;
+  const air = !a ? [] : [
     { k: "airMotor", label: `Motors reach ${L.motor} °C after`, v: secs(a.motorLimitS, win), w: (a.motorLimitS ?? win) / win, good: a.motorLimitS == null },
     { k: "airEsc", label: `ESCs reach ${L.esc} °C after`, v: secs(a.escLimitS, win), w: (a.escLimitS ?? win) / win, good: a.escLimitS == null },
     { k: "mass", label: "Mass · hover throttle", v: `${a.mass.toFixed(2)} kg · ${Math.round(a.throttle * 100)} %`, w: a.mass / 9 },
   ];
+  if (!airLeg) water.push({ k: "mass", label: "Mass", v: `${s.mass.toFixed(2)} kg`, w: s.mass / 9 });
   // one line per choice: what the chosen option does, in the model's numbers
   const lines = {};
-  if (s.drive === "geared") {
+  if (s.prop !== HER_PROP_IN) {
+    // the water props' size: how much of the shaft's work pushes the drone, against her 15 in props
+    const her = other({ prop: HER_PROP_IN });
+    lines.prop = `${s.prop} in: ${Math.round(s.propEff * 100)} % of the shaft's work pushes the drone (her 15 in props: ${Math.round(her.propEff * 100)} %), ${s.top.toFixed(2)} m/s flat out on ${Math.round(s.powerW)} W. Too small to lift it in air.`;
+    // its gear: direct, or the two-speed gearbox at a ratio
+    lines.gear = `${s.gear ? `${s.gear}:1 gear` : "Straight on the motors"}: ${s.top.toFixed(2)} m/s, a motor at ${s.phaseA.toFixed(1)} A of ${s.currentLimitA}${s.voltageBound ? " (out of voltage)" : ""}, ${Math.round(s.batteryHeatW)} W of heat in the pack.`;
+  } else if (s.drive === "geared") {
     const g = Object.fromEntries(GEAR_OPTIONS.map((x) => [x, other({ gear: x })]));
     const fastest = Math.max(...GEAR_OPTIONS), slowest = Math.min(...GEAR_OPTIONS);
     const pack = `${Math.round(s.batteryHeatW)} W of heat in the pack`;
@@ -325,13 +349,15 @@ export function diveSetupView(setup, at = {}) {
     const ac = withParts({ hull: "acrylic" }), al = withParts({ hull: "aluminium" });
     lines.hull = s.parts.hull === "acrylic"
       ? `The battery sheds ${ac.batteryG.toFixed(2)} W/K to the sea through it. Rated ${ac.depthRating}.`
-      : `+${Math.round((al.air.mass - ac.air.mass) * 1000)} g, rated ${al.depthRating}. The battery sheds ${al.batteryG.toFixed(2)} W/K against ${ac.batteryG.toFixed(2)}: the still air inside the box is the bottleneck, not its wall.`;
+      : `+${Math.round((al.mass - ac.mass) * 1000)} g, rated ${al.depthRating}. The battery sheds ${al.batteryG.toFixed(2)} W/K against ${ac.batteryG.toFixed(2)}: the still air inside the box is the bottleneck, not its wall.`;
   }
   {
     const no = withParts({ fans: false }), yes = withParts({ fans: true });
-    lines.fans = !s.parts.fans
-      ? `No fans in the sealed box: hovering in the ${Math.round(s.ambient)} °C air the ESCs reach ${L.esc} °C after ${secs(no.air.escLimitS, win)}.`
-      : `+${Math.round((yes.air.mass - no.air.mass) * 1000)} g. In the air the ESCs last ${secs(yes.air.escLimitS, win)} against ${secs(no.air.escLimitS, win)}. Under water the fans stop.`;
+    lines.fans = !a
+      ? (!s.parts.fans ? "No fans: under water they stop anyway, and this race is all under water." : `+${Math.round((yes.mass - no.mass) * 1000)} g kept in the dry box. Under water the fans stop: in this race they only add mass.`)
+      : !s.parts.fans
+        ? `No fans in the sealed box: hovering in the ${Math.round(s.ambient)} °C air the ESCs reach ${L.esc} °C after ${secs(no.air.escLimitS, win)}.`
+        : `+${Math.round((yes.air.mass - no.air.mass) * 1000)} g. In the air the ESCs last ${secs(yes.air.escLimitS, win)} against ${secs(no.air.escLimitS, win)}. Under water the fans stop.`;
   }
   const verdict = s.motorSteadyC > L.motor
     ? { warn: true, text: `Held flat out, its motors would settle at ${Math.round(s.motorSteadyC)} °C, over their ${L.motor} °C limit: they cut out unless you ease off.` }
@@ -538,7 +564,7 @@ export function refitSteps(kit = DEFAULT_REFIT, P = makeParams(), opts = {}) {
     },
     {
       id: "motors", kind: "install", title: "Sealed motors", auto: true,
-      ask: "Fit a potted motor on each arm.",
+      ask: opts.prop && opts.prop !== HER_PROP_IN ? `Fit a potted motor on each arm. Each gets a ${opts.prop} in water prop.` : "Fit a potted motor on each arm.",
       short: `Potted stators run flooded, like underwater thrusters. The seal adds ${f.sealKW.toFixed(2)} K/W between coil and water.`,
       stats: [[`+${g(potting)}`, "potting"], [`${f.sealKW.toFixed(2)} K/W`, "seal, each"], [f.motorLimitS === null ? "never" : `${Math.round(f.motorLimitS)} s`, "to 80 °C in air"]],
       // the potting's water-side trade-off, in one line: flat out (30 A) under water
@@ -551,8 +577,19 @@ export function refitSteps(kit = DEFAULT_REFIT, P = makeParams(), opts = {}) {
       // her props go back on: why not water propellers? (computed, not typed:
       // T = C_T rho n^2 D^4, so the same thrust needs n / sqrt(rho_sea / rho_air),
       // and the torque, so the current, is the same; spec section 4)
+      // The race's water-prop drone (opts.prop, in): small props go on instead,
+      // and at the same rpm thrust goes as D^4, so it could never lift off.
       note: (() => {
         const dens = seaRho(DUBAI) / P.system.air_density;
+        const wp = opts.prop && opts.prop !== HER_PROP_IN ? opts.prop : null;
+        if (wp) {
+          const lift = (HER_PROP_IN / wp) ** 4;
+          return {
+            q: `Why ${wp} in props?`,
+            a: `Seawater is ${Math.round(dens)}× denser than air, so a small prop is enough to swim. At the same rpm thrust goes as the diameter to the fourth power: a ${wp} in prop lifts 1/${Math.round(lift)} of her 15 in. This drone can't fly. The race doesn't need it to.`,
+            dens, slower: Math.sqrt(dens), lift,
+          };
+        }
         return {
           q: "Why not water propellers?",
           a: `A hybrid has to fly too. The Loon Copter (Oakland University, 2018) swims on its stock air props: seawater is ${Math.round(dens)}× denser, so the same prop makes the same thrust turning ${Math.sqrt(dens).toFixed(0)}× slower, at the same motor current. Small ducted underwater thrusters can't lift a drone in air.`,

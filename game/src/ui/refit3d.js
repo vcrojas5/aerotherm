@@ -20,8 +20,9 @@ import { REFITS } from "../physics/aquatic.js";
 import { CORNERS } from "../sim/assembly.js";
 import {
   ALL_KITS, DEFAULT_GEAR, DEFAULT_REFIT, refitSteps, kitCard, buildSheetMass, stepDone, sealedKit, kitFacts, herFacts,
-  DRIVE_LABEL, driveFacts, hoverAt,
+  DRIVE_LABEL, driveFacts, hoverAt, HER_PROP_IN,
 } from "../sim/refit.js";
+import { setupSheet as raceSheet, birdFacts, BIRDS } from "../sim/murreRace.js";
 import {
   layout, GROUND_CLEARANCE, ESC_Z, armAngle, frameGeometries, motorGeometry, propGeometry, propDiscGeometry, escGeometry,
   sinkGeometry, fanFrameGeometry, fanRotorGeometry, createCanopy, MATERIALS, THERMAL_LOOK,
@@ -48,7 +49,10 @@ const mat = {
   plastic: (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: 0.05 }),
 };
 
-export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_REFIT, gear: gear0 = null, drive: drive0 = null, picked = null, skin = null, returning = false, onStart, onExit, onDone } = {}) {
+// race: the murre race's setup ({ prop, gear, rotors, kit, bird }) when this
+// is the race's build (same steps; it ends in the race, not a flight);
+// prop: the water-prop drone's prop, in (her 15 in otherwise).
+export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_REFIT, gear: gear0 = null, drive: drive0 = null, picked = null, skin = null, returning = false, race = null, prop = HER_PROP_IN, onStart, onExit, onDone } = {}) {
   const P = makeParams();
   // the model's numbers at this level's air (41.9 °C, the reference warm sea's)
   const at = Number.isFinite(mission?.ambient) ? { ambient: mission.ambient } : {};
@@ -63,7 +67,8 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
   // the water drive (R5b): picked on the drone select before the build
   // (then there is no choice step), or at its own step here; null until then
   let drive = picked;
-  let steps = refitSteps(kit, P, { ...at, drive, gear: gearOf(), picked: !!picked });
+  const waterProp = prop !== HER_PROP_IN ? prop : null;
+  let steps = refitSteps(kit, P, { ...at, drive, gear: gearOf(), picked: !!picked, prop });
   let si = 0, helped = 0, sealed = false, disposed = false;
   const done = {};               // "strip:motor": true ... / drybox: 1, motors: n ...
   const timers = new Set();
@@ -75,7 +80,8 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
   wrap.innerHTML = `
     <canvas class="hg-canvas" aria-label="3D workshop: refit the drone for the water"></canvas>
     <div class="hg-labels"></div>
-    <button class="icon-btn hg-back" data-a="exit" aria-label="${picked ? "Back to the drone select" : "Back to the map"}" data-tip="Back"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <button class="icon-btn hg-back" data-a="exit" aria-label="${picked ? "Back to the setup" : "Back to the map"}" data-tip="Back"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <button class="btn rf-skip" data-a="skip">Skip build<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l6 6-6 6M13 6l6 6-6 6"/></svg></button>
     <aside class="hg-panel rf-panel" aria-live="polite"></aside>
     <div class="hg-hint"></div>`;
   root.append(wrap);
@@ -232,9 +238,11 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
   function coaxModel() {
     const g = new THREE.Group(), inner = new THREE.Group();
     inner.scale.y = -1;
-    inner.add(motorModel({ potted: true, withProp: true }));
+    const m = motorModel({ potted: true, withProp: true });
+    inner.add(m);
     g.add(inner);
-    g.userData = { inner };
+    // its prop, for the sealed drone's spin (the same keys as a motor's)
+    g.userData = { inner, prop: m.userData.prop, blades: m.userData.blades, disc: m.userData.disc, dir: 1 };
     return shadows(g);
   }
   const BUILDERS = { hull: hullModel, potted: () => motorModel({ potted: true, withProp: false }), tank: tankModel, rescuepod: podModel, gearbox: gearboxModel, coaxrotor: coaxModel };
@@ -283,7 +291,7 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
   // Removing: the parts of the next type glow orange, with a label on one
   // of them. Installing: the open spots glow, with a label on the first.
   const GUIDE = {
-    prop: { name: "Propeller", item: "propellers, onto the tray", ask: "Props first: drag one onto the tray. The others follow. They go back on later.", tag: "drag one to the tray" },
+    prop: { name: "Propeller", item: "propellers, onto the tray", ask: waterProp ? `Props first: drag one onto the tray. The others follow. ${waterProp} in water props go on instead.` : "Props first: drag one onto the tray. The others follow. They go back on later.", tag: "drag one to the tray" },
     motor: { name: "Open motor", item: "open motors", ask: "Drag an open motor into the bin. The other three follow.", tag: "drag one to the bin" },
     fan: { name: "Noctua fan", item: "Noctua fans", ask: "Drag a Noctua fan off its heat sink into the bin. The others follow.", tag: "drag one to the bin" },
     shell: { name: "Open shell", item: "open shell", ask: "Lift the open shell off the top and into the bin.", tag: "drag it to the bin" },
@@ -360,7 +368,7 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
   }
   tray.position.set(0.30, BENCH_Y, BENCH_Z); tray.visible = false; scene.add(tray);
   const trayLabel = document.createElement("div"); trayLabel.className = "hg-label rf-bin-label"; trayLabel.hidden = true; labels.append(trayLabel);
-  trayLabel.innerHTML = `<b>Tray</b><span>these go back on</span>`;
+  trayLabel.innerHTML = `<b>Tray</b><span>${waterProp ? "her 15 in props, kept" : "these go back on"}</span>`;
   const trayed = [];             // propellers waiting on the tray
   const KEEP = new Set(["prop"]);
   const dropOf = (type) => (KEEP.has(type) ? tray : bin);
@@ -418,9 +426,9 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
     const thr = throttleAt(loaded);
     return `
       <div class="hg-row"><span>Mass</span><b>${m.toFixed(2)}<small> / ${target.toFixed(2)} kg</small></b></div>
-      <div class="hg-bar"><i style="width:${(100 * m) / target}%"></i></div>
+      <div class="hg-bar"><i style="width:${(100 * m) / target}%"></i></div>${race ? "" : `
       <div class="hg-row"><span>Hover throttle, 2 kg aboard</span><b>${thr === null ? "–" : Math.round(thr * 100)}<small> % · was ${Math.round(her.throttle * 100)} %</small></b></div>
-      <div class="hg-bar rf-thr"><i style="width:${thr === null ? 0 : thr * 100}%"></i><span style="left:${her.throttle * 100}%"></span></div>`;
+      <div class="hg-bar rf-thr"><i style="width:${thr === null ? 0 : thr * 100}%"></i><span style="left:${her.throttle * 100}%"></span></div>`}`;
   }
   function updateSheet() { const el = panel.querySelector(".hg-sheet"); if (el) el.innerHTML = sheetHtml(); }
   const left = () => steps.filter((st) => !stepDone(st, done)).length;
@@ -428,7 +436,7 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
     const n = left();
     return `<div class="rf-go">
       ${n ? `<span class="rf-lock">${icon("lock", "ico")}Seal it first · ${n} step${n > 1 ? "s" : ""} left</span>` : ""}
-      <button class="btn primary big" data-a="go" ${n ? "disabled" : ""}>Start flight</button></div>`;
+      <button class="btn primary big" data-a="go" ${n ? "disabled" : ""}>${race ? "Race the murre" : "Start flight"}</button></div>`;
   }
   function wireGo() {
     panel.querySelector('[data-a="go"]')?.addEventListener("click", start);
@@ -453,7 +461,7 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
     drive = id;
     done[st.id] = id;
     // the build changes with the choice: the geared drive adds its gearbox step
-    steps = refitSteps(kit, P, { ...at, drive, gear: gearOf() });
+    steps = refitSteps(kit, P, { ...at, drive, gear: gearOf(), prop });
     renderPanel({ geared: "Gearbox drive. Fit a unit under each prop next.", coaxial: "Eight rotors. Fit a lower rotor under each arm next." }[id] ?? "Same props: nothing to add.", "good");
     check();
   }
@@ -482,6 +490,7 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
     hint.textContent = st.kind === "choose" ? "Pick one · drag to turn the drone" : st.kind === "remove" ? "Drag a part off the drone · drag empty space to turn it" : "Drag a part onto the drone · drag empty space to turn it";
   }
   function finishPanel() {
+    if (race) return raceFinish();
     const d = drive ?? "direct", f = kitFacts(kit, { ...at, drive: d }), c = kitCard(kit, at), df = driveFacts(d, { ...at, kit, gear: gearOf() });
     panel.innerHTML = `
       <div class="hg-dots">${steps.map(() => `<span class="done"></span>`).join("")}</div>
@@ -501,6 +510,30 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
       ${goHtml()}`;
     wireGo();
     wireTrial();
+    hint.textContent = "Drag to turn it";
+  }
+
+  // The race's build ends here: the numbers the race runs on (sim/murreRace.js).
+  function raceFinish() {
+    const s = raceSheet({ prop, gear: race.gear ?? 1, rotors: race.rotors ?? 4, kit }), B = BIRDS[race.bird] ?? BIRDS.cruise;
+    const name = waterProp ? `${waterProp} in water props${gearOf() ? ` · ${gearOf()}:1` : ""}` : `${DRIVE_LABEL[drive ?? "direct"]}${gearOf() ? ` ${gearOf()}:1` : ""}`;
+    const t = 50 / s.top, bt = birdFacts(B).time;
+    panel.innerHTML = `
+      <div class="hg-dots">${steps.map(() => `<span class="done"></span>`).join("")}</div>
+      <div class="hg-step">${kicker ? `${kicker} · ` : ""}Build done</div>
+      <h2>Sealed for the race</h2>
+      <p class="hg-ask rf-ok">${name} · ${kitCard(kit, at).title.toLowerCase()} kit. ${helped === 0 ? "Every part fitted by hand." : "Ready to swim."}</p>
+      <div class="hg-tiles four">
+        <div><b>${s.top.toFixed(2)} m/s</b><span>top swim · the bird ${B.speed}</span></div>
+        <div><b>${Math.round(s.power)} W</b><span>flat out</span></div>
+        <div><b>${Math.round(s.propEff * 100)} %</b><span>prop efficiency</span></div>
+        <div><b>${s.mass.toFixed(2)} kg</b><span>in the water</span></div>
+      </div>
+      <p class="hg-short">${s.top > B.speed
+        ? `Flat out it does the ${50} m in about ${t.toFixed(1)} s at full speed; the murre takes ${bt.toFixed(1)} s. It starts from rest, so the real time is a little longer.`
+        : `Flat out it tops out at ${s.top.toFixed(2)} m/s, short of the murre's ${B.speed} m/s: it can't win, only finish.`}</p>
+      ${goHtml()}`;
+    wireGo();
     hint.textContent = "Drag to turn it";
   }
 
@@ -613,6 +646,12 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
     panel.querySelector(".su-stats").innerHTML = `${stat("motor", "Motor")}${stat("esc", "ESC")}${stat("battery", "Battery")}<div class="bf-mini charge"><b>${Math.round(r.dive?.maxDepth ?? 0)}<small>m</small></b><span>Deepest</span></div>`;
   }
 
+  // Skip build: straight to the flight (or the race) with this kit, sealed
+  // as the steps would have it (the build changes no number, only shows it)
+  function skip() {
+    if (disposed) return;
+    onStart?.(kit, { helped, drive: drive ?? drive0 ?? "direct", gear: gearOf(), skipped: true });
+  }
   function start() {
     if (left()) return;
     const k = sealedKit(kit, steps, done);   // throws if anything is missing: no dive unsealed
@@ -705,6 +744,13 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
       const dir = c.dir === "CW" ? -1 : 1;
       model.userData.blades.geometry = blades[dir];
       model.userData.dir = dir;
+      // the water-prop drone: a small water prop, her props stay on the tray
+      if (waterProp) {
+        const k = waterProp / HER_PROP_IN;
+        model.userData.prop.scale.set(k, 1, k);
+        model.userData.prop.visible = true;
+        return;
+      }
       // one of her props comes off the tray and onto this motor
       const tp = trayed.find((o) => o.visible && !o.userData.back);
       if (tp) {
@@ -714,6 +760,14 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
         const q = model.userData.prop.getWorldQuaternion(new THREE.Quaternion());
         tween(tp, to, q, 1, 0.35, () => { tp.visible = false; model.userData.prop.visible = true; if (!trayed.some((o) => o.visible)) { tray.visible = false; trayLabel.hidden = true; } });
       } else model.userData.prop.visible = true;
+    } else if (type === "coaxrotor") {
+      // the lower rotor: the mirror image of the prop above it (the pusher a
+      // lower rotor needs), turning the other way (the mirror keeps rotation.y's
+      // sense, so the opposite sign turns it the other way, as render/droneModel.js)
+      const c = CORNERS.find((x) => x.key === sl.corner);
+      const dir = c.dir === "CW" ? -1 : 1;
+      model.userData.blades.geometry = blades[dir];
+      model.userData.dir = -dir;
     } else if (type === "rescuepod") {
       model.userData.straps.visible = true;
     }
@@ -782,6 +836,8 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
     bin.visible = false; binLabel.hidden = true;
     for (const o of binned) o.visible = false;
     bench.visible = false;      // a clean shot of the sealed drone
+    tray.visible = false; trayLabel.hidden = true;   // (the water-prop drone leaves her props on it)
+    for (const o of trayed) o.visible = false;
     clearMarkers();
     // turn it side-on, so the hull, its end cap and the pod read
     tween(drone, drone.position.clone(), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, FINISH_YAW, 0)), 1, 0.9);
@@ -900,6 +956,7 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
   canvas.addEventListener("pointerup", release_);
   canvas.addEventListener("pointercancel", release_);
   wrap.querySelector('[data-a="exit"]').addEventListener("click", () => onExit?.());
+  wrap.querySelector('[data-a="skip"]').addEventListener("click", skip);
   const onKey = (e) => { if (e.code === "Escape") onExit?.(); };
   window.addEventListener("keydown", onKey);
 
@@ -983,6 +1040,7 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
     helpOne,
     refitForMe,
     start,
+    skip,
     // screen positions (CSS px), for tests that drag with a real mouse
     removableScreen(type) {
       const r = canvas.getBoundingClientRect();

@@ -35,7 +35,8 @@ test("every race's thermal steps through stepHybrid match the Python solver (0.0
   let worstT = 0, worstE = 0;
   for (const r of RACES) {
     const data = rec.races[r.id], pyr = ref.races[r.id];
-    const cfg = A.makeAquaticModel({ P: A.dubaiParams(), refit: raceRefit(r), sea: RACE.sea });
+    const refit = raceRefit(r);
+    const cfg = A.makeAquaticModel({ P: A.branchParams(A.dubaiParams(), refit), refit, sea: RACE.sea });
     let st = A.initialHybridState(cfg, data.T0, "water");
     const ys = [st.y];
     for (const [m, dt, inp] of data.segs) { st = A.stepHybrid(st, inp, dt, m, cfg); ys.push(st.y); }
@@ -57,12 +58,13 @@ test("every race's thermal steps through stepHybrid match the Python solver (0.0
 });
 
 test("every setup's top speed and steady swim at 1.6 m/s match the Python model", () => {
-  assert.equal(ref.grid.length, PROPS.length * GEARS.length);
+  assert.equal(ref.grid.length, PROPS.length * GEARS.length + 1);   // and the eight-rotor drone
+  assert.ok(ref.grid.some((g) => g.rotors === 8));
   for (const g of ref.grid) {
-    const s = setupSheet({ prop: g.prop, gear: g.gear });
+    const s = setupSheet({ prop: g.prop, gear: g.gear, rotors: g.rotors });
     assert.ok(Math.abs(s.top - g.top) < 1e-9, `${g.prop} in ${g.gear}:1 top ${s.top} vs ${g.top}`);
     if (!g.at) { assert.ok(s.top <= 1.6, `${g.prop} in ${g.gear}:1 cannot swim 1.6 m/s`); continue; }
-    const a = setupSheet({ prop: g.prop, gear: g.gear, pace: 1.6 });
+    const a = setupSheet({ prop: g.prop, gear: g.gear, rotors: g.rotors, pace: 1.6 });
     assert.ok(Math.abs(a.power - g.at.power_W) < 1e-6 * g.at.power_W, `${g.prop}/${g.gear} power`);
     assert.ok(Math.abs(a.motorSteady - g.at.motor_C) < 0.01, `${g.prop}/${g.gear} motor`);
     assert.ok(Math.abs(a.phaseA - g.at.phase_A) < 1e-6, `${g.prop}/${g.gear} current`);

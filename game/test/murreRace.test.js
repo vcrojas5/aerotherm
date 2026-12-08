@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { energyResidual, netBuoyancy, seaRho, dubaiParams } from "../src/physics/aquatic.js";
+import { energyResidual, netBuoyancy, seaRho, dubaiParams, branchParams } from "../src/physics/aquatic.js";
 import { SWIM } from "../src/physics/swim.js";
 import {
   MurreRace, runRace, raceRefit, propEfficiency, propEfficiencyPeak, neutralFill, setupSheet, paceOptions, murreFacts, droneAtMurreSpeed, sprintStars,
@@ -110,9 +110,15 @@ test("pace: faster always costs more energy (each setup), and the steady swim's 
 
 test("the drone holds its lane: trimmed neutral, straight, 2 m down, motors never ventilating", () => {
   for (const e of ENTRANTS) {
-    const refit = raceRefit(e), P = dubaiParams(), fill = neutralFill(refit, P);
-    assert.ok(fill > 0 && fill < 1);
-    near(netBuoyancy(refit, fill, RACE.sea, P), 0, 1e-9, `${e.id} net at the trim`);
+    const refit = raceRefit(e), P = branchParams(dubaiParams(), refit), fill = neutralFill(refit, P);
+    if (e.rotors === 8) {
+      // the eight-rotor drone is heavy even with the tank blown (its four extra motors): it holds depth on thrust
+      assert.equal(fill, 0);
+      near(netBuoyancy(refit, 0, RACE.sea, P), -6.0, 0.05, "eight rotors: net with the tank blown");
+    } else {
+      assert.ok(fill > 0 && fill < 1);
+      near(netBuoyancy(refit, fill, RACE.sea, P), 0, 1e-9, `${e.id} net at the trim`);
+    }
     const race = new MurreRace(e);
     const y0 = race.state.pos.y;
     let worst = 0, side = 0;
@@ -125,7 +131,8 @@ test("the drone holds its lane: trimmed neutral, straight, 2 m down, motors neve
     assert.ok(!race.state.nearSurface, `${e.id}: never in SW6's near-surface mode`);
     assert.ok(side < 1e-9, `${e.id}: off the lane ${side} m`);
     // the props swim pitched over, nose first, the axis along the lane (SW2)
-    assert.ok(race.lastSwim.tilt > (80 * Math.PI) / 180, `${e.id} tilt ${race.lastSwim.tilt}`);
+    // (the heavy eight-rotor drone aims part of its thrust up to hold depth: less pitched over)
+    assert.ok(race.lastSwim.tilt > ((e.rotors === 8 ? 70 : 80) * Math.PI) / 180, `${e.id} tilt ${race.lastSwim.tilt}`);
     // the First Law over the whole race
     assert.ok(Math.abs(energyResidual(race.h.y, race.cfg, race.h.T0)) < 1e-6 * race.energy);
   }

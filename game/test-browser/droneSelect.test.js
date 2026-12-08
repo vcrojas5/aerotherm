@@ -23,7 +23,14 @@ describe("Choose your drone (the water level)", { skip: SKIP, timeout: 4 * 60 * 
     await page.waitForSelector(".dsel");
     assert.equal(await page.$(".refit3d"), null, "the drone is chosen before the build");
     const cards = await page.$$eval(".dsel-card", (cs) => cs.map((c) => ({ d: c.dataset.d, on: c.classList.contains("on"), text: c.textContent.replace(/\s+/g, " ") })));
-    assert.deepEqual(cards.map((c) => c.d), ["direct", "geared", "coaxial"]);
+    // the same four drones as the Murre Sprint's; the water-prop drone locked here (it can't fly)
+    assert.deepEqual(cards.map((c) => c.d), ["direct", "geared", "coaxial", "water"]);
+    assert.equal(await page.$eval('.dsel-card[data-d="water"]', (c) => c.classList.contains("locked") && c.getAttribute("aria-disabled")), "true");
+    assert.match(await page.$eval('.dsel-card[data-d="water"] .dsel-lock', (e) => e.textContent), /Can't fly here/);
+    assert.match(cards[3].text, /can't lift off/);
+    assert.match(cards[3].text, /1\/39/, "why: thrust goes as D^4, (15/6)^4 = 39");
+    await page.click('.dsel-card[data-d="water"]');
+    assert.notEqual(await page.evaluate(() => window.__aerotherm.screens.selectView.picked), "water", "the locked card can't be picked");
     // each drone's paper, linked
     assert.deepEqual(await page.$$eval(".dsel-card .dsel-paper", (ls) => ls.map((l) => l.href)), ["https://doi.org/10.1002/rob.21777", "https://arxiv.org/abs/2301.12344", "https://arxiv.org/abs/1507.01932"]);
     // a real drone that can't do this level: AquaMAV, locked (not a card, not pickable), its paper linked
@@ -35,7 +42,7 @@ describe("Choose your drone (the water level)", { skip: SKIP, timeout: 4 * 60 * 
     assert.equal(cards.filter((c) => c.on).length, 1, "one drone picked");
     // the numbers on the cards are the model's
     const f = await page.evaluate(() => window.__aerotherm.screens.selectView.facts);
-    for (const c of cards) {
+    for (const c of cards.filter((x) => x.d !== "water")) {
       const x = f.drives[c.d];
       // (the Naviator's motors never reach 80 °C hovering: they settle under it, at the temperature shown)
       const air = x.airLimitS === null ? `never · ${x.airEndC.toFixed(1)} °C` : `${Math.round(x.airLimitS)} s`;

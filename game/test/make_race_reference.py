@@ -29,10 +29,19 @@ SPEED = 1.6           # m/s, the murre's swim (Lovvorn et al. 2004)
 DEPTH = 2.0           # m, the race lane's prop depth
 
 
-def race_refit(prop, gear):
-    """game/src/sim/murreRace.js raceRefit: the standard kit, the drive, the water props."""
+def race_refit(prop, gear, rotors=4):
+    """game/src/sim/murreRace.js raceRefit: the standard kit, the drive, the water props
+    (eight rotors: the Naviator layout, W22, her 15 in props direct)."""
+    if rotors == 8:
+        assert prop == 15 and gear == 1
+        return aq.REFIT_NAVIATOR
     r = aq.REFIT if gear == 1 else replace(aq.REFIT_GEARED, gear_ratio=float(gear))
     return replace(r, prop_diameter=0.0 if prop == 15 else prop * INCH)
+
+
+def race_system(system, rotors):
+    """8 of her branches for the eight-rotor drone (murreRace.js branchParams)."""
+    return aq.naviator_system(system) if rotors == 8 else system
 
 
 def r(v):
@@ -41,10 +50,11 @@ def r(v):
 
 
 def replay(rec):
-    refit = race_refit(rec["prop"], rec["gear"])
+    rotors = rec.get("rotors", 4)
+    refit = race_refit(rec["prop"], rec["gear"], rotors)
     segs = [(f"{i}", m, dt, aq.WaterInput(**inp)) for i, (m, dt, inp) in enumerate(rec["segs"])]
     t0 = time.time()
-    df = aq.simulate_hybrid(segs, refit=refit, sea=aq.DUBAI, system=aq.dubai_system(), initial=rec["T0"],
+    df = aq.simulate_hybrid(segs, refit=refit, sea=aq.DUBAI, system=race_system(aq.dubai_system(), rotors), initial=rec["T0"],
                             output_step=1e9, max_step=1.0)
     assert len(df) == len(segs) + 1, (len(df), len(segs))
     cols = ["battery_C", "esc_C", "motor_C", "sink_C", "battery_energy_used_J", "shaft_energy_J", "cooling_energy_J",
@@ -60,13 +70,15 @@ def replay(rec):
     )
 
 
-def sheet(prop, gear):
-    refit = race_refit(prop, gear)
-    top = aq.max_swim_speed(CdA=0.10, refit=refit)
-    out = dict(prop=prop, gear=gear, top=r(top))
+def sheet(prop, gear, rotors=4):
+    refit = race_refit(prop, gear, rotors)
+    system = race_system(aq.SYSTEM, rotors)
+    top = aq.max_swim_speed(system=system, CdA=0.10, refit=refit)
+    out = dict(prop=prop, gear=gear, rotors=rotors, top=r(top))
     if top > SPEED:
         rho = aq.seawater(aq.DUBAI.sea_temp, aq.DUBAI.salinity)["rho"]
-        st = aq.steady_water(aq.WaterInput(thrust=0.5 * rho * 0.10 * SPEED**2 / 4, speed=SPEED, depth=DEPTH), refit=refit)
+        st = aq.steady_water(aq.WaterInput(thrust=0.5 * rho * 0.10 * SPEED**2 / system.n_motors, speed=SPEED, depth=DEPTH),
+                             refit=refit, system=system)
         op = st["op"]
         out["at"] = dict(power_W=r(st["total_power_W"]), motor_C=r(st["motor_C"]), esc_C=r(st["esc_C"]),
                          phase_A=r(op["phase_current_A"]), rpm=r(op["rpm"]), J=r(op["advance_ratio"]),
@@ -76,7 +88,7 @@ def sheet(prop, gear):
 
 def main():
     rec = json.loads((HERE / "race_inputs.json").read_text())
-    out = {"source": rec["recorded"], "races": {}, "grid": [sheet(g["prop"], g["gear"]) for g in rec["grid"]]}
+    out = {"source": rec["recorded"], "races": {}, "grid": [sheet(g["prop"], g["gear"], g.get("rotors", 4)) for g in rec["grid"]]}
     for rid, data in rec["races"].items():
         out["races"][rid] = res = replay(data)
         print(f"{rid}: {res['n']} steps in {res['solve_s']} s; peaks {res['peak']}; |residual| {res['max_residual_J']:.1e} J")

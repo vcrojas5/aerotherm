@@ -22,13 +22,13 @@
 // ============================================================
 
 import {
-  REFITS, withDrive, DUBAI, dubaiParams, makeAquaticModel, initialHybridState, stepHybrid, ratesHybrid, seaRho,
+  REFITS, withDrive, DUBAI, dubaiParams, branchParams, makeAquaticModel, initialHybridState, stepHybrid, ratesHybrid, seaRho,
   steadyWater, refitMass, netBuoyancy, maxSwimSpeed, CIRCUIT, hydrostaticPressure, psatWater,
   propellerCoefficients,
 } from "../physics/aquatic.js";
 import { SWIM, makeSwim, swimBody, stepSwim, tmaxAt } from "../physics/swim.js";
 import { THERMAL_DT } from "./hybridDrone.js";
-import { MURRE } from "./refit.js";
+import { MURRE, ALL_KITS, DEFAULT_REFIT } from "./refit.js";
 
 export const INCH = 0.0254;
 const HER_PROP_IN = 15;           // her 15x5 (S1/S13): 0.381 m
@@ -54,6 +54,9 @@ export const MURRE_TIME = RACE.distance / MURRE.swim;   // 31.25 s
 // larger ones would overlap on her 0.65 m frame (adjacent motors are
 // 0.46 m apart). Gears: direct, and the two-speed gearbox (W20) at three
 // water ratios. Pace: the speed the autopilot is asked to hold (SW1).
+// Rotors: her four, or the Naviator layout's eight (W22: a second of her
+// motor, 15 in prop and ESC under each arm, direct, as at Atlantis).
+export const ROTORS = Object.freeze([4, 8]);
 export const PROPS = Object.freeze([6, 8, 10, 12, 15]);
 export const GEARS = Object.freeze([1, 3, 5, 8]);
 export const PACE_STEP = 0.05;    // m/s
@@ -66,18 +69,45 @@ export const ENTRANTS = Object.freeze([
   { id: "her", label: "Same props", note: "her 15 in props on the motors, as at Atlantis", prop: 15, gear: 1 },
   { id: "gearbox", label: "Gearbox", note: "her props through the Atlantis 5:1 water gear", prop: 15, gear: 5 },
   { id: "water-props", label: "Water props", note: "small 6 in props of the same shape, straight on the motors", prop: 6, gear: 1 },
+  { id: "eight", label: "Eight rotors", note: "a second motor and 15 in prop under each arm, as at Atlantis", prop: 15, gear: 1, rotors: 8 },
 ]);
+
+// The drone types the race offers, as at Atlantis (her props straight on, the
+// two-speed gearbox, eight rotors) and one Atlantis can't use: water props.
+// Each type's default setup, and what its setup screen lets the player change.
+export const DRONE_TYPES = Object.freeze({
+  direct: Object.freeze({ id: "direct", label: "Same props", build: "same-prop", setup: { prop: 15, gear: 1, rotors: 4 }, props: [15], gears: [1] }),
+  geared: Object.freeze({ id: "geared", label: "Two-speed gearbox", build: "gearbox", setup: { prop: 15, gear: 5, rotors: 4 }, props: [15], gears: [3, 5, 8] }),
+  coaxial: Object.freeze({ id: "coaxial", label: "Eight rotors", build: "eight-rotor", setup: { prop: 15, gear: 1, rotors: 8 }, props: [15], gears: [1] }),
+  water: Object.freeze({ id: "water", label: "Water props", build: "water-prop", setup: { prop: 6, gear: 1, rotors: 4 }, props: [6, 8, 10, 12], gears: [1, 3, 5, 8] }),
+});
+export const TYPE_ORDER = Object.freeze(["direct", "geared", "coaxial", "water"]);
+export function typeOf({ prop = HER_PROP_IN, gear = 1, rotors = 4 } = {}) {
+  return rotors === 8 ? "coaxial" : prop !== HER_PROP_IN ? "water" : gear > 1 ? "geared" : "direct";
+}
+// a setup kept inside its type (a prop or gear the type doesn't offer goes to the type's default)
+export function setupForType(type, setup = {}) {
+  const T = DRONE_TYPES[type] ?? DRONE_TYPES.direct;
+  return {
+    ...setup, rotors: T.setup.rotors,
+    prop: T.props.includes(setup.prop) ? setup.prop : T.setup.prop,
+    gear: T.gears.includes(setup.gear) ? setup.gear : T.setup.gear,
+  };
+}
 
 // The refit for a setup: the standard kit (filled potting, acrylic hull,
 // tank, the rescue pod aboard, as at Atlantis) with the drive. MR2 the
 // pod stays aboard: it is what makes the kit neutral at half tank (§5.2).
-export function raceRefit({ prop = HER_PROP_IN, gear = 1 } = {}) {
+export function raceRefit({ prop = HER_PROP_IN, gear = 1, rotors = 4, kit = DEFAULT_REFIT } = {}) {
+  if (!ALL_KITS.includes(kit)) throw new RangeError(`Unknown kit ${kit}`);
   if (!PROPS.includes(prop)) throw new RangeError(`No ${prop} in water prop (expected one of ${PROPS.join(", ")})`);
   if (!(gear >= 1)) throw new RangeError(`Gear ratio ${gear} below 1`);
-  const base = withDrive(REFITS.filled, gear > 1 ? "geared" : "direct");
+  if (!ROTORS.includes(rotors)) throw new RangeError(`${rotors} rotors (expected 4 or 8)`);
+  if (rotors === 8 && (prop !== HER_PROP_IN || gear !== 1)) throw new RangeError("The eight-rotor drone has her 15 in props, direct (W22)");
+  const base = withDrive(REFITS[kit], rotors === 8 ? "coaxial" : gear > 1 ? "geared" : "direct");
   return Object.freeze({
     ...base,
-    name: `race, ${prop} in props, ${gear > 1 ? `${gear}:1 gear` : "direct"}`,
+    name: `race, ${rotors === 8 ? "eight rotors, " : ""}${prop} in props, ${gear > 1 ? `${gear}:1 gear` : "direct"}`,
     gear_ratio: gear,
     prop_diameter: prop === HER_PROP_IN ? 0 : prop * INCH,
   });
@@ -135,10 +165,10 @@ export function propEfficiencyPeak(P = dubaiParams(), circuit = CIRCUIT) {
   return { J, eta: propEfficiency(J, P, circuit) };
 }
 
-export function setupSheet({ prop = HER_PROP_IN, gear = 1, pace = null } = {}) {
-  const key = `${prop}|${gear}|${pace}`;
+export function setupSheet({ prop = HER_PROP_IN, gear = 1, pace = null, rotors = 4, kit = DEFAULT_REFIT } = {}) {
+  const key = `${prop}|${gear}|${pace}|${rotors}|${kit}`;
   if (sheetCache.has(key)) return sheetCache.get(key);
-  const P = dubaiParams(), refit = raceRefit({ prop, gear }), sea = RACE.sea, rho = seaRho(sea);
+  const refit = raceRefit({ prop, gear, rotors, kit }), P = branchParams(dubaiParams(), refit), sea = RACE.sea, rho = seaRho(sea);
   const n = P.system.n_motors, D = propDiameter(prop);
   const top = maxSwimSpeed(sea, P, SWIM.cdAVertical, CIRCUIT, refit);
   const v = pace == null ? top : Math.min(pace, top);
@@ -151,7 +181,7 @@ export function setupSheet({ prop = HER_PROP_IN, gear = 1, pace = null } = {}) {
   const topSt = steadyWater({ thrust: topDrag / n, speed: top, depth: RACE.depth }, cfg);
   const cav = burrill(topDrag / n, topSt.op.rpm, top, D, RACE.depth, sea, P);
   const out = {
-    prop, gear, D, refit, mass: refitMass(refit, P), top, pace: v,
+    prop, gear, rotors, kit, D, refit, mass: refitMass(refit, P), top, pace: v,
     beatsMurre: top > MURRE.swim,
     thrustPerMotor: drag / n, drag, dragPower: drag * v,
     rpm: op.rpm, motorRpm: op.motor_rpm, phaseA: op.phase_current_A, duty: op.duty, advance: op.advance_ratio,
@@ -180,10 +210,10 @@ export function setupSheet({ prop = HER_PROP_IN, gear = 1, pace = null } = {}) {
 // 33 °C (it waited in the water on the line).
 const DEPTH_GAIN = 1.0;   // 1/s: climb asked per metre of depth error (MR3)
 export class MurreRace {
-  constructor({ prop = HER_PROP_IN, gear = 1, pace = null, record = false } = {}) {
-    this.setup = { prop, gear, pace };
-    this.P = dubaiParams();
-    this.refit = raceRefit({ prop, gear });
+  constructor({ prop = HER_PROP_IN, gear = 1, pace = null, rotors = 4, kit = DEFAULT_REFIT, record = false } = {}) {
+    this.setup = { prop, gear, pace, rotors, kit };
+    this.refit = raceRefit({ prop, gear, rotors, kit });
+    this.P = branchParams(dubaiParams(), this.refit);
     this.sea = RACE.sea;
     this.cfg = makeAquaticModel({ P: this.P, refit: this.refit, sea: this.sea });
     const T0 = Array(4).fill(this.sea.sea_temp);
@@ -401,9 +431,10 @@ export function birdFacts(bird = BIRDS.cruise, sea = RACE.sea, P = dubaiParams()
 // the bird's speed (null if the setup cannot swim that fast), and that over
 // the bird's power.
 export function keepUp(setup, bird = BIRDS.cruise) {
-  const top = setupSheet({ prop: setup.prop, gear: setup.gear }).top;
-  if (top < bird.speed) return { reaches: false, top, power: setupSheet({ prop: setup.prop, gear: setup.gear }).power, ratio: null };
-  const s = setupSheet({ prop: setup.prop, gear: setup.gear, pace: bird.speed });
+  const d = { prop: setup.prop, gear: setup.gear, rotors: setup.rotors ?? 4, kit: setup.kit ?? DEFAULT_REFIT };
+  const top = setupSheet(d).top;
+  if (top < bird.speed) return { reaches: false, top, power: setupSheet(d).power, ratio: null };
+  const s = setupSheet({ ...d, pace: bird.speed });
   return { reaches: true, top, power: s.power, drag: s.drag, ratio: s.power / bird.powerW };
 }
 
@@ -422,6 +453,23 @@ export function droneAtMurreSpeed(setup, sea = RACE.sea) {
   const s = setupSheet({ ...setup, pace: MURRE.swim });
   if (s.top < MURRE.swim) return null;
   return { drag: s.drag, cda: SWIM.cdAVertical, propEff: s.propEff, overallEff: s.overallEff, power: s.power, cot: s.cot, mass: s.mass };
+}
+
+// ---------------------------------------------------------------- the drone types, side by side
+// Each type's default setup raced flat out (the same MurreRace the player
+// watches) and its steady sheet: what the drone select's cards show.
+const typeCache = new Map();
+export function raceTypeFacts() {
+  if (typeCache.has("all")) return typeCache.get("all");
+  const out = {};
+  for (const k of TYPE_ORDER) {
+    const st = DRONE_TYPES[k].setup, s = setupSheet(st), r = runRace(st);
+    out[k] = { ...DRONE_TYPES[k], top: s.top, powerW: s.power, propEff: s.propEff, mass: s.mass,
+      time: r.time, finished: r.finished, energy: r.energy, peakPhaseA: r.peakPhaseA, beatsBird: r.beatMurre };
+  }
+  const facts = { types: out, murreTime: MURRE_TIME, peak: propEfficiencyPeak(), keepUp: keepUp(DRONE_TYPES.water.setup, BIRDS.cruise) };
+  typeCache.set("all", facts);
+  return facts;
 }
 
 // ---------------------------------------------------------------- the stars

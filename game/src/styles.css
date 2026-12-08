@@ -645,6 +645,8 @@ button.link:hover { color: var(--paper); text-decoration-color: var(--paper); }
 .hg-canvas.can-grab { cursor: grab; }
 .hg-canvas.grabbing { cursor: grabbing; }
 .hg-back { position: absolute; top: 18px; left: 18px; }
+.rf-skip { position: absolute; top: 18px; left: 76px; height: 46px; display: inline-flex; align-items: center; gap: 6px; padding: 0 16px; border-radius: 12px; background: rgba(15, 26, 40, 0.72); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.rf-skip .ico { width: 18px; height: 18px; }
 .hg-skip { position: fixed; top: 18px; left: 76px; z-index: 31; height: 46px; padding: 0 18px; background: rgba(15, 26, 40, 0.72); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
 .hg-hint { position: absolute; left: 24px; bottom: 20px; color: var(--muted); font-size: 15px; pointer-events: none; }
 .hg-labels { position: absolute; inset: 0; pointer-events: none; }
@@ -1734,7 +1736,20 @@ h2 .ft-tag { margin: 0 0 0 10px; font-size: 13px; }
 .dsel-plus span { color: var(--ok); }
 .dsel-minus span { color: var(--warn); }
 .dsel-why { display: grid; grid-template-columns: repeat(3, minmax(0, 400px)); justify-content: center; gap: 18px; }
+/* four drones (Murre Sprint): narrower cards, the same parts */
+.dsel-4 .dsel-cards { grid-template-columns: repeat(4, minmax(0, 330px)); gap: 14px; }
+.dsel-4 .dsel-why { grid-template-columns: repeat(3, minmax(0, 448px)); gap: 14px; }
+.dsel-4 .dsel-card h2 { font-size: 22px; }
+.dsel-4 .dsel-plus, .dsel-4 .dsel-minus { font-size: 13px; }
+.dsel-4 .dsel-portrait { height: 136px; }
+.dsel-4 .dsel-name { margin: 4px 0 6px; }
+.msr-birdtile img { flex: 0 0 auto; width: 112px; height: 70px; border-radius: 8px; object-fit: cover; }
+.msr-birdtile strong { font-size: 15px; color: var(--paper); }
 .dsel-locked { opacity: 0.85; border-style: dashed !important; }
+.dsel-card.locked { cursor: not-allowed; border-style: dashed; opacity: 0.72; filter: saturate(0.55); }
+.dsel-card.locked:hover { border-color: var(--slate-line); }
+.dsel-lock { position: absolute; top: 10px; right: 12px; z-index: 2; display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px 3px 7px; border-radius: 999px; background: rgba(11, 21, 32, 0.92); border: 1px solid var(--slate-line); color: var(--paper); font-size: 12.5px; font-weight: 700; }
+.dsel-lock .ico, .dsel-lock svg { width: 14px; height: 14px; color: var(--gold); }
 .dsel-locked > svg { flex: 0 0 auto; width: 22px; height: 22px; color: var(--muted); }
 .dsel-locked strong { font-size: 15px; color: var(--paper); }
 .dsel-locked small { font-size: 12.5px; color: var(--muted); }
@@ -1790,6 +1805,10 @@ h2 .ft-tag { margin: 0 0 0 10px; font-size: 13px; }
 .dset .msr-verdict { font-size: 14.5px; line-height: 1.4; padding-top: 10px; border-top: 1px solid var(--slate-line); }
 .dset-test-note { margin: 0 0 12px; font-size: 14px; line-height: 1.4; color: #c9d6e3; }
 .dset-test .btn { display: inline-flex; align-items: center; gap: 8px; }
+.dset-raceknobs { margin-bottom: 6px; }
+.dset .dset-raceverdict { margin: 0 0 14px; padding: 10px 0 12px; border-top: 1px solid var(--slate-line); border-bottom: 1px solid var(--slate-line); font-weight: 600; }
+.dset-raceknobs .dset-knob { grid-template-columns: 1fr; }
+.dset-raceknobs .dset-knob > p { min-height: 0; }
 .dset-test .btn .ico { width: 15px; height: 15px; fill: currentColor; stroke: none; }
 .dset-result { display: grid; gap: 4px; }
 .dset-result:empty { display: none; }
@@ -1800,6 +1819,31 @@ h2 .ft-tag { margin: 0 0 0 10px; font-size: 13px; }
 .dset-backbtn { display: inline-flex; align-items: center; gap: 8px; font-size: 17px; }
 .dset-backbtn .ico { width: 18px; height: 18px; }
 .dset-foot .btn.primary { min-width: 320px; }
+/* shorter windows: smaller portraits and tighter text, so the buttons stay on screen */
+@media (max-height: 940px) {
+  .dset-portrait { height: 150px; }
+  .dsel-4 .dsel-portrait { height: 118px; }
+  .dset-knob > p { min-height: 0; }
+}
+@media (max-height: 840px) {
+  .dsel { gap: 8px; padding-top: 10px; padding-bottom: 10px; }
+  .dsel-head h1 { font-size: 30px; }
+  .dsel-head p { font-size: 14.5px; }
+  .dsel-portrait { height: 130px; }
+  .dsel-4 .dsel-portrait { height: 100px; }
+  .dset-portrait { height: 120px; }
+  .dsel-card { padding: 10px 14px 12px; }
+  .dsel-plus, .dsel-minus { margin-top: 6px; font-size: 13px; }
+  .dsel-why > div { padding: 7px 12px; }
+  .dsel-why b { font-size: 22px; }
+  .dset-knobs { gap: 7px; }
+  .dset-knob > p { font-size: 13px; }
+  .dsel-stats { gap: 4px; }
+  .dsel-stats li { row-gap: 2px; }
+  .dsel-4 .dsel-portrait { height: 92px; }
+  .dsel-foot .btn.big { padding-top: 10px; padding-bottom: 10px; }
+  .msr-birdtile img { width: 88px; height: 55px; }
+}
 .msr-grid { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 520px); justify-content: center; gap: 22px; }
 .msr .dsel-card { cursor: default; }
 .msr .msr-drone .dsel-portrait { height: 230px; }
@@ -1843,6 +1887,11 @@ h2 .ft-tag { margin: 0 0 0 10px; font-size: 13px; }
 .msr-res-head p.msr-power { margin: 6px auto 2px; max-width: 980px; font-size: 16px; color: var(--gold); text-align: center; }
 .msr-why3 .msr-real b { color: #c9d6e3; }
 .msr-why3 .msr-real span { font-size: 12.5px; }
+.msr-tag { position: absolute; left: 0; top: 0; padding: 3px 9px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; background: rgba(11, 24, 36, 0.78); border: 1px solid var(--slate-line); color: var(--paper); transition: opacity 0.2s; }
+.msr-tag.bird { border-color: rgba(241, 239, 232, 0.7); }
+.msr-tag.you { border-color: rgba(95, 211, 243, 0.7); color: var(--air); }
+.msr-birdcam { position: absolute; left: 18px; bottom: 44px; width: 300px; height: 188px; border-radius: 12px; border: 1px solid rgba(241, 239, 232, 0.55); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35); }
+.msr-birdcam span { position: absolute; left: 0; right: 0; bottom: 0; padding: 6px 10px; font-size: 12.5px; line-height: 1.35; color: #e6eef5; background: linear-gradient(transparent, rgba(5, 18, 28, 0.85)); border-radius: 0 0 12px 12px; }
 .msr-keys { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); font-size: 13px; color: #c9d6e3; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6); }
 /* results */
 .msr-res-head h1.won { color: var(--ok); }
@@ -1858,6 +1907,14 @@ h2 .ft-tag { margin: 0 0 0 10px; font-size: 13px; }
 .msr-table tbody th { text-align: left; font-weight: 700; }
 .msr-table small { display: block; font-weight: 400; font-size: 12px; color: var(--muted); }
 .msr-table td small { display: inline; margin-left: 3px; }
+.msr-table td { white-space: nowrap; }
+@media (max-height: 840px) {
+  .msr-table th, .msr-table td { padding-top: 3px; padding-bottom: 3px; }
+  .msr-table small { font-size: 11.5px; line-height: 1.25; }
+  .msr-why3 > div { gap: 2px; padding: 8px 12px; }
+  .msr-why3 b { font-size: 19px; }
+  .msr-why3 span { font-size: 12.5px; line-height: 1.35; }
+}
 .msr-table tr.you { background: rgba(95, 211, 243, 0.12); }
 .msr-table tr.bird th { color: #f2f0ea; }
 .msr-table td.ok { color: var(--ok); }

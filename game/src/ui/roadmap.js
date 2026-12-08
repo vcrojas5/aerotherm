@@ -52,7 +52,7 @@ export const ROADMAP = [
 const C = Object.fromEntries(CHALLENGES.map((c) => [c.id, c]));
 export const CHALLENGE_PINS = [
   { id: "murre-sprint", city: "Dubai", lon: 55.3, lat: 25.2, icon: "murre", head: [-58, 46], label: "below",
-    place: "Dubai sea trial", goal: `${C["murre-sprint"].distance} m under water against a thick-billed murre at its measured 1.6 m/s. Tune her sealed drone's props, gear and pace: which drone gets closest to the bird, and at what cost in energy and heat?` },
+    place: "Dubai sea trial", goal: `${C["murre-sprint"].distance} m under water against a thick-billed murre at its measured 1.6 m/s. Pick one of four drones, set it up and race it: which gets closest to the bird, and at what cost in energy and heat?` },
 ].map((r) => { const [x, y] = project(r.lon, r.lat); return { ...r, challenge: true, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }; });
 
 // A challenge opens once the delivery it follows has been delivered.

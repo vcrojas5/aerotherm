@@ -1,42 +1,43 @@
 // ============================================================
-// Murre Sprint, played: tune the drone, race the murre, read why.
-// The model is src/sim/murreRace.js; this file only draws it.
+// Murre Sprint, played: race the murre, read why.
+// The model is src/sim/murreRace.js; this file only draws it. The drone is
+// chosen, set up and built first, on the screens both water levels share
+// (ui/droneSelect.js, ui/droneSetup.js, ui/refit3d.js; ui/screens.js runs
+// the flow).
 //
-//  setup    the drone select's look (src/ui/droneSelect.js): the drone
-//           turning with its props and gearbox, the professor's three
-//           entrants as presets, three knobs (water props, water gear,
-//           pace) and the model's steady numbers for the setup as bars
 //  race     a 50 m lane 2 m down in the warm sea: the drone stepped by
-//           the race model in real time (F: x4), its true swim attitude
+//           the race model in real time (Z: x6), its true swim attitude
 //           (render/droneModel.js reads the rotor axis), a thick-billed
 //           murre beside it at its measured 1.6 m/s, flapping at its
-//           measured 2.46 strokes a second [B5]
+//           measured 2.46 strokes a second [B5], named on screen with a
+//           close-up of it in the corner
 //  results  time, stars, the energy and where it went, every entrant and
 //           the bird side by side, and why the bird is faster in the
 //           model's own numbers
 //
-// Keys: setup: Enter race, Esc map. Race: F fast-forward, R restart,
-// Esc back to the setup. Results: Enter race again, Esc setup.
+// Keys: race: Z fast-forward, R restart, Esc back to the setup.
+// Results: Enter race again, Esc the setup.
 // ============================================================
 
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { waterPropParams, seaRho } from "../physics/aquatic.js";
+import { DEFAULT_REFIT } from "../sim/refit.js";
 import { SWIM } from "../physics/swim.js";
 import { FF_RATE } from "../sim/warp.js";
 import { createDrone } from "../render/droneModel.js";
 import {
-  MurreRace, runRace, raceRefit, setupSheet, paceOptions, sprintStars, propEfficiencyPeak,
+  MurreRace, runRace, raceRefit, setupSheet, sprintStars,
   BIRDS, birdFacts, keepUp, REAL_DRONES,
-  RACE, MURRE_SWIM, PROPS, GEARS, ENTRANTS, ENERGY_BUDGET_J,
+  RACE, MURRE_SWIM, PROPS, GEARS, ENTRANTS,
 } from "../sim/murreRace.js";
-import { icon } from "./icons.js";
 
 const GEAR_LABEL = (g) => (g === 1 ? "Direct" : `${g}:1`);
 const kJ = (j) => `${(j / 1000).toFixed(1)} kJ`;
 const s1 = (t) => `${t.toFixed(2)} s`;
 const MURRE_X = -1.5;                  // m: the murre's lane, beside the drone's
-const PEAK = propEfficiencyPeak();     // the W19 fit's best prop efficiency
+// a setup in words: "6 in props · direct", "8 rotors · 15 in props · direct"
+const setupWords = (st) => `${st.rotors === 8 ? "8 rotors · " : ""}${st.prop} in props · ${GEAR_LABEL(st.gear).toLowerCase()}`;
 
 // ---------------------------------------------------------------- the murre, drawn
 // A thick-billed murre (Uria lomvia), an auk that flies and dives on the
@@ -104,6 +105,28 @@ export function createMurre() {
   };
 }
 
+// The murre, rendered once to an image (the drone select's bird tile).
+let murreImg = "";
+export function murreImage() {
+  if (murreImg) return murreImg;
+  try {
+    const canvas = document.createElement("canvas");
+    const r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, preserveDrawingBuffer: true });
+    r.toneMapping = THREE.ACESFilmicToneMapping; r.outputColorSpace = THREE.SRGBColorSpace;
+    r.setPixelRatio(2); r.setSize(224, 140, false); r.setClearColor(0x0d2c3e, 1);
+    const pm = new THREE.PMREMGenerator(r), sc = new THREE.Scene();
+    sc.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    sc.add(new THREE.HemisphereLight(0xbfe8ff, 0x10324a, 1.3));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.8); sun.position.set(1, 2, 2); sc.add(sun);
+    const m = createMurre(); m.flap(0.05); m.group.rotation.y = -Math.PI / 2 - 0.35; sc.add(m.group);
+    const cam = new THREE.PerspectiveCamera(30, 1.6, 0.01, 5); cam.position.set(0.05, 0.1, 0.62); cam.lookAt(0, 0, 0);
+    r.render(sc, cam);
+    murreImg = canvas.toDataURL("image/png");
+    disposeTree(m.group); sc.environment.dispose(); pm.dispose(); r.dispose(); r.forceContextLoss?.();
+  } catch { murreImg = ""; }
+  return murreImg;
+}
+
 // ---------------------------------------------------------------- the lane
 function buildSea(scene) {
   const disposables = [];
@@ -167,18 +190,22 @@ function buildSea(scene) {
 }
 
 // ---------------------------------------------------------------- mount
-export function mountMurreSprint(root, { kicker = "", skin = null, initial = null, onResult, onExit } = {}) {
-  let setup = { prop: 15, gear: 5, pace: null, bird: "cruise", ...(initial ?? {}) };
+// The race and its results. The drone is chosen, set up and built before
+// (the water levels' shared screens: ui/droneSelect.js, ui/droneSetup.js,
+// ui/refit3d.js); `setup` is the race setup ({ prop, gear, rotors, kit,
+// pace, bird }). Retune (and Esc) go back to the setup screen: onRetune.
+export function mountMurreSprint(root, { kicker = "", skin = null, setup: setup0 = null, onResult, onRetune, onExit } = {}) {
+  let setup = { prop: 15, gear: 1, pace: null, bird: "cruise", rotors: 4, kit: "filled", ...(setup0 ?? {}) };
   if (!BIRDS[setup.bird]) setup.bird = "cruise";
   const birdOf = () => BIRDS[setup.bird];
-  let phase = "setup", disposed = false, race = null, lastResult = null;
+  let phase = "race", disposed = false, race = null, lastResult = null;
   const color = skin?.color ?? 0xc34b30, accent = skin?.accent;
 
   const wrap = document.createElement("div");
   wrap.className = "dsel msr";
   root.append(wrap);
 
-  // one renderer, on a canvas moved between the portrait (setup) and the full screen (race)
+  // one renderer, full screen
   const canvas = document.createElement("canvas");
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
@@ -190,7 +217,7 @@ export function mountMurreSprint(root, { kicker = "", skin = null, initial = nul
   // ------------------------------------------------ the drone, for a setup
   let drone = null, droneKey = "";
   function droneFor(scene) {
-    const key = `${setup.prop}|${setup.gear}`;
+    const key = `${setup.prop}|${setup.gear}|${setup.rotors}|${setup.kit}`;
     if (drone && droneKey === key && drone.group.parent === scene) return drone;
     if (drone) { drone.group.parent?.remove(drone.group); disposeTree(drone.group); }
     const refit = raceRefit(setup), P = race?.P ?? new MurreRace(setup).P;
@@ -200,110 +227,12 @@ export function mountMurreSprint(root, { kicker = "", skin = null, initial = nul
     return drone;
   }
 
-  // ------------------------------------------------ setup
-  const portrait = { scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(32, 1, 0.05, 20) };
-  portrait.scene.environment = envTex;
-  portrait.scene.add(new THREE.HemisphereLight(0xbfe8ff, 0x10324a, 1.1));
-  { const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(1.5, 3, 2); portrait.scene.add(sun); }
-  portrait.camera.position.set(0, 0.34, 1.12); portrait.camera.lookAt(0, -0.07, 0);
-
-  // the power to keep up with the bird, against the bird's own
-  function keepUpRow(B) {
-    const k = keepUp(setup, B);
-    const ratio = (k.reaches ? k.power : setupSheet(setup).power) / B.powerW;
-    return { k: "keep", label: k.reaches ? `Power to swim at the bird's ${B.speed} m/s` : `Flat out (${k.top.toFixed(2)} m/s), short of the bird`,
-      v: `${Math.round(k.reaches ? k.power : setupSheet(setup).power)} W · ${Math.round(ratio)}× the bird's`, w: Math.min(1, ratio / 60) };
-  }
-  function sheetBars(s) {
-    const a = setupSheet({ ...setup, pace: setup.pace }), B = birdOf();
-    const est = a.power * (RACE.distance / a.pace);
-    return { a, rows: [
-      { k: "top", label: "Top swim speed", v: `${s.top.toFixed(2)} m/s`, w: s.top / 2.6, mark: B.speed / 2.6, markLabel: "murre", good: s.top > B.speed },
-      keepUpRow(B),
-      { k: "power", label: `Battery at ${a.pace.toFixed(2)} m/s`, v: `${Math.round(a.power)} W · ${a.current.toFixed(0)} A`, w: a.power / 3000 },
-      { k: "energy", label: `Energy for ${RACE.distance} m (steady estimate)`, v: kJ(est), w: est / 60000, mark: ENERGY_BUDGET_J / 60000, markLabel: "★", good: est <= ENERGY_BUDGET_J },
-      { k: "eff", label: `Prop efficiency (J ${a.advance.toFixed(2)})`, v: `${Math.round(a.propEff * 100)} %`, w: a.propEff, good: a.propEff > 0.45 },
-      { k: "amps", label: "A motor's current", v: `${a.phaseA.toFixed(1)} A of 30`, w: a.phaseA / 30 },
-      { k: "motor", label: "Motor, held at this pace", v: `${a.motorSteady.toFixed(0)} °C`, w: (a.motorSteady - 30) / 50 },
-    ] };
-  }
-
   // the drag at the bird's speed is the same for every setup (C_dA,v 0.10, SW2)
   const seaRhoRace = seaRho(RACE.sea);
   const dragAt = (v) => 0.5 * seaRhoRace * SWIM.cdAVertical * v * v;
   // her props flat out, and the fastest setup on offer (for the real-drone comparison)
   const herTop = setupSheet({ prop: 15, gear: 1 }).top;
   const bestTop = Math.max(...PROPS.flatMap((p) => GEARS.map((g) => setupSheet({ prop: p, gear: g }).top)));
-  // a setup's race, run once (about 0.1 s): what the setup's verdict states
-  const racedCache = new Map();
-  function raced({ prop, gear, pace }) { const k = `${prop}|${gear}|${pace}`; if (!racedCache.has(k)) racedCache.set(k, runRace({ prop, gear, pace })); return racedCache.get(k); }
-  function renderSetup() {
-    phase = "setup";
-    const B = birdOf(), bf = birdFacts(B);
-    const s = setupSheet({ prop: setup.prop, gear: setup.gear });
-    const paces = paceOptions(s.top);
-    if (setup.pace != null && setup.pace > s.top) setup.pace = null;
-    const pi = setup.pace == null ? paces.length - 1 : Math.max(0, paces.findIndex((p) => p != null && Math.abs(p - setup.pace) < 1e-6));
-    const { a, rows } = sheetBars(s);
-    const preset = ENTRANTS.find((e) => e.prop === setup.prop && e.gear === setup.gear);
-    // The verdict is the race's own outcome, not the top speed's: the drone
-    // starts from rest and the bird at speed (MR1), so a drone a little
-    // faster than the bird still loses over 50 m. Faster than the bird, the
-    // setup is raced here (the same MurreRace the player then watches).
-    const tB = bf.time, tD = s.top > B.speed && a.pace > B.speed ? raced(setup).time : null;
-    const wins = tD != null && tD < tB;
-    const verdict = s.top <= B.speed
-      ? `Flat out, ${s.top.toFixed(2)} m/s: it cannot catch the murre (${B.speed} m/s).`
-      : a.pace <= B.speed ? `Paced at ${a.pace.toFixed(2)} m/s, from a standing start, it cannot catch a bird already at ${B.speed} m/s.`
-        : wins ? `It beats the bird over the ${RACE.distance} m: ${tD.toFixed(2)} s against ${tB.toFixed(2)} s, from a standing start.`
-          : `${a.pace.toFixed(2)} m/s is faster than the bird's ${B.speed} m/s, but the drone starts from rest and the bird at speed: it finishes ${(tD - tB).toFixed(2)} s behind the bird's ${tB.toFixed(2)} s.`;
-    wrap.innerHTML = `
-      <button class="icon-btn hg-back dsel-back" data-a="exit" aria-label="Back to the map" data-tip="Back">${icon("back")}</button>
-      <header class="dsel-head">
-        <div class="dsel-kicker">${kicker}</div>
-        <h1>Murre Sprint</h1>
-        <p>${RACE.distance} m, ${RACE.depth} m down, against a murre at ${B.speed} m/s (${B.label.toLowerCase()}: ${B.species.toLowerCase()}). Tune her sealed drone to get as close to the bird as you can.</p>
-      </header>
-      <div class="msr-grid">
-        <article class="dsel-card on msr-drone">
-          <div class="dsel-portrait msr-portrait"></div>
-          <div class="dsel-name"><h2>${setup.prop} in props · ${setup.gear === 1 ? "direct drive" : `${setup.gear}:1 water gear`}</h2><small>${preset ? `${preset.label}: ${preset.note}` : "Your own setup"}</small></div>
-          <div class="msr-entrants" role="group" aria-label="The professor's three drones">
-            ${ENTRANTS.map((e) => `<button class="msr-chip ${preset?.id === e.id ? "on" : ""}" data-entrant="${e.id}">${e.label}</button>`).join("")}
-          </div>
-        </article>
-        <article class="dsel-card msr-tune">
-          <div class="msr-knob"><span>The murre</span><div class="msr-seg" role="radiogroup" aria-label="The murre's speed">${Object.values(BIRDS).map((b) => `<button role="radio" aria-checked="${b.id === setup.bird}" data-bird="${b.id}">${b.label} · ${b.speed} m/s</button>`).join("")}</div></div>
-          <div class="msr-knob"><span>Water props</span><div class="msr-seg" role="radiogroup" aria-label="Water props">${PROPS.map((p) => `<button role="radio" aria-checked="${p === setup.prop}" data-prop="${p}">${p} in</button>`).join("")}</div></div>
-          <div class="msr-knob"><span>Water gear</span><div class="msr-seg" role="radiogroup" aria-label="Water gear">${GEARS.map((g) => `<button role="radio" aria-checked="${g === setup.gear}" data-gear="${g}">${GEAR_LABEL(g)}</button>`).join("")}</div></div>
-          <div class="msr-knob"><span>Pace</span><div class="msr-pace"><input type="range" min="0" max="${paces.length - 1}" step="1" value="${pi}" aria-label="Pace" data-a="pace"><b>${setup.pace == null ? `Flat out · ${s.top.toFixed(2)} m/s` : `${setup.pace.toFixed(2)} m/s`}</b></div></div>
-          <ul class="dsel-stats msr-stats">${rows.map((r) => `
-            <li class="${r.good ? "best" : ""}" data-k="${r.k}"><span class="dsel-l">${r.label}</span><b>${r.v}</b><i><em style="width:${Math.max(1, Math.min(100, r.w * 100)).toFixed(1)}%"></em>${r.mark != null ? `<s style="left:${(r.mark * 100).toFixed(1)}%" title="${r.markLabel}"></s>` : ""}</i></li>`).join("")}
-          </ul>
-          <p class="msr-verdict ${wins ? "" : "warn"}">${verdict}</p>
-        </article>
-      </div>
-      <section class="dsel-why msr-why" aria-label="Why it is hard">
-        <div><b>${Math.round(dragAt(B.speed))} N</b><span>Her drone's drag at the murre's ${B.speed} m/s, props and arms flat on to the water. The murre's: no more than ${bf.dragMax.toFixed(1)} N, all its muscles can push.</span></div>
-        <div><b>J ${a.advance.toFixed(2)}</b><span>The props' advance per turn over their size at the drag balance. Fixed by the prop size, not the gear: ${Math.round(a.propEff * 100)} % of their work drives the drone (best ${Math.round(PEAK.eta * 100)} %, at J ${PEAK.J.toFixed(2)}).</span></div>
-      </section>
-      <footer class="dsel-foot">
-        <span class="dsel-keys">Enter race · Z in the race: ×${FF_RATE} · Esc map</span>
-        <button class="btn primary big" data-a="race">Race the murre</button>
-      </footer>`;
-    const host = wrap.querySelector(".msr-portrait");
-    host.append(canvas);
-    droneFor(portrait.scene);
-    resize();
-    wrap.querySelector('[data-a="exit"]').addEventListener("click", () => onExit?.());
-    wrap.querySelector('[data-a="race"]').addEventListener("click", startRace);
-    wrap.querySelectorAll("[data-prop]").forEach((b) => b.addEventListener("click", () => { setup = { ...setup, prop: +b.dataset.prop }; renderSetup(); }));
-    wrap.querySelectorAll("[data-gear]").forEach((b) => b.addEventListener("click", () => { setup = { ...setup, gear: +b.dataset.gear }; renderSetup(); }));
-    wrap.querySelectorAll("[data-entrant]").forEach((b) => b.addEventListener("click", () => { const e = ENTRANTS.find((x) => x.id === b.dataset.entrant); setup = { ...setup, prop: e.prop, gear: e.gear, pace: null }; renderSetup(); }));
-    wrap.querySelectorAll("[data-bird]").forEach((b) => b.addEventListener("click", () => { setup = { ...setup, bird: b.dataset.bird }; renderSetup(); }));
-    const range = wrap.querySelector('[data-a="pace"]');
-    range.addEventListener("input", () => { setup = { ...setup, pace: paces[+range.value] }; renderSetup(); wrap.querySelector('[data-a="pace"]')?.focus({ preventScroll: true }); });
-  }
 
   // ------------------------------------------------ race
   const world = { scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(50, 1, 0.05, 200) };
@@ -325,7 +254,7 @@ export function mountMurreSprint(root, { kicker = "", skin = null, initial = nul
     wrap.innerHTML = `
       <div class="msr-stage"></div>
       <div class="msr-hud" aria-live="off">
-        <div class="msr-clock"><b data-h="time">0.00 s</b><span>${setup.prop} in props · ${GEAR_LABEL(setup.gear).toLowerCase()} · ${race.pace.toFixed(2)} m/s</span></div>
+        <div class="msr-clock"><b data-h="time">0.00 s</b><span>${setupWords(setup)} · ${race.pace.toFixed(2)} m/s</span></div>
         <div class="msr-lanes">
           <div class="msr-lane you"><span>Drone</span><i><em data-h="you"></em></i><b data-h="youD">0.0 m</b></div>
           <div class="msr-lane bird"><span>Murre · ${raceBird.label.toLowerCase()}</span><i><em data-h="bird"></em></i><b data-h="birdD">0.0 m</b></div>
@@ -338,6 +267,9 @@ export function mountMurreSprint(root, { kicker = "", skin = null, initial = nul
           <li><span>Energy</span><b data-h="energy">0.0 kJ</b></li>
         </ul>
         <div class="msr-ff" data-h="ff">${ffTag()}</div>
+        <div class="msr-tag bird" data-h="birdTag">Thick-billed murre</div>
+        <div class="msr-tag you" data-h="droneTag">Her drone</div>
+        <div class="msr-birdcam" data-h="birdcam"><span>The murre, close up: ${MURRE_SWIM.strokeHz} wingbeats a second, ${raceBird.speed} m/s</span></div>
         <div class="msr-keys">Z ×${FF_RATE} · R restart · Esc setup</div>
       </div>`;
     wrap.querySelector(".msr-stage").append(canvas);
@@ -374,7 +306,7 @@ export function mountMurreSprint(root, { kicker = "", skin = null, initial = nul
 
   // ------------------------------------------------ results
   const entrantCache = new Map();
-  function entrantResult(e) { const k = `${e.prop}|${e.gear}`; if (!entrantCache.has(k)) entrantCache.set(k, runRace({ prop: e.prop, gear: e.gear })); return entrantCache.get(k); }
+  function entrantResult(e) { const k = `${e.prop}|${e.gear}|${e.rotors ?? 4}`; if (!entrantCache.has(k)) entrantCache.set(k, runRace({ prop: e.prop, gear: e.gear, rotors: e.rotors ?? 4 })); return entrantCache.get(k); }
 
   function renderResults(r, stars) {
     phase = "results";
@@ -396,8 +328,13 @@ export function mountMurreSprint(root, { kicker = "", skin = null, initial = nul
       ["Battery's own I²R", r.heat.battery],
       ["Gearbox", r.heat.gear],
     ].filter(([, v]) => v > 0.5);
-    const yours = { label: "Your drone", note: `${setup.prop} in, ${GEAR_LABEL(setup.gear).toLowerCase()}, ${r.pace.toFixed(2)} m/s`, r };
-    const rows = [yours, ...ENTRANTS.map((e) => ({ label: e.label, note: `${e.prop} in, ${GEAR_LABEL(e.gear).toLowerCase()}, flat out`, r: entrantResult(e) }))];
+    // your drone, or the entrant it is (the same setup, flat out, on the standard kit): one row, not two
+    const isYou = (e) => e.prop === setup.prop && e.gear === setup.gear && (e.rotors ?? 4) === (setup.rotors ?? 4) && (setup.kit ?? DEFAULT_REFIT) === DEFAULT_REFIT && setup.pace == null;
+    const mine = ENTRANTS.find(isYou);
+    const rows = [
+      ...(mine ? [] : [{ label: "Your drone", note: `${setupWords(setup)}, ${r.pace.toFixed(2)} m/s`, r }]),
+      ...ENTRANTS.map((e) => (e === mine ? { label: `${e.label} (yours)`, note: `${setupWords({ rotors: 4, ...e })}, flat out`, r } : { label: e.label, note: `${setupWords({ rotors: 4, ...e })}, flat out`, r: entrantResult(e) })),
+    ];
     const dragBird = dragAt(B.speed);
     const dragMaxHi = bf.dragMax * (1 + MURRE_SWIM.metabolicSd / MURRE_SWIM.metabolicW);   // at +1 SE of the 27 W
     wrap.innerHTML = `
@@ -437,31 +374,57 @@ export function mountMurreSprint(root, { kicker = "", skin = null, initial = nul
         <button class="btn primary big" data-a="again">Race again</button>
       </footer>`;
     wrap.querySelector('[data-a="map"]').addEventListener("click", () => onExit?.());
-    wrap.querySelector('[data-a="retune"]').addEventListener("click", () => { race = null; renderSetup(); });
+    wrap.querySelector('[data-a="retune"]').addEventListener("click", () => onRetune?.(setup));
     wrap.querySelector('[data-a="again"]').addEventListener("click", startRace);
   }
 
   // ------------------------------------------------ frame loop
+  // the murre's close-up: a camera beside it, drawn into the corner box (.msr-birdcam)
+  const closeCam = new THREE.PerspectiveCamera(32, 1.6, 0.02, 20);
+  const tmp = new THREE.Vector3();
+  function birdCam(mz) {
+    const box = hud("birdcam"), host = canvas.parentElement;
+    if (!box || !host) return;
+    const b = box.getBoundingClientRect(), r = host.getBoundingClientRect();
+    const y = murre.group.position.y;
+    closeCam.aspect = b.width / Math.max(1, b.height); closeCam.updateProjectionMatrix();
+    closeCam.position.set(MURRE_X - 0.75, y + 0.12, mz + 0.25); closeCam.lookAt(MURRE_X, y, mz);
+    const x0 = b.left - r.left, y0 = r.bottom - b.bottom;
+    renderer.setScissorTest(true); renderer.setScissor(x0, y0, b.width, b.height); renderer.setViewport(x0, y0, b.width, b.height);
+    renderer.render(world.scene, closeCam);
+    renderer.setScissorTest(false); renderer.setViewport(0, 0, r.width, r.height);
+  }
+  // the name tags above the bird and the drone, where the race camera sees them
+  function tag(el, x, y, z) {
+    if (!el) return;
+    tmp.set(x, y, z).project(world.camera);
+    const host = canvas.parentElement.getBoundingClientRect();
+    const on = tmp.z < 1 && Math.abs(tmp.x) < 1.05 && Math.abs(tmp.y) < 1.05;
+    el.style.opacity = on ? "1" : "0";
+    el.style.transform = `translate(${((tmp.x * 0.5 + 0.5) * host.width).toFixed(1)}px, ${((-tmp.y * 0.5 + 0.5) * host.height).toFixed(1)}px) translate(-50%, -100%)`;
+  }
+  function tags(dz, mz) {
+    const y = race.state.pos.y;
+    tag(hud("birdTag"), MURRE_X, y + 0.42, mz);
+    tag(hud("droneTag"), race.state.pos.x, y + 0.75, dz);
+  }
+
   function resize() {
     const host = canvas.parentElement;
     if (!host) return;
     const r = host.getBoundingClientRect(), w = Math.max(1, r.width), h = Math.max(1, r.height);
     renderer.setSize(w, h, false);
-    for (const cam of [portrait.camera, world.camera]) { cam.aspect = w / h; cam.updateProjectionMatrix(); }
+    world.camera.aspect = w / h; world.camera.updateProjectionMatrix();
   }
   window.addEventListener("resize", resize);
-  const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  let raf = 0, last = performance.now(), t0 = last;
+  let raf = 0, last = performance.now();
   const camPos = new THREE.Vector3(5, -1.6, 4), camLook = new THREE.Vector3();
   function frame(now) {
     if (disposed) return;
     raf = requestAnimationFrame(frame);   // first: an error in one frame must not stop the race (it is reported, not frozen)
-    const dt = Math.min(0.1, (now - last) / 1000); last = now;
-    if (phase === "setup" && drone) {
-      drone.group.rotation.set(0, reduce ? -0.6 : -0.6 + ((now - t0) / 1000) * 0.4, 0);
-      drone.group.position.set(0, 0, 0);
-      renderer.render(portrait.scene, portrait.camera);
-    } else if (phase === "race" && race) {
+    // (never negative: a frame stamped before the race mounted would push the clock back)
+    const dt = Math.max(0, Math.min(0.1, (now - last) / 1000)); last = now;
+    if (phase === "race" && race) {
       acc += dt * speedUp;
       while (acc >= RACE.dt && !race.finished) { race.step(); acc -= RACE.dt; }
       if (!race.finished) ghostT = race.t;
@@ -482,7 +445,10 @@ export function mountMurreSprint(root, { kicker = "", skin = null, initial = nul
         const want = new THREE.Vector3(3.6 + sep * 0.45, race.state.pos.y + 0.9, mid + 2.6 + sep * 0.2);
         camPos.lerp(want, Math.min(1, dt * 3));
         world.camera.position.copy(camPos); world.camera.lookAt(camLook);
+        renderer.setScissorTest(false);
         renderer.render(world.scene, world.camera);
+        birdCam(mz);
+        tags(dz, mz);
         updateHud();
       }
     } else if (phase === "results") {
@@ -493,28 +459,24 @@ export function mountMurreSprint(root, { kicker = "", skin = null, initial = nul
 
   const onKey = (e) => {
     if (e.target instanceof HTMLInputElement && e.key !== "Enter" && e.key !== "Escape") return;
-    if (phase === "setup") {
-      if (e.key === "Enter") { e.preventDefault(); startRace(); }
-      else if (e.key === "Escape") { e.preventDefault(); onExit?.(); }
-    } else if (phase === "race") {
+    if (phase === "race") {
       // Z: real speed / xFF_RATE, as the Atlantis dive (F stays full screen, main.js)
       if (e.code === "KeyZ") { e.preventDefault(); if (!e.repeat) speedUp = speedUp === 1 ? FF_RATE : 1; }
       else if (e.code === "KeyR") { e.preventDefault(); if (!e.repeat) startRace(); }
-      else if (e.key === "Escape") { e.preventDefault(); wrap.classList.remove("racing"); race = null; renderSetup(); }
+      else if (e.key === "Escape") { e.preventDefault(); onRetune?.(setup); }
     } else if (phase === "results") {
       if (e.key === "Enter") { e.preventDefault(); startRace(); }
-      else if (e.key === "Escape") { e.preventDefault(); race = null; renderSetup(); }
+      else if (e.key === "Escape") { e.preventDefault(); onRetune?.(setup); }
     }
   };
   window.addEventListener("keydown", onKey);
-  renderSetup();
+  startRace();
 
   return {
     get phase() { return phase; },
     get setup() { return { ...setup }; },
     get race() { return race; },
     get result() { return lastResult; },
-    configure(s) { setup = { ...setup, ...s }; if (phase === "setup") renderSetup(); },
     start: () => startRace(),
     // finish the running race at once (tests): the remaining steps without waiting for the clock
     finishNow() { if (phase !== "race" || !race) return null; while (!race.finished) race.step(); finishRace(); return lastResult; },

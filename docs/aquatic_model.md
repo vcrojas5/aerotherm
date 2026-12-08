@@ -549,8 +549,13 @@ so the steady J, and with it the props' efficiency η_p = T V/(Q ω) = k_CT C_T 
 | Same props (15 in, direct, flat out) | 59.94 s | 36.8 kJ | 10.6 | 53.1 / 50.4 / 33.4 °C |
 | Gearbox (15 in, 5:1, flat out) | 30.63 s | 51.5 kJ | 14.1 | 51.7 / 50.2 / 34.4 °C |
 | Water props (6 in, direct, flat out) | **25.20 s** | 37.7 kJ | 10.9 | 49.6 / 49.0 / 33.9 °C |
+| Eight rotors (Naviator, 15 in, direct, flat out) | 53.80 s | 61.2 kJ | 15.4 | 50 °C motor |
 | 6 in, direct, paced 1.75 m/s | 30.54 s | **23.8 kJ** (the least that wins) | 6.9 | 42.2 / 40.8 / 33.3 °C |
 | 8 in, 3:1, flat out (fastest) | 21.73 s | 57.9 kJ | 15.9 | 50.2 / 46.9 / 35.4 °C |
+
+**The eight rotors** (§4.7) race too: 8.10 kg, and even with the tank blown (fill 0) 6.0 N heavy in the sea, so they hold the 2 m depth on thrust, tilted about 76° from level, and their props run at η_p 0.20 in each other's wash (W22): 0.97 m/s, 1354 W flat out. Parity: the eight-rotor race is in `record_race.mjs` / `make_race_reference.py` (`naviator_system`).
+
+**In the game** the race shares the Atlantis level's screens: the same four drones on the drone select (her props, the gearbox, eight rotors, water props), the same setup screen (with the bird and the pace added; its verdict is the race's own outcome from a standing start, MR1) and the same build, with a Skip build button. Atlantis shows the water-prop drone locked: at the same rpm thrust goes as D⁴, so 6 in props lift (15/6)⁴ ≈ 1/39 of her 15 in, and that level starts and ends in the air.
 
 Faster always costs more for a given drive (drag ∝ v², power ∝ v³, the pack's I²R ∝ I²; checked on three drives); the results screen splits the battery energy into the work on the water (drag and the props' wake), motor, ESC, gearbox and battery I²R from `rates_hybrid`. No limit is reached in a 50 m sprint (motor < 55 °C, 30 A never exceeded).
 
@@ -979,3 +984,4 @@ Not changed (negligible): the copper coefficient 0.00393 K⁻¹ is quoted at 20 
 | 2026-12-04 | The props' advance ratio in water (W19, §13 rows 21–22) and the geared drive R5b (W20, §4.6): `propeller_operating_point(speed, gear_ratio, gear_eta)`, `max_water_thrust(speed, refit)`, `with_drive`, `REFIT_GEARED`, `geared_air_throttle`; the swim cases moved to feasible speeds (0.8 m/s for her props); tests, reference cases, investigations and the JS reference JSON regenerated. |
 | 2026-12-06 | The Naviator layout (R9, W22, §4.7): coaxial interference on the induced power (`induced_power_ideal`, `kappa_int` in `propeller_operating_point` and `max_water_thrust`, `coax_air_extra`), `naviator_system`, `REFIT_NAVIATOR`; validated against the Rutgers bench (6.20 vs ≈ 6.2 kgf at 36 A). |
 | 2026-12-06 | Murre Sprint challenge (§5.8): water props of another size at her P/D (W21: `RefitParameters.prop_diameter`, `water_prop_system`, `waterPropParams`), `game/src/sim/murreRace.js` (MR1–MR6, bird sources [B1]–[B6]), race and setup-grid parity against `simulate_hybrid`. Her props (prop_diameter 0) give every earlier number unchanged. |
+| 2026-12-07 | The eight rotors in the Murre Sprint (race parity via `naviator_system`); one drone select, setup screen and build shared by both water levels (water props locked at Atlantis, D⁴ thrust scaling), Skip build. No model change. |

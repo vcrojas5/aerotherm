@@ -25,13 +25,14 @@ export const RACES = [
   { id: "water-props", prop: 6, gear: 1, pace: null },
   { id: "budget", prop: 6, gear: 1, pace: 1.75 },
   { id: "fastest", prop: 8, gear: 3, pace: null },
+  { id: "eight", prop: 15, gear: 1, pace: null, rotors: 8 },
 ];
 
-export function recordRace({ prop, gear, pace }) {
-  const r = new MurreRace({ prop, gear, pace, record: true });
+export function recordRace({ prop, gear, pace, rotors = 4 }) {
+  const r = new MurreRace({ prop, gear, pace, rotors, record: true });
   const res = r.run();
   return {
-    prop, gear, pace, T0: r.record.T0, n: r.record.segs.length,
+    prop, gear, pace, rotors, T0: r.record.T0, n: r.record.segs.length,
     segs: r.record.segs.map(([m, dt, inp]) => [m, num(dt), Object.fromEntries(Object.entries(inp).map(([k, v]) => [k, num(v)]))]),
     game: { y: r.h.y.map(num), time: num(res.time), energy: num(res.energy) },
   };
@@ -40,7 +41,8 @@ export function recordRace({ prop, gear, pace }) {
 if (import.meta.url === `file://${process.argv[1]}`) {
   const out = { recorded: "game/src/sim/murreRace.js", races: {}, grid: [] };
   for (const race of RACES) out.races[race.id] = recordRace(race);
-  for (const prop of PROPS) for (const gear of GEARS) out.grid.push({ prop, gear });
+  for (const prop of PROPS) for (const gear of GEARS) out.grid.push({ prop, gear, rotors: 4 });
+  out.grid.push({ prop: 15, gear: 1, rotors: 8 });   // the eight-rotor drone (W22)
   writeFileSync(new URL("./race_inputs.json", import.meta.url), JSON.stringify(out));
   console.log(`wrote race_inputs.json: ${RACES.map((r) => `${r.id} ${out.races[r.id].n} steps`).join(", ")}`);
 }
