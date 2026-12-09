@@ -38,6 +38,7 @@ import { cachedTrial, peekTrial } from "../sim/trial.js";
 import { trialWords } from "./setup.js";
 import { fmtClock } from "./hud.js";
 import { tempToCss } from "../render/thermalColor.js";
+import { PART_COLORS } from "./partColors.js";
 
 const SNAP = 0.1;            // m: a held part snaps to a spot this close (on the spot's height)
 const BIN_SNAP = 95;         // px: a held part over the bin, on screen
@@ -288,7 +289,7 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
 
   // ---------------------------------------------------------------- guide
   // Like the main build: the step names one part, the drone shows which.
-  // Removing: the parts of the next type glow orange, with a label on one
+  // Removing: the parts of the next type glow white, with a label on one
   // of them. Installing: the open spots glow, with a label on the first.
   const GUIDE = {
     prop: { name: "Propeller", item: "propellers, onto the tray", ask: waterProp ? `Props first: drag one onto the tray. The others follow. ${waterProp} in water props go on instead.` : "Props first: drag one onto the tray. The others follow. They go back on later.", tag: "drag one to the tray" },
@@ -298,7 +299,7 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
   };
   const guideLabel = document.createElement("div"); guideLabel.className = "hg-label rf-guide"; guideLabel.hidden = true;
   const halos = [];
-  const haloMat = new THREE.MeshBasicMaterial({ color: 0xff9a3d, transparent: true, opacity: 0.3, depthTest: false, depthWrite: false });
+  const haloMat = new THREE.MeshBasicMaterial({ color: 0xeef3f6, transparent: true, opacity: 0.3, depthTest: false, depthWrite: false });
   let guideAt = null;            // { obj } or { slot } the label follows
   const nextRemove = (st) => st?.kind === "remove" ? st.remove.find((r) => !done[`${st.id}:${r.type}`] && parts[r.type].some((o) => !o.userData.gone)) ?? null : null;
   function clearHalos() { for (const h of halos) { h.parent?.remove(h); h.geometry.dispose(); } halos.length = 0; }
@@ -344,7 +345,7 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
     const add = (w, h, d, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), binMat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; bin.add(m); };
     add(W, t, D, 0, t / 2, 0); add(W, H, t, 0, H / 2, -D / 2); add(W, H, t, 0, H / 2, D / 2); add(t, H, D, -W / 2, H / 2, 0); add(t, H, D, W / 2, H / 2, 0);
     // a bright rim round the open top (it turns green when a part is over it)
-    const lipMat = new THREE.MeshBasicMaterial({ color: 0xff8a3d });
+    const lipMat = new THREE.MeshBasicMaterial({ color: 0xc7d0d9 });
     for (const [w, d, x, z] of [[W + 0.01, 0.008, 0, -D / 2], [W + 0.01, 0.008, 0, D / 2], [0.008, D, -W / 2, 0], [0.008, D, W / 2, 0]]) {
       const e = new THREE.Mesh(new THREE.BoxGeometry(w, 0.005, d), lipMat); e.position.set(x, H, z); bin.add(e);
     }
@@ -368,7 +369,7 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
   }
   tray.position.set(0.30, BENCH_Y, BENCH_Z); tray.visible = false; scene.add(tray);
   const trayLabel = document.createElement("div"); trayLabel.className = "hg-label rf-bin-label"; trayLabel.hidden = true; labels.append(trayLabel);
-  trayLabel.innerHTML = `<b>Tray</b><span>${waterProp ? "her 15 in props, kept" : "these go back on"}</span>`;
+  trayLabel.innerHTML = `<b>Tray</b><span>${waterProp ? "the 15 in air props, kept" : "these go back on"}</span>`;
   const trayed = [];             // propellers waiting on the tray
   const KEEP = new Set(["prop"]);
   const dropOf = (type) => (KEEP.has(type) ? tray : bin);
@@ -593,7 +594,7 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, W, H);
     g.font = "500 11.5px 'Plex Cond', sans-serif";
-    const SER = [["motor", "#ff8a3d", "Motor"], ["esc", "#5fd3f3", "ESC"], ["battery", "#b59cff", "Battery"]];
+    const SER = [["motor", PART_COLORS.motor, "Motor"], ["esc", PART_COLORS.esc, "ESC"], ["battery", PART_COLORS.battery, "Battery"]];
     const box = { l: 32, r: 8 + Math.max(...SER.map(([k, , n]) => g.measureText(`${n} ${r.limits[k]}°`).width)), t: 8, b: 18 };
     const T = Math.max(10, r.time), lo = 30, hi = 90;
     const X = (t) => box.l + (t / T) * (W - box.l - box.r);
@@ -886,7 +887,7 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
       reparent(r.o, scene);
       dragPlane.constant = -r.o.position.y;
       canvas.setPointerCapture(e.pointerId); canvas.classList.add("grabbing");
-      bin.userData.lip.material.color.set(0xffb070);
+      bin.userData.lip.material.color.set(0xffffff);
       return;
     }
     const p = pileAt();
@@ -911,7 +912,7 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
       overBin = Math.hypot(e.clientX - b.x, e.clientY - b.y) < BIN_SNAP;
       const D = dropOf(held.type);
       held.obj.position.copy(overBin ? new THREE.Vector3(D.position.x, D.position.y + (D === tray ? 0.05 : 0.11), D.position.z) : hit.clone().add(new THREE.Vector3(0, 0.02, 0)));
-      D.userData.lip.material.color.set(overBin ? 0x6be38f : D === tray ? 0x8fe6ff : 0xffb070);
+      D.userData.lip.material.color.set(overBin ? 0x6be38f : D === tray ? 0x8fe6ff : 0xffffff);
       return;
     }
     const st = steps[si];
@@ -934,7 +935,7 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
   function release_() {
     canvas.classList.remove("grabbing");
     showMarkers();
-    bin.userData.lip.material.color.set(0xff8a3d); tray.userData.lip.material.color.set(0x5fd3f3);
+    bin.userData.lip.material.color.set(0xc7d0d9); tray.userData.lip.material.color.set(0x5fd3f3);
     if (orbit) { orbit = null; return; }
     if (!held) return;
     const h = held; held = null;

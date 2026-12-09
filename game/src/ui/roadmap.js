@@ -52,7 +52,7 @@ export const ROADMAP = [
 const C = Object.fromEntries(CHALLENGES.map((c) => [c.id, c]));
 export const CHALLENGE_PINS = [
   { id: "murre-sprint", city: "Dubai", lon: 55.3, lat: 25.2, icon: "murre", head: [-58, 46], label: "below",
-    place: "Dubai sea trial", goal: `${C["murre-sprint"].distance} m under water against a thick-billed murre at its measured 1.6 m/s. Pick one of four drones, set it up and race it: which gets closest to the bird, and at what cost in energy and heat?` },
+    place: "Dubai", goal: `${C["murre-sprint"].distance} m under water against a thick-billed murre at its measured 1.6 m/s. Pick one of four drones, set it up and race it: which gets closest to the bird, and at what cost in energy and heat?` },
 ].map((r) => { const [x, y] = project(r.lon, r.lat); return { ...r, challenge: true, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }; });
 
 // A challenge opens once the delivery it follows has been delivered.
@@ -221,6 +221,6 @@ export const MAP_SVG = `
   <g class="rm-land">${LAND.map((s) => `<path d="${smoothPath(s)}"/>`).join("")}</g>
   <g class="rm-lakes">${WATER.map((s) => `<path d="${smoothPath(s)}"/>`).join("")}</g>
   <g class="rm-oceans" aria-hidden="true">
-    <text x="${project(-44, 27)[0].toFixed(0)}" y="${project(-44, 27)[1].toFixed(0)}">ATLANTIC OCEAN</text>
+    <text x="${project(-42, 12)[0].toFixed(0)}" y="${project(-42, 12)[1].toFixed(0)}">ATLANTIC OCEAN</text>
     <text x="${project(-128, 14)[0].toFixed(0)}" y="${project(-128, 14)[1].toFixed(0)}">PACIFIC</text>
   </g>`;

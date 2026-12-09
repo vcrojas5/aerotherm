@@ -27,11 +27,12 @@ import { DESIGN_RANGE, BASELINE_DESIGN, checkDesign, isBaseline } from "../sim/d
 import { PAYLOAD_RANGE, AMBIENT_RANGE } from "../sim/session.js";
 import { mountSinkView } from "./sinkView3d.js";
 import { STRATEGY_INFO, fmtClock } from "./hud.js";
+import { PART_COLORS } from "./partColors.js";
 import { icon } from "./icons.js";
 
 // Series colours: the game's own (results chart, HUD): battery violet,
 // ESC cyan, motor at its 85 °C inferno colour; the sink a quiet grey.
-export const COLORS = { battery: "#b59cff", esc: "#5fd3f3", motor: "rgb(249, 190, 40)", sink: "#93a6b8", charge: "#7fdc9a", reserve: "#ff6b5e", heat: "#f98e09", rejected: "#eef3f6", fan: "#5fd3f3" };
+export const COLORS = { battery: PART_COLORS.battery, esc: PART_COLORS.esc, motor: PART_COLORS.motor, sink: "#93a6b8", charge: "#7fdc9a", reserve: "#ff6b5e", heat: "#f98e09", rejected: "#eef3f6", fan: "#5fd3f3" };
 const PARTS_T = [["battery", "Battery"], ["esc", "ESC"], ["motor", "Motor"], ["sink", "Heat sink"]];
 const FAN_STEPS = [0, 0.25, 0.5, 0.75, 1];
 const PLAY_MS = 2000;      // a whole flight plays in about two seconds
@@ -182,7 +183,7 @@ export function openTestLab(screens, { tabs, mission }) {
     <div class="sec-head ls-top">${tabs}
       <div class="ls-fly">
         <label class="slider ls-payload" title="Payload only changes the 3D flight"><span>Payload</span><input type="range" min="${PAYLOAD_RANGE.min}" max="${PAYLOAD_RANGE.max}" step="0.1" value="${payload}" data-k="payload"><output>${payload.toFixed(1)} kg</output></label>
-        <button class="btn ls-flybtn" data-act="go" ${chk0.valid ? "" : 'disabled title="This heat-sink design is outside the model\'s range."'}>${icon("arrow", "ico")}Start test flight</button>
+        <button class="btn ls-flybtn" data-act="go" ${chk0.valid ? "" : 'disabled title="This heat-sink design is outside the model\'s range."'}>${icon("arrow", "ico")}Fly it in 3D</button>
       </div>
     </div>
     <h2 class="ls-sr">Test Lab</h2>
@@ -596,7 +597,7 @@ export function openTestLab(screens, { tabs, mission }) {
       <div class="ls-nums">${numsHtml(res, p)}</div>`;
   }
   const scoreBars = (res) => {
-    const rows = [["Margin", "thermal", 50, "Thermal margin: 15 °C or more to spare scores all 50"], ["Reserve", "reserve", 30, "Charge left: 50 % or more scores all 30"], ["Cooling", "cooling", 20, "Fan energy: less than four fans always on scores more"]];
+    const rows = [["Margin", "thermal", 50, "Thermal margin: 15 °C or more to spare scores all 50"], ["Reserve", "reserve", 30, "Charge left: 50 % or more scores all 30"], ["Fan saving", "cooling", 20, "Fan energy saved against fans always on: Max saves nothing, so it scores 0"]];
     return `<div class="ls-bars">${rows.map(([n, k, max, tip]) => {
       const v = res ? res.score[k] : 0;
       return `<div class="ls-bar ${res && !res.feasible ? "void" : ""}" title="${tip}"><span>${n}</span><i><s style="width:${(v / max * 100).toFixed(1)}%"></s></i><b>${res ? Math.round(v) : "–"}<small>/${max}</small></b></div>`;

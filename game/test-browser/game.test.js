@@ -346,7 +346,7 @@ describe("AeroTherm in Chrome", { skip: SKIP, timeout: 15 * 60 * 1000 }, () => {
     for (let i = 0; i < 60 && !(await page.evaluate(() => !!window.__aerotherm.game.session.player.crash)); i++) await page.evaluate(() => window.__aerotherm.advance(0.1));
     await page.evaluate(() => window.__aerotherm.advance(3.2));
     await page.waitForFunction(() => window.__aerotherm.game.state === "results");
-    assert.match(await page.$eval("#screen .verdict", (e) => e.textContent), /^Battery cut-off at the 20 % reserve, .*the power was cut and the drone fell \d+ m\.$/);
+    assert.match(await page.$eval("#screen .verdict", (e) => e.textContent), /^Battery cut-off at the 20 % reserve, .*the power was cut and the drone fell \d+ m\.(?: .+)?$/);
     // the next flight starts with the lights on
     await startMission(page, "first-delivery");
     assert.doesNotMatch(await page.evaluate(() => document.getElementById("hud").className), /lights-out|cut/);

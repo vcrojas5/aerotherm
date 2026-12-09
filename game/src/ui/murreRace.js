@@ -268,9 +268,9 @@ export function mountMurreSprint(root, { kicker = "", skin = null, setup: setup0
         </ul>
         <div class="msr-ff" data-h="ff">${ffTag()}</div>
         <div class="msr-tag bird" data-h="birdTag">Thick-billed murre</div>
-        <div class="msr-tag you" data-h="droneTag">Her drone</div>
+        <div class="msr-tag you" data-h="droneTag">Your drone</div>
         <div class="msr-birdcam" data-h="birdcam"><span>The murre, close up: ${MURRE_SWIM.strokeHz} wingbeats a second, ${raceBird.speed} m/s</span></div>
-        <div class="msr-keys">Z ×${FF_RATE} · R restart · Esc setup</div>
+        <div class="msr-keys"><kbd>Z</kbd> ×${FF_RATE} · <kbd>R</kbd> restart · <kbd>Esc</kbd> setup</div>
       </div>`;
     wrap.querySelector(".msr-stage").append(canvas);
     droneFor(world.scene);
@@ -365,8 +365,8 @@ export function mountMurreSprint(root, { kicker = "", skin = null, setup: setup0
       </div>
       <section class="msr-why3" aria-label="Why the bird is faster">
         <div><b>${Math.round(ratio)}× the power</b><span><em>Energy.</em> ${k.reaches ? `To swim at ${B.speed} m/s your drone draws ${Math.round(pw)} W` : `Flat out your drone draws ${Math.round(pw)} W`}; the murre runs on about ${Math.round(B.powerW)} W of food energy${B.measured ? " (measured, the dive's average)" : " (estimated from its 27 W cruise)"}.</span></div>
-        <div><b>${Math.round(dragBird / dragMaxHi)}× the drag or more</b><span><em>Shape.</em> At ${B.speed} m/s the drone drags ${Math.round(dragBird)} N (C<sub>D</sub>A ${SWIM.cdAVertical.toFixed(2)} m²). The murre's drag can be no more than its muscles push: ${bf.dragMax.toFixed(1)} N, a drag area under ${(bf.cdaMax * 1e4).toFixed(0)} cm².</span></div>
-        <div class="msr-real"><b>Real drones</b><span>Measured under water: ${REAL_DRONES.map((x) => `${x.name} ${x.speed}`).join(", ")}. This model: her props ${herTop.toFixed(2)} m/s; tuned, up to ${bestTop.toFixed(2)} m/s, predicted for her motors, not built.</span></div>
+        <div><b>${Math.round(dragBird / dragMaxHi)}× the drag or more</b><span><em>Shape.</em> At ${B.speed} m/s the drone drags ${Math.round(dragBird)} N (C<sub>D</sub>A ${SWIM.cdAVertical.toFixed(2)} m²). The murre's drag can be no more than its muscles push: ${bf.dragMax.toFixed(1)} N, ${dragMaxHi.toFixed(1)} N at the top of its measured power, a drag area under ${(bf.cdaMax * 1e4).toFixed(0)} cm².</span></div>
+        <div class="msr-real"><b>Real drones</b><span>Measured under water: ${REAL_DRONES.map((x) => `${x.name} ${x.speed}`).join(", ")}. This model: the air props ${herTop.toFixed(2)} m/s; tuned, up to ${bestTop.toFixed(2)} m/s, predicted for these motors, not built.</span></div>
       </section>
       <footer class="dsel-foot">
         <button class="btn" data-a="map">Map</button>

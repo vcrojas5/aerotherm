@@ -125,7 +125,7 @@ export function diveCoach(d) {
   // the air pocket: hovering there only heats the sealed motors (its air is
   // the sea's 33 °C and saturated: a wet part cannot cool by evaporation)
   if (d.phase === "air" && d.pocket && d.job === "pod" && !d.landed) {
-    return { id: "pocket-land", head: "Hovering heats the motors", act: "Land on the ledge to hand over", why: "Cave air: 33 °C and saturated, no evaporative cooling", tmp: tmpMotor, level: "tip" };
+    return { id: "pocket-land", head: "Hovering heats the motors", act: "Land on the ledge to hand over", why: "Cave air: 33 °C and saturated, no evaporative cooling", tmp: tmpMotor, level: "tip", heat: true };
   }
   if (d.phase === "air" && d.wet && !d.pocket && (d.job === "land" || d.job === "out")) {
     return { id: "wet-exit", head: "Wet from the sea", act: "Evaporation cools the motors", why: "A wet part cools toward the 30 °C wet-bulb, until it dries", tmp: tmpMotor, level: "tip" };

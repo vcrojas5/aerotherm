@@ -66,7 +66,7 @@ export function buildSteps(P = makeParams({ system: { payload_mass: 2.0 } })) {
     },
     {
       id: "prop", title: "Propellers", count: 4,
-      ask: "Match each propeller to its motor's arrow: blue clockwise, orange counter-clockwise.",
+      ask: "Match each propeller to its motor's arrow: white clockwise, violet counter-clockwise.",
       short: "Pushes air down to hold the drone up.",
       stats: [[`${r1(f.thrustPerMotor)} N`, "thrust each"], [`${r1(f.inducedVelocity)} m/s`, "air pushed down"], [`${Math.round(f.rpm / 10) * 10}`, "rpm at hover"]],
       unitMass: P.system.propeller_mass, unitHeat: 0,

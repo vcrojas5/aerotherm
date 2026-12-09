@@ -5,6 +5,7 @@
 
 import { COMPONENTS, PAYLOAD_RANGE, AMBIENT_RANGE } from "../sim/droneSim.js";
 import { tempToCss } from "../render/thermalColor.js";
+import { PART_COLORS } from "./partColors.js";
 import { DroneDiagram, fanModes } from "./droneDiagram.js";
 import { explainChange } from "../sim/explain.js";
 import { engineeringGrade } from "../sim/grade.js";
@@ -684,7 +685,8 @@ export class Hud {
     if (this.dive?.sealed) { this.toast("No fans: the drone is sealed", "", "", 2); return; }
     if (p.fanHealth() === 0) { this.toast(p.chargeEmpty ? "The cooling charge is empty" : "The fans are broken", "The fans can't run for the rest of this flight.", "warn", 2.5); return; }
     p.setStrategy(strategy);
-    this.toast(`Fans: ${STRATEGY_INFO[strategy].short}`, "", "", 1.6);
+    // the control shows the new setting; while a prompt is up (it names the fan key), a toast would only stack on it
+    if (this.act.hidden) this.toast(`Fans: ${STRATEGY_INFO[strategy].short}`, "", "", 1.6);
   }
   get fanControl() { return this.engineer ? this.fanCell : this.sb.fans; }
   get chargeControl() { return this.engineer ? this.coolCell : this.sb.charge; }
@@ -705,7 +707,7 @@ export class Hud {
     if (part === "Motor" && this.dive) return { head: "Motors hot", act: "Dive: the sea cools them", why: "Sealed, no fans: in 42 °C air the motors only heat up", always: true };
     if (part === "ESC") {
       const fan = p.lastRates?.fan_speed ?? 0, charge = p.coolingCharge !== null;
-      if (p.fanHealth() === 0) return { head: "ESCs hot", act: "Fly fast and level", why: p.chargeEmpty ? "No charge left for the fans: only less power cools the ESCs" : "Fans failed: only less power cools the ESCs", always: true };
+      if (p.fanHealth() === 0) return { head: "ESCs hot", act: "Cruise level: no hovering, no climbs", why: p.chargeEmpty ? "No charge left for the fans: only less power cools the ESCs" : "Fans failed: only less power cools the ESCs", always: true };
       // on a cooling charge, Auto: Max drains it at least 8x faster
       if (fan < 0.3) return charge
         ? { head: "ESCs hot", act: `Fans help: ${keys(["2", "Auto"])}`, why: "Max drains the charge at least 8× faster than Auto", always: true }
@@ -714,13 +716,13 @@ export class Hud {
       // barely sheds more (heatsinkCooling, baseline sink at 75 °C in 35 °C
       // air: 2.4 W fans off, 5.3 W at 30 %, 5.7 W at 100 %), so faster fans
       // are no answer: less power is
-      return { head: "ESCs hot", act: "Fly fast and level", why: "Fans are on · hovering and climbing heat the ESCs most" };
+      return { head: "ESCs hot", act: "Cruise level: no hovering, no climbs", why: "Fans are on · hovering and climbing need the most power, so the most heat" };
     }
     if (part === "Motor") {
       // speeds through the AIR (flight.js F8): a tailwind's ground speed is no boost
       const v = p.flight.vel, w = windAt(p), hs = w ? w.air : Math.hypot(v.x, v.z), gs = Math.hypot(v.x, v.z);
       const into = w && w.along < -2 && gs > 3;
-      const act = hs > 16.4 ? (into ? "Ease off the boost: don't fight the wind" : "Ease off the boost") : v.y > 0.5 ? "Stop climbing" : gs < 4 ? "Keep moving: don't hover" : this.session.mission.boost ? "Ease off: no boost, no climbs" : "Keep it fast and level";
+      const act = hs > 16.4 ? (into ? "Ease off the boost: don't fight the wind" : "Ease off the boost") : v.y > 0.5 ? "Stop climbing" : gs < 4 ? "Keep moving: don't hover" : this.session.mission.boost ? "Ease off: no boost, no climbs" : "Cruise level";
       return { head: "Motors hot", act, why: "Fans can't cool motors · only less power does" };
     }
     return { head: "Battery hot", act: "Ease off the power", why: "Fans can't cool the battery · less current, less I²R heat" };
@@ -735,10 +737,12 @@ export class Hud {
     const res = p.P.battery.minimum_soc, left = p.soc - res;
     if (live && this.session.mission.endurance && left < 0.06 && margin >= 4) {
       msg = { head: "Battery low", act: "Fly straight to the pad and land", why: "Landed, the motors use nothing. Hovering and climbing drain it fastest." };
-      if (left < 0.03) level = "danger";
+      // energy, not heat: its own colour (red and orange mean temperature)
+      level = left < 0.03 ? "energy crit" : "energy";
       tmp = `${Math.max(0, left * 100).toFixed(1)} % above the reserve`;
     } else if (live && chargeLow && (part === "ESC" || margin >= 4)) {
       msg = { head: "Charge low", act: "Switch to Auto <kbd>2</kbd>", why: "Max drains it at least 8× faster, for little extra cooling." };
+      level = "energy";
       tmp = `${(p.chargeLeftWh * 1000).toFixed(1)} mWh left`;
     } else if (live && margin < 8) {
       const m = this.actionFor(p, part);
@@ -795,7 +799,7 @@ export class Hud {
     const key = `${head}|${act}|${why}|${this.actLevel}`;
     if (key !== this.actKey) {
       this.actKey = key;
-      this.act.className = `panel hud-act ${this.actLevel}`;
+      this.act.className = `panel hud-act ${this.actLevel}${this.actMsg?.heat ? " heat" : ""}`;
       this.act.innerHTML = `<div class="a"><b>${head}</b><span>${act}</span></div><div class="w"><span class="tmp"></span> · ${why}</div>`;
     }
     this.act.querySelector(".tmp").textContent = msg ? tmp : this.actTmp;
@@ -838,7 +842,7 @@ export class Hud {
         break;
       }
       case "fan-failure":
-        this.alert("Cooling fans failed", "Only natural convection cools the ESCs now. Fly fast and level.", { target: () => this.fanControl });
+        this.alert("Cooling fans failed", "Only natural convection cools the ESCs now. Cruise level: hovering and climbing need the most power.", { target: () => this.fanControl });
         break;
       case "charge-empty":
         this.alert("Cooling charge empty", "The fans have stopped for the rest of the flight.", { target: () => this.chargeControl });
@@ -880,8 +884,8 @@ export class Hud {
       case "player-delivered": this.toast(this.dive ? "Landed on the boat" : s.tasks && !s.endsAtDrop ? "Back at the hub" : "Package delivered", "", "good", 4); break;
       // the water level (sim/session.js stepDive, sim/hybridDrone.js)
       case "splash": if (e.hard) { this.popup("−25", "bad"); this.toast(`Hard entry: ${Math.round(e.g)} g`, "Come down slower: under 2 m/s.", "warn", 4); } break;
-      case "pod-delivered": this.popup("Pod handed over", "ok"); this.toast("Rescue pod handed over", `Heavier in the water now: ${(e.after >= 0 ? "+" : "−")}${Math.abs(e.after).toFixed(1)} N.`, "good", 5); break;
-      case "diver-safe": this.popup("Diver safe", "ok"); this.toast("The diver has gas, a light and a line", "Back into the pool, out by the sea door, then land on the boat.", "good", 6); break;
+      case "pod-delivered": this.toast("Rescue pod handed over", `Net buoyancy now ${(e.after >= 0 ? "+" : "−")}${Math.abs(e.after).toFixed(1)} N: the pod floated (it displaced more sea than it weighed), so without it the drone is heavier in the water.`, "good", 6); break;
+      case "diver-safe": this.toast("The diver has gas, a light and a line", "Back into the pool, out by the sea door, then land on the boat.", "good", 6); break;
       case "player-failed": this.cutout(e.failure); break;
       case "player-crashed": if (this.cutEl && e.crash.height > 0.5) this.cutEl.querySelector(".d2").textContent = `It fell ${Math.round(e.crash.height)} m.`; break;
       default: break;
@@ -1047,9 +1051,9 @@ export class Hud {
     this.mThrottle.firstChild.style.width = `${thr * 100}%`;
     const ratio = p.flight.powerRatio ?? 1;
     let note = "";
-    if (thr > 0 && thr <= 0.5 + 1e-9 && (ratio < 1 || p.flight.belowData)) note = "heat at 50 % (lowest test point)";
-    else if (ratio > 1.02) note = `climbing costs +${Math.round((ratio - 1) * 100)} %`;
-    else if (ratio < 0.98) note = `forward flight saves ${Math.round((1 - ratio) * 100)} %`;
+    if (thr > 0 && thr <= 0.5 + 1e-9 && (ratio < 1 || p.flight.belowData)) note = "below test range";
+    else if (ratio > 1.02) note = `climb: +${Math.round((ratio - 1) * 100)}\u00a0% power`;
+    else if (ratio < 0.98) note = `cruise: −${Math.round((1 - ratio) * 100)}\u00a0% power`;
     else if (p.flight.saturated && thr > 0.99) note = "at full power";
     this.nThrottle.textContent = thr > 0 ? note : "";
     this.nThrottle.style.color = ratio > 1.02 || thr > 0.99 ? "var(--warn)" : "var(--air)";
@@ -1069,7 +1073,7 @@ export class Hud {
     if (p.coolingCharge !== null) {
       const left = p.chargeLeftWh * 1000, frac = p.chargeLeftWh / p.coolingCharge;
       const txt = empty ? "Empty" : `${left < 9.95 ? left.toFixed(1) : Math.round(left)} mWh left`;
-      const col = empty || frac < 0.15 ? "var(--danger)" : frac < 0.35 ? "var(--warn)" : "var(--air)";
+      const col = frac < 0.35 ? "var(--energy)" : "var(--air)";
       this.vCool.innerHTML = empty ? "Empty" : `${left < 9.95 ? left.toFixed(1) : Math.round(left)}<small>mWh left</small>`;
       this.coolCell.classList.toggle("failed", empty);
       Object.assign(this.mCool.firstChild.style, { width: `${frac * 100}%`, background: col });
@@ -1132,7 +1136,7 @@ export class Hud {
       const above = this.battAbove ?? 1;
       this.mBatt.firstChild.style.background = above < 0.03 ? "var(--danger)" : above < 0.08 ? "var(--warn)" : "var(--paper)";
       this.nBatt.textContent = this.battLeft ?? "";
-      this.nBatt.style.color = above < 0.03 ? "var(--danger)" : above < 0.08 ? "var(--warn)" : "var(--air)";
+      this.nBatt.style.color = above < 0.08 ? "var(--energy)" : "var(--air)";
     }
     this.vMass.innerHTML = `${aircraftMass(P).toFixed(1)}<small>kg</small>`;
     this.vMass.title = `${p.payload.toFixed(1)} kg of it is payload`;
@@ -1143,6 +1147,8 @@ export class Hud {
     // the water level writes its readouts over these (depth, current, ballast, mass)
     this.dive?.update();
 
+    // while a question is up, the side panels and the radar step back so the answer rings stay readable
+    this.root.classList.toggle("quiz-on", quizOn);
     // Quiz card (the decision of when it shows is made above, with the objective)
     if (quizOn) {
       if (this.lastQuizId !== q.id) {
@@ -1307,16 +1313,17 @@ export class Hud {
       const net = gen - out;
       const rate = (net / cap) * 60;
       const cls = net > 0.005 ? "up" : net < -0.005 ? "down" : "";
-      return `<tr><td>${name}</td><td>${gen.toFixed(2)}</td><td>${out.toFixed(2)}</td><td class="${cls}">${rate >= 0 ? "+" : ""}${rate.toFixed(2)}</td></tr>`;
+      return `<tr><td>${name}</td><td>${gen.toFixed(2)}</td><td>${out.toFixed(2)}</td><td class="st ${cls}">${net >= 0 ? "+" : "−"}${Math.abs(net).toFixed(2)}</td><td class="${cls}">${rate >= 0 ? "+" : ""}${rate.toFixed(2)}</td></tr>`;
     };
     const fan = r.fan_speed;
     const outlet = Number.isFinite(r.air_outlet_C) ? `${r.air_outlet_C.toFixed(1)} °C` : "no forced flow";
     this.balance.innerHTML = `<h3>Energy balance, live</h3>
-      <table><tr><th>Part (one of each)</th><th>Heat in W</th><th>Heat out W</th><th>°C/min</th></tr>
+      <p class="eq">Heat in − heat out = heat stored <span class="muted">(W)</span>, and stored heat raises the temperature.</p>
+      <table class="eb"><tr><th>Part (one of each)</th><th>In W</th><th>Out W</th><th>Stored W</th><th>°C/min</th></tr>
       ${row("Motor", r.motor_heat_W, r.motor_rejection_W, caps[2])}
       ${row("ESC", r.esc_heat_W, r.esc_to_sink_W, caps[1])}
       ${row("Heat sink", r.esc_to_sink_W, r.sink_rejection_W, caps[3])}
-      ${row("Battery (whole pack)", r.battery_heat_W, r.battery_rejection_W, caps[0])}</table>
+      ${row("Battery (pack)", r.battery_heat_W, r.battery_rejection_W, caps[0])}</table>
       <p>First Law per part: <b>m·c·dT/dt = Q̇ in − Q̇ out</b>.</p>
       ${this.dive?.balanceNotes(r) ?? `<p>Each motor gets ${(r.branch_power_W * p.P.esc.efficiency).toFixed(0)} W and wastes ${Math.round((1 - p.P.motor.efficiency) * 100)} %. Propeller wash at <b>${fx(r.induced_velocity_m_s)} m/s</b> carries motor heat away.</p>
       <p>Fans at <b>${Math.round(fan * 100)} %</b> push ${(r.air_mass_flow_kg_s * 1000).toFixed(2)} g/s of air through each heat sink. Steady-flow balance: air leaves at <b>${outlet}</b>.</p>
@@ -1481,10 +1488,10 @@ export class Hud {
     };
     const r = p.lastRates;
     if (mode === "temps") {
-      this.chartCap.textContent = `Last ${Math.round(span)} s: motor, ESC, battery (dashed = limits)`;
+      this.chartCap.innerHTML = `Last ${Math.round(span)} s: <b style="color:${PART_COLORS.motor}">motor</b>, <b style="color:${PART_COLORS.esc}">ESC</b>, <b style="color:${PART_COLORS.battery}">battery</b> (dashed = limits)`;
       const lo = Math.floor(Math.min(p.ambient, 20) / 10) * 10, hi = 100;
       scale(lo, hi, (v) => `${Math.round(v)} °C`);
-      const series = [{ i: 2, c: tempToCss(85), lim: p.P.motor.temp_limit }, { i: 1, c: "#5fd3f3", lim: p.P.esc.temp_limit }, { i: 0, c: "#b59cff", lim: p.P.battery.temp_limit }];
+      const series = [{ i: 2, c: PART_COLORS.motor, lim: p.P.motor.temp_limit }, { i: 1, c: PART_COLORS.esc, lim: p.P.esc.temp_limit }, { i: 0, c: PART_COLORS.battery, lim: p.P.battery.temp_limit }];
       for (const s of series) { dashed(s.lim, s.c, lo, hi); line((h) => h.temps[s.i], p.temps[s.i], s.c, lo, hi); }
     } else if (mode === "power") {
       const heatNow = r ? p.P.system.n_motors * (r.motor_heat_W + r.esc_heat_W) + r.battery_heat_W : 0;

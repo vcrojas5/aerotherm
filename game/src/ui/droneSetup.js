@@ -45,7 +45,7 @@ const PLAY = `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M
 export const TYPES = ["direct", "geared", "coaxial", "water"];
 const NAME = { direct: "same-prop drone", geared: "gearbox drone", coaxial: "eight-rotor drone", water: "water-prop drone" };
 const LABEL = { ...DRIVE_LABEL, water: "Water props" };
-const SUB = { ...Object.fromEntries(Object.entries(DRIVE_SOURCE).map(([k, v]) => [k, `Like the ${v}`])), water: "Her motors on small props, for this swim only" };
+const SUB = { ...Object.fromEntries(Object.entries(DRIVE_SOURCE).map(([k, v]) => [k, `Like the ${v}`])), water: "Your motors on small props, for this swim only" };
 const DEFAULT_WATER_PROP = 6;
 const GEAR_LABEL = (g) => (g ? `${g}:1` : "Direct");
 

@@ -107,7 +107,7 @@ export class DroneDiagram {
     this.root.setAttribute("role", "group");
     this.root.setAttribute("aria-label", "Drone temperatures");
     this.root.innerHTML = `
-      <div class="dd-head"><span class="dd-k">Drone</span><span class="dd-hot"></span><b class="dd-state"></b></div>
+      <div class="dd-head"><span class="dd-k">Parts vs limits</span><span class="dd-hot"></span><b class="dd-state"></b></div>
       <div class="dd-body">${droneSvg()}
         <div class="dd-rows">
           ${["motor", "esc", "battery"].map((k) => `<div class="dd-row" data-k="${k}"><i class="dd-sw"></i><span class="dd-n"></span><b class="dd-v"></b><span class="dd-l"></span><span class="dd-bar"><i></i></span></div>`).join("")}

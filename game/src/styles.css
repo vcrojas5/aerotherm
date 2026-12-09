@@ -10,6 +10,8 @@
   --warn: #f98e09;
   --danger: #ff4d3d;
   --ok: #7fdc9a;
+  /* stored energy running low (battery reserve, cooling charge): not a heat colour */
+  --energy: #c3a6ff;
   --radius-panel: 10px;
   --radius-chip: 6px;
   --font: "Plex Cond", "IBM Plex Sans Condensed", "Avenir Next Condensed", "Arial Narrow", sans-serif;
@@ -53,9 +55,9 @@ button { font: inherit; color: inherit; }
 .thermal.drone-dia { position: absolute; left: 16px; top: 120px; padding: 10px 12px 10px; width: 302px; }
 .dd-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
 .dd-k { font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
-.dd-hot { flex: 1; font-size: 15px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.drone-dia.warm .dd-hot { color: var(--warn); }
-.drone-dia.hot .dd-hot, .drone-dia.crit .dd-hot { color: var(--danger); }
+/* the rows carry each part's numbers and outline the nearest; the header names the state only */
+.dd-hot { display: none; }
+.dd-head .dd-k { flex: 1; }
 .dd-state { font-size: 12px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; color: #0d1824; background: var(--ok); }
 .dd-state.warm { background: var(--warn); }
 .dd-state.hot { background: var(--danger); color: #fff; }
@@ -199,6 +201,9 @@ button { font: inherit; color: inherit; }
 .balance .up { color: var(--warn); } .balance .down { color: var(--air); }
 .balance p { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
 .balance p b { color: var(--paper); font-weight: 600; }
+.balance p.eq { margin: 0 0 8px; color: var(--paper); font-size: 13.5px; }
+.balance td + td, .balance th + th { padding-left: 8px; white-space: nowrap; }
+.balance td.st { font-weight: 700; }
 
 .prompt { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); padding: 14px 20px; text-align: center; font-size: 18px; }
 .prompt kbd { margin: 0 3px; }
@@ -250,9 +255,22 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
 .star-list li::before { content: "★"; margin-right: 8px; color: rgba(255,255,255,0.22); }
 .star-list li.earned::before { color: var(--gold); }
 .qa { border-top: 1px solid var(--slate-line); padding: 8px 0; font-size: 14px; }
+.qa summary { position: relative; display: block; padding-left: 20px; cursor: pointer; list-style: none; }
+.qa summary::-webkit-details-marker { display: none; }
+.qa summary::before { content: "\25B8"; position: absolute; left: 2px; top: 1px; color: var(--muted); line-height: 1.4; transition: transform 0.15s; }
+.qa[open] summary::before { transform: rotate(90deg); }
 .qa .q { font-weight: 600; }
+.qa .q, .qa .r { display: block; }
 .qa .r.good { color: var(--ok); } .qa .r.bad { color: #ffb4a8; }
-.qa .e { color: var(--muted); margin-top: 3px; }
+.qa .e { color: var(--muted); margin: 4px 0 0 20px; }
+/* results: the outcome and its stars lead, across both columns */
+.res-head { grid-column: 1 / -1; padding-bottom: 14px; margin-bottom: -8px; border-bottom: 1px solid var(--slate-line); }
+.res-title { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.res-title h2 { margin: 0; }
+.res-title .stars { font-size: 26px; letter-spacing: 3px; }
+.res-head .star-list { display: flex; flex-wrap: wrap; gap: 4px 22px; margin: 6px 0 0; }
+.verdict .try { display: block; margin-top: 6px; color: var(--paper); font-weight: 600; }
+.verdict .try::before { content: "Try: "; color: var(--gold); }
 .board { width: 100%; border-collapse: collapse; font-size: 14px; }
 .board td, .board th { padding: 4px 6px; border-top: 1px solid var(--slate-line); text-align: left; }
 .board th { color: var(--muted); font-weight: 500; }
@@ -293,7 +311,7 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
 .chart-tabs button[aria-pressed="true"] { background: var(--paper); color: #0f1a26; border-color: var(--paper); font-weight: 600; }
 .keys-hint { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); font-size: 12px; color: var(--muted); text-shadow: 0 1px 3px rgba(0,0,0,0.8); white-space: nowrap; opacity: 0.85; }
 .keys-hint kbd { font-size: 11px; margin: 0 2px 0 8px; }
-.side { position: absolute; right: 16px; padding: 12px 14px; width: 340px; max-height: calc(100vh - 220px); overflow: auto; pointer-events: auto; }
+.side { position: absolute; right: 16px; padding: 12px 14px; width: 340px; max-height: calc(100vh - 220px); overflow: auto; pointer-events: auto; background: rgba(13, 22, 34, 0.95); }
 .side h3 { margin: 0 0 6px; font-size: 16px; }
 .side h3 .muted { font-weight: 400; font-size: 12px; color: var(--muted); margin-left: 6px; }
 .telemetry table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -497,7 +515,8 @@ svg.board .flow { stroke: var(--air); stroke-width: 1.5; stroke-dasharray: 6 5; 
 .radar.off { display: none; }
 
 /* reviewer fixes: screens */
-.sheet > .actions:last-child { position: sticky; bottom: -26px; margin: 18px -30px -26px; padding: 14px 30px 18px; background: linear-gradient(rgba(15,26,40,0), rgba(15,26,40,0.96) 28%); z-index: 2; }
+/* a solid bar (like the lab's): nothing shows through it while the sheet scrolls */
+.sheet > .actions:last-child { position: sticky; bottom: -26px; margin: 18px -30px -26px; padding: 14px 30px 18px; background: #101b28; border-top: 1px solid var(--slate-line); border-radius: 0 0 14px 14px; z-index: 2; }
 .section .sub { color: #c2cdd8; }
 .section .num { color: rgba(255,255,255,0.12); }
 .section.start-here { border-color: var(--air); background: rgba(95,211,243,0.1); box-shadow: 0 0 0 1px rgba(95,211,243,0.35); }
@@ -505,12 +524,13 @@ svg.board .flow { stroke: var(--air); stroke-width: 1.5; stroke-dasharray: 6 5; 
 .badge-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px; }
 .badge-chip { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 8px; border: 1px solid rgba(242,193,78,0.45); background: rgba(242,193,78,0.07); font-size: 13px; animation: pop 0.5s ease-out both; }
 .badge-chip .medal { width: 30px; height: 30px; }
-.side.more { -webkit-mask-image: linear-gradient(#000 84%, transparent); mask-image: linear-gradient(#000 84%, transparent); }
+.side.more::after { content: "Scroll for more \25BE"; position: sticky; bottom: -12px; display: block; margin: 6px -14px -12px; padding: 6px 0 7px; text-align: center; font-size: 12px; font-weight: 600; color: var(--paper); background: var(--slate-solid); border-top: 1px solid var(--slate-line); }
 svg.board .spin-CW .spin { stroke: var(--gold); stroke-width: 3; }
 svg.board .spin-CCW .spin { stroke: var(--violet); stroke-width: 3; }
 svg.board .dirlbl { font-size: 13px; fill: var(--paper); }
 
-#screen > .confetti, .confetti { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 5; }
+/* behind the sheet (a negative z-index in #screen's stacking context), so it never covers text */
+#screen > .confetti, .confetti { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: -1; }
 .confetti i { position: absolute; top: -12px; width: 8px; height: 13px; border-radius: 2px; animation: fall linear forwards; }
 @keyframes fall { to { transform: translate(var(--dx), 105vh) rotate(var(--r)); } }
 
@@ -528,12 +548,16 @@ svg.board .dirlbl { font-size: 13px; fill: var(--paper); }
 /* Design Lab */
 .design-bad { margin: 10px 0 0; padding: 10px 12px; border-left: 3px solid var(--danger); background: rgba(255, 77, 61, 0.08); font-size: 14px; line-height: 1.45; }
 .btn[disabled] { opacity: 0.45; cursor: not-allowed; }
+/* a main action that is not ready yet: an outline, so it never reads as pressable */
+.btn.primary[disabled], .su-go .btn.primary[disabled] { opacity: 1; background: rgba(255, 255, 255, 0.03); color: var(--muted); border: 1px dashed var(--slate-line); filter: none; }
 .seg { display: inline-flex; gap: 6px; margin: 2px 0 8px; }
 .seg .btn[aria-pressed="true"] { background: var(--air); color: #0b1620; border-color: var(--air); }
 .btn.small { padding: 5px 12px; font-size: 13px; }
 
 /* keep focused / scrolled-to items clear of the sticky action bar */
 .sheet { scroll-padding-bottom: 84px; }
+/* scroll cue (Screens.show): a shade at the foot while there is more below */
+.sheet.more-below:not(:has(> .actions:last-child))::after { content: ""; position: sticky; bottom: -26px; display: block; height: 30px; margin: -30px 0 0; z-index: 2; background: linear-gradient(rgba(15, 26, 40, 0), rgba(15, 26, 40, 0.9)); pointer-events: none; }
 
 /* tutorial coach while a quiz card shows: it steps aside until the gate
    is passed (one prompt at a time, so nothing stacks over the rings) */
@@ -692,7 +716,11 @@ button.link:hover { color: var(--paper); text-decoration-color: var(--paper); }
 .hg-dots span.now { background: var(--air); }
 .hg-feedback { min-height: 1.5em; margin-top: 10px !important; font-weight: 600; }
 .hg-feedback.good { color: var(--ok); }
-.hg-feedback.bad { color: #ff9a8f; }
+.hg-feedback.bad { color: #ffc9c2; padding: 8px 12px; border-left: 4px solid var(--danger); background: rgba(255, 77, 61, 0.1); border-radius: 0 6px 6px 0; }
+/* the panel scrolls; its rows never squeeze into each other */
+.hg-panel > * { flex-shrink: 0; }
+/* when the panel is short, the physics notes scroll; the step, the feedback and the mass/heat meters stay in view */
+.hg-panel > .hg-more { flex-shrink: 1; min-height: 72px; overflow-y: auto; padding-right: 8px; scrollbar-width: thin; scrollbar-color: rgba(165, 182, 198, 0.6) transparent; }
 .hg-actions { margin-top: 16px; display: flex; gap: 10px; }
 .btn.big { font-size: 20px; padding: 14px 22px; width: 100%; }
 .hangar3d.shake .hg-panel { animation: hgshake 0.35s; }
@@ -816,8 +844,9 @@ button.link:hover { color: var(--paper); text-decoration-color: var(--paper); }
 .sb-cbar { height: 8px; margin: 4px 0 3px; border-radius: 4px; background: rgba(255,255,255,0.1); overflow: hidden; }
 .sb-cbar i { display: block; height: 100%; border-radius: 4px; background: var(--air); transition: width 0.3s; }
 .sb-cval { font-size: 14px; font-variant-numeric: tabular-nums; }
-.sb-charge.low .sb-cval { color: var(--warn); }
-.sb-charge.empty .sb-cval { color: #fff; background: var(--danger); padding: 1px 8px; border-radius: 6px; }
+.sb-charge.low .sb-cval { color: var(--energy); }
+.sb-charge.low .sb-cbar i { background: var(--energy); }
+.sb-charge.empty .sb-cval { color: #1a1030; background: var(--energy); padding: 1px 8px; border-radius: 6px; }
 .strip .meter.charge { height: 5px; }
 .strip .cell.cool { min-width: 118px; }
 .strip .cell.cool .k, .strip .cell.cool .v { white-space: nowrap; }
@@ -851,8 +880,19 @@ button.link:hover { color: var(--paper); text-decoration-color: var(--paper); }
 .hud-act .tmp { color: var(--paper); font-weight: 600; font-variant-numeric: tabular-nums; }
 .hud-act.danger { border-left-color: var(--danger); animation: actpulse 0.8s ease-in-out infinite alternate; }
 .hud-act.danger .a b { color: var(--danger); }
+.hud-act.energy { border-left-color: var(--energy); }
+.hud-act.energy .a b { color: var(--energy); }
+.hud-act.energy.crit { animation: actpulse 0.8s ease-in-out infinite alternate; }
 .hud-act.tip { border-left-color: var(--air); }
 .hud-act.tip .a b { color: var(--air); }
+/* a tip about heating: warm, since cyan reads cold */
+.hud-act.tip.heat { border-left-color: var(--warn); }
+/* a question is up: the answer rings come first, so an open side panel folds to its title until the ring is passed */
+#hud.quiz-on .side > :not(h3) { display: none; }
+#hud.quiz-on .side > h3 .muted { display: none; }
+#hud.quiz-on .side > h3::after { content: "back after the gate"; margin-left: 8px; font-size: 12px; font-weight: 400; color: var(--muted); }
+#hud.quiz-on .side.more::after { display: none; }
+.hud-act.tip.heat .a b { color: var(--warn); }
 @keyframes actpulse { to { background: rgba(120, 20, 16, 0.85); } }
 
 /* thermal cut-out / battery cut: red flash, the reason, held until the results */
@@ -1387,8 +1427,8 @@ h2 .ft-tag { margin: 0 0 0 10px; font-size: 13px; }
 .ls-fly .ls-payload span { color: var(--muted); font-weight: 600; }
 .ls-mass { font-size: 13px; color: var(--muted); white-space: nowrap; }
 .ls-mass b { color: var(--paper); font-size: 15px; font-variant-numeric: tabular-nums; }
-.ls-flybtn { display: inline-flex; align-items: center; gap: 8px; border-color: rgba(95,211,243,0.7); color: var(--air); background: rgba(95,211,243,0.08); white-space: nowrap; }
-.ls-flybtn:hover:not(:disabled) { background: rgba(95,211,243,0.16); }
+/* a plain secondary button: Run simulation is the one filled action */
+.ls-flybtn { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .ls-flybtn:disabled { opacity: 0.45; cursor: not-allowed; }
 .ls-flybtn .ico { width: 18px; height: 18px; }
 
@@ -1599,10 +1639,10 @@ h2 .ft-tag { margin: 0 0 0 10px; font-size: 13px; }
 .rf-lock { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 14px; color: var(--muted); }
 .rf-lock .ico { width: 15px; height: 15px; }
 .hg-bar.rf-thr { position: relative; overflow: visible; }
-.hg-bar.rf-thr i { background: var(--warn); }
+.hg-bar.rf-thr i { background: var(--air); }
 .hg-bar.rf-thr span { position: absolute; top: -3px; width: 2px; height: 16px; margin-left: -1px; background: var(--paper); opacity: 0.7; border-radius: 1px; }
 .hg-panel p.rf-ok { border-left-color: var(--ok); background: rgba(127, 220, 154, 0.1); }
-.rf-bin-label b { color: #ffb070; }
+.rf-bin-label b { color: var(--paper); }
 @media (max-width: 1180px) { .rf-kit-sub { display: none; } .rf-kit-nums em { font-size: 11px; } }
 /* narrow: the four kits two by two, so names and numbers stay whole */
 @media (max-width: 1100px) { .rf-kits { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; } .rf-kit { padding: 7px 10px 8px; } .rf-kit-nums { margin-top: 3px; } .rf-kitline { font-size: 14px; } }
@@ -1612,6 +1652,8 @@ h2 .ft-tag { margin: 0 0 0 10px; font-size: 13px; }
 /* ---------------------------------------------------------------- the water level (src/ui/diveHud.js) */
 .fans-none .dd-fan, .fans-none .dd-air { display: none; }
 .dd-fans.none .dd-fto { display: none; }
+/* the fan state is the status bar's fan control; the panel names it only on a drone with no fans */
+.dd-fans:not(.none) { display: none; }
 .dd-fans.none .dd-fpct { color: var(--muted); font-weight: 600; }
 .sb-ballast { display: grid; gap: 4px; }
 .sb-bal { display: flex; align-items: center; gap: 7px; }
@@ -1626,12 +1668,12 @@ h2 .ft-tag { margin: 0 0 0 10px; font-size: 13px; }
 .strip .cell.ballast .k kbd { font-size: 10px; min-width: 14px; padding: 0 3px; margin-left: 4px; }
 
 /* refit guide: which part comes off / goes on, and what is left to strip */
-.rf-guide { border-color: #ff9a3d; box-shadow: 0 0 0 1px rgba(255,154,61,0.35), 0 6px 18px rgba(0,0,0,0.35); transform: translate(-50%, -100%); pointer-events: none; transition: opacity 0.15s; }
-.rf-guide span { display: block; color: #ffc48a; font-size: 13px; }
+.rf-guide { border-color: var(--air); box-shadow: 0 0 0 1px rgba(95,211,243,0.35), 0 6px 18px rgba(0,0,0,0.35); transform: translate(-50%, -100%); pointer-events: none; transition: opacity 0.15s; }
+.rf-guide span { display: block; color: var(--air); font-size: 13px; }
 .rf-check { list-style: none; margin: 4px 0 2px; padding: 0; display: grid; gap: 6px; }
 .rf-check li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--slate-line); color: var(--muted, #9fb0c3); font-size: 15px; }
 .rf-check li i { width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid currentColor; display: inline-flex; align-items: center; justify-content: center; font-style: normal; font-size: 12px; flex: none; }
-.rf-check li.now { color: #fff; border-color: #ff9a3d; background: rgba(255,154,61,0.10); }
+.rf-check li.now { color: #fff; border-color: var(--air); background: rgba(95,211,243,0.10); }
 .rf-check li.off { color: #6be38f; border-color: rgba(107,227,143,0.35); }
 .rf-check li.off i { background: #6be38f; color: #0f1a28; border-color: #6be38f; }
 
@@ -1734,7 +1776,7 @@ h2 .ft-tag { margin: 0 0 0 10px; font-size: 13px; }
 .dsel-plus, .dsel-minus { margin: 9px 0 0; display: grid; grid-template-columns: 18px 1fr; font-size: 14px; line-height: 1.4; color: #d4dfe9; }
 .dsel-plus span, .dsel-minus span { font-weight: 700; font-size: 16px; line-height: 1.3; }
 .dsel-plus span { color: var(--ok); }
-.dsel-minus span { color: var(--warn); }
+.dsel-minus span { color: var(--paper); }
 .dsel-why { display: grid; grid-template-columns: repeat(3, minmax(0, 400px)); justify-content: center; gap: 18px; }
 /* four drones (Murre Sprint): narrower cards, the same parts */
 .dsel-4 .dsel-cards { grid-template-columns: repeat(4, minmax(0, 330px)); gap: 14px; }
@@ -1878,7 +1920,7 @@ h2 .ft-tag { margin: 0 0 0 10px; font-size: 13px; }
 .msr-lane.you em { background: var(--air); }
 .msr-lane.bird em { background: #f2f0ea; }
 .msr-lane b { text-align: right; }
-.msr-read { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); list-style: none; margin: 0; padding: 10px 14px; border-radius: 12px; background: var(--slate); border: 1px solid var(--slate-line); display: grid; gap: 6px; min-width: 190px; }
+.msr-read { position: absolute; right: 16px; top: 16px; list-style: none; margin: 0; padding: 10px 14px; border-radius: 12px; background: var(--slate); border: 1px solid var(--slate-line); display: grid; gap: 6px; min-width: 190px; }
 .msr-read li { display: flex; justify-content: space-between; gap: 14px; font-size: 14px; color: #c2cfdc; }
 .msr-read b { color: var(--paper); font-size: 16px; }
 .msr-ff { position: absolute; top: 172px; left: 50%; transform: translateX(-50%); font-size: 13px; color: #d4e6f2; padding: 4px 10px; border-radius: 8px; background: var(--slate); border: 1px solid var(--slate-line); }
@@ -1892,7 +1934,8 @@ h2 .ft-tag { margin: 0 0 0 10px; font-size: 13px; }
 .msr-tag.you { border-color: rgba(95, 211, 243, 0.7); color: var(--air); }
 .msr-birdcam { position: absolute; left: 18px; bottom: 44px; width: 300px; height: 188px; border-radius: 12px; border: 1px solid rgba(241, 239, 232, 0.55); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35); }
 .msr-birdcam span { position: absolute; left: 0; right: 0; bottom: 0; padding: 6px 10px; font-size: 12.5px; line-height: 1.35; color: #e6eef5; background: linear-gradient(transparent, rgba(5, 18, 28, 0.85)); border-radius: 0 0 12px 12px; }
-.msr-keys { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); font-size: 13px; color: #c9d6e3; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6); }
+.msr-keys { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); font-size: 13px; color: #c9d4de; background: rgba(10, 18, 28, 0.72); padding: 4px 12px 5px; border-radius: 14px; white-space: nowrap; }
+.msr-keys kbd { font-size: 11px; margin: 0 2px; }
 /* results */
 .msr-res-head h1.won { color: var(--ok); }
 .msr-stars { list-style: none; display: flex; justify-content: center; gap: 18px; padding: 0; margin: 10px 0 0; font-size: 15px; color: #8796a8; flex-wrap: wrap; }
@@ -1926,7 +1969,11 @@ h2 .ft-tag { margin: 0 0 0 10px; font-size: 13px; }
 .msr-why3 em { font-style: normal; font-weight: 700; color: var(--paper); }
 @media (max-width: 1000px) { .msr-grid, .msr-res, .msr-why, .msr-why3 { grid-template-columns: minmax(0, 1fr); } }
 .dsel-portrait { position: relative; }
-.dsel-inset { position: absolute; right: 8px; bottom: 8px; width: 34%; aspect-ratio: 1.25; border-radius: 10px; border: 1px solid rgba(95, 211, 243, 0.55); background: none; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); pointer-events: none; }
-.dsel-inset span { position: absolute; left: 0; right: 0; bottom: 0; padding: 4px 7px 5px; font-size: 11.5px; line-height: 1.25; color: #dff4fc; background: linear-gradient(transparent, rgba(4, 14, 22, 0.85)); border-radius: 0 0 10px 10px; }
-.dsel-paper { color: var(--air); text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
-.dsel-paper:hover, .dsel-paper:focus-visible { color: #bff0ff; }
+.dsel-inset { position: absolute; right: 8px; bottom: 8px; width: 42%; aspect-ratio: 1.25; border-radius: 10px; border: 1px solid rgba(95, 211, 243, 0.55); background: none; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); pointer-events: none; }
+.dsel-inset span { position: absolute; left: 0; right: 0; bottom: 0; padding: 4px 7px 5px; font-size: 11.5px; line-height: 1.25; color: #dff4fc; background: rgba(4, 14, 22, 0.9); border-radius: 0 0 10px 10px; }
+/* the source paper: a small chip, not an underlined link */
+.dsel-paper { display: inline-block; margin-left: 2px; padding: 0 7px; border: 1px solid var(--slate-line); border-radius: 999px; color: var(--air); text-decoration: none; font-size: 12px; line-height: 18px; white-space: nowrap; vertical-align: 1px; }
+.dsel-paper:hover, .dsel-paper:focus-visible { color: #bff0ff; border-color: var(--air); }
+/* the gain and the cost show on the picked card (and on a locked one, which says why) */
+/* the pros and cons only on the selected card, the same for every other card */
+.dsel-card:not(.on) .dsel-plus, .dsel-card:not(.on) .dsel-minus { display: none; }

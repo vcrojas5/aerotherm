@@ -19,6 +19,7 @@ import { makeParams } from "../physics/params.js";
 import { hoverThrottle } from "../physics/flight.js";
 import { heatsinkCooling } from "../physics/thermal.js";
 import { tempToCss } from "../render/thermalColor.js";
+import { PART_COLORS } from "./partColors.js";
 import { RIVALS } from "../sim/ai.js";
 import { loadedPayload } from "../sim/missions.js";
 import { prewarmState } from "../sim/session.js";
@@ -34,7 +35,7 @@ import { playDidYouKnow } from "./cutscene.js";
 import { hasDidYouKnow } from "../sim/didyouknow.js";
 
 const FAN_ORDER = ["Passive", "Optimized", "Continuous", "Adaptive"];
-const SERIES = [["esc", "#5fd3f3", "ESC"], ["motor", "#ff8a3d", "Motor"], ["battery", "#b59cff", "Battery"]];
+const SERIES = [["esc", PART_COLORS.esc, "ESC"], ["motor", PART_COLORS.motor, "Motor"], ["battery", PART_COLORS.battery, "Battery"]];
 const PLAY = `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>`;
 const TURN = `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 11-2.3-5.7M20 4v4h-4"/></svg>`;
 const mwh = (wh) => { const x = wh * 1000; return x < 0.05 ? "0" : x < 10 ? x.toFixed(1) : x.toFixed(0); };

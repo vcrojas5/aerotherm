@@ -13,6 +13,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { makeParams } from "../physics/params.js";
 import { buildSteps, buildSheet, fits, autoFill, CORNERS } from "../sim/assembly.js";
 import { massBudget } from "../sim/hangar.js";
+import { PART_COLORS } from "./partColors.js";
 import {
   layout, boxSide, GROUND_CLEARANCE, ESC_Z, frameGeometries, motorGeometry, propGeometry, propDiscGeometry, sinkGeometry,
   fanFrameGeometry, fanRotorGeometry, createCanopy, payloadGeometry, MATERIALS, THERMAL_LOOK,
@@ -20,7 +21,8 @@ import {
 
 const PAYLOAD = 2.0;
 const SNAP = 0.1;           // m: how close a held part must be to a spot to snap
-const CW_COL = 0x3fa9f5, CCW_COL = 0xf28c28;
+// direction colours, not temperature: white clockwise, violet counter-clockwise
+const CW_COL = 0xeef3f6, CCW_COL = 0xb59cff;
 
 const mat = {
   carbon: () => new THREE.MeshStandardMaterial({ color: 0x1d1f24, roughness: 0.55, metalness: 0.3 }),
@@ -235,7 +237,7 @@ export function mountHangar3D(root, { onFinish, onExit, onDone, paint }) {
   // numbers from the model, one sentence, and a build sheet whose mass and
   // heat bars fill as parts go on. The longer physics is folded away.
   const SHEET = buildSheet(P);
-  const HEAT_COL = { motor: "#f28c28", esc: "#e5534b", battery: "#a78bfa" };
+  const HEAT_COL = { motor: PART_COLORS.motor, esc: PART_COLORS.esc, battery: PART_COLORS.battery };
   const HEAT_NAME = { motor: "Motors", esc: "ESCs", battery: "Battery" };
   const placedCount = (st) => st.slots.filter((sl) => placed[sl.id] === true).length;
   function sheetHtml() {
@@ -246,7 +248,7 @@ export function mountHangar3D(root, { onFinish, onExit, onDone, paint }) {
       const full = st.count * st.unitHeat, got = placedCount(st) * st.unitHeat;
       return `<span class="hg-seg ${st.id === now ? "now" : ""}" style="flex:${full};--c:${HEAT_COL[st.id]}"><i style="width:${(100 * got) / full}%"></i></span>`;
     }).join("");
-    const legend = steps.filter((st) => st.unitHeat > 0).map((st) => `<span><i style="background:${HEAT_COL[st.id]}"></i>${HEAT_NAME[st.id]} ${Math.round(st.count * st.unitHeat)} W</span>`).join("");
+    const legend = steps.filter((st) => st.unitHeat > 0).map((st) => `<span><i style="background:${HEAT_COL[st.id]}"></i>${HEAT_NAME[st.id]} ${Math.round(placedCount(st) * st.unitHeat)} of ${Math.round(st.count * st.unitHeat)} W</span>`).join("");
     return `
       <div class="hg-row"><span>Mass</span><b>${mass.toFixed(2)}<small> / ${SHEET.total.toFixed(2)} kg</small></b></div>
       <div class="hg-bar"><i style="width:${(100 * mass) / SHEET.total}%"></i></div>

@@ -108,7 +108,11 @@ export class DiveHud {
     if (job === "dive") {
       const st = s.objective().stop;
       big = "Dive at the marker";
-      small = p.mode === "air" ? `${dist(st)} m · come down slowly onto the water` : "Going under…";
+      // on the water: what makes it sink (the tank), not a "going under" that isn't happening
+      const light = p.body.net > 0.05;
+      small = p.mode === "air" ? `${dist(st)} m · come down slowly onto the water`
+        : light && p.ballast !== "flood" ? "Floating: flood the ballast <kbd>B</kbd> to sink"
+          : light ? "Flooding the tank…" : "Going under…";
       target = { x: st.x, y: 1, z: st.z };
     } else if (job === "pod") {
       const d = Math.round(Math.hypot(dv.pos.x - pos.x, dv.pos.y - pos.y, dv.pos.z - pos.z));

@@ -11,6 +11,7 @@ import { hoverThrottle } from "../physics/flight.js";
 import { PAYLOAD_RANGE, AMBIENT_RANGE } from "../sim/session.js";
 import { STRATEGY_INFO, fmtClock, cutoutTitle } from "./hud.js";
 import { tempToCss } from "../render/thermalColor.js";
+import { PART_COLORS } from "./partColors.js";
 import { Progress, browserStorage } from "../sim/progress.js";
 import { BADGES, SKINS, badgeById, badgesForFlight, badgesFromProgress, skinUnlocked, skinById } from "../sim/badges.js";
 import { LESSONS } from "../sim/lessons.js";
@@ -122,8 +123,14 @@ export class Screens {
     this.root.innerHTML = `<section class="sheet ${cls}">${html}</section>`;
     const first = this.root.querySelector("[autofocus]") ?? this.root.querySelector("button");
     first?.focus({ preventScroll: true });
-    this.root.firstElementChild.scrollTop = 0;
-    return this.root.firstElementChild;
+    const sheet = this.root.firstElementChild;
+    sheet.scrollTop = 0;
+    // "more below": a shade at the foot while the sheet has more to scroll,
+    // so a cut row reads as scrollable, not clipped
+    const more = () => sheet.classList.toggle("more-below", sheet.scrollTop + sheet.clientHeight < sheet.scrollHeight - 4);
+    sheet.addEventListener("scroll", more, { passive: true });
+    requestAnimationFrame(more);
+    return sheet;
   }
 
   // Award anything the saved progress now qualifies for. Returns html.
@@ -288,7 +295,7 @@ export class Screens {
           <ul class="rm-goals">${m.stars.map((g, k) => `<li class="${k < stars(m.id) ? "got" : ""}"><span class="st">★</span>${g.label}</li>`).join("")}</ul>
           ${selLocked
             ? `<div class="rm-locked">${icon("lock", "ico")}<span>Deliver in <b>${before.city}</b> first to unlock this one.</span></div>
-          <button class="btn primary rm-fly" data-a="go-next" autofocus>Go to delivery ${ROADMAP.indexOf(next) + 1}</button>`
+          <button class="btn primary rm-fly" data-a="go-next" autofocus>Go to ${next.city}</button>`
             : `<button class="btn primary rm-fly" data-a="begin" autofocus>Begin</button>`}
         </div>`}
       </div>
@@ -615,7 +622,7 @@ export class Screens {
       : r.failure ? whatHappened(session) : m.free ? `Test flight ended by the pilot after ${fmtClock(r.time)}.` : "Time ran out before the delivery.";
     const partsLabels = { delivery: "Delivery", onTime: "On-time orders", speed: "Speed bonus", thermal: "Thermal margin", cooling: "Cooling energy saved", quiz: "Quiz gates", bumps: "Wall bumps" };
     const scoreRows = Object.entries(r.parts).filter(([k, v]) => v !== 0 || ["delivery", "quiz"].includes(k)).map(([k, v]) => `<tr><td>${partsLabels[k]}</td><td>${v > 0 ? "+" : ""}${v}</td></tr>`).join("");
-    const margins = r.peakMargins.map((x) => `<tr><td>${x.label} peak</td><td><span class="swatch" style="background:${tempToCss(x.peak)}"></span>${x.peak.toFixed(1)} °C <span class="muted">/ ${x.limit}</span></td></tr>`).join("");
+    const margins = r.peakMargins.map((x) => `<tr><td>${x.label} peak</td><td><span class="swatch" style="background:${PART_COLORS[{ Battery: "battery", ESC: "esc", Motor: "motor" }[x.label]] ?? tempToCss(x.peak)}"></span>${x.peak.toFixed(1)} °C <span class="muted">/ ${x.limit}</span></td></tr>`).join("");
     const g = r.grade;
     const gradeHtml = `<h3>Engineering score</h3>
       <div class="grade"><div class="g-num ${g.score >= 80 ? "good" : g.score === 0 ? "bad" : ""}">${g.score}<small>/100</small></div>
@@ -629,7 +636,7 @@ export class Screens {
     const orders = r.orders.length > 1 ? `<h3>Orders</h3><table class="board"><tr><th>Order</th><th class="n">Pickup → drop</th><th class="n">On time</th></tr>${r.orders.map((o) => `<tr><td>${o.item} <span class="muted">+${o.mass} kg</span></td><td class="n">${o.dropT !== null ? `${(o.dropT - o.pickupT).toFixed(0)} s` : o.pickupT !== null ? "aboard" : "–"}</td><td class="n">${o.dropT !== null ? (o.onTime ? "yes" : "late") : "–"}</td></tr>`).join("")}</table>` : "";
     const quiz = r.answers.length ? `<h3>Quiz gates: ${r.quizCorrect} of ${r.quizTotal}</h3>${r.answers.map((a) => {
       const q = session.questions.find((x) => x.id === a.question);
-      return `<div class="qa"><div class="q">${q.prompt}</div><div class="r ${a.correct ? "good" : "bad"}">${a.correct ? "Correct" : `You chose ${"ABC"[a.chosen]}: ${q.options[a.chosen]}`}. Answer: ${"ABC"[q.answer]}, ${q.options[q.answer]}.</div><div class="e">${q.explain}</div></div>`;
+      return `<details class="qa" open><summary><span class="q">${q.prompt}</span><span class="r ${a.correct ? "good" : "bad"}">${a.correct ? "Correct" : `You chose ${"ABC"[a.chosen]}: ${q.options[a.chosen]}`}. Answer: ${"ABC"[q.answer]}, ${q.options[q.answer]}.</span></summary><div class="e">${q.explain}</div></details>`;
     }).join("")}` : "";
     const anyDesign = runs?.some((x) => x.design);
     const compare = runs ? `<h3>Compare test runs</h3>
@@ -641,13 +648,20 @@ export class Screens {
     const shared = classboard.boardFor(m.id);
     const board = shared ?? progress.board(m.id);
     let mine = null;
+    // after a delivery, the next one on the map (if one is still to fly)
+    const starsOf = (id) => progress.best(id)?.stars ?? 0;
+    const openNow = unlockedIds(starsOf, progress.unlockAll());
+    const nextUp = r.delivered && !m.free && ROADMAP.some((x) => x.id === m.id) ? ROADMAP.find((x) => openNow.has(x.id) && starsOf(x.id) === 0) ?? null : null;
     const badgeHtml = fresh.length ? `<h3>Badges earned</h3><div class="badge-row">${badgeCards(fresh)}</div>${this.skinNotice(fresh.length)}` : "";
     const el = this.show(`
       <div class="results">
-        <div>
-          <h2>${m.free ? "Test flight" : r.delivered ? "Mission complete" : r.failure ? cutoutTitle(r.failure) : "Mission failed"}</h2>
+        <div class="res-head">
+          <div class="res-title"><h2>${m.free ? "Test flight" : r.delivered ? "Mission complete" : r.failure ? cutoutTitle(r.failure) : "Mission failed"}</h2>${r.stars.length ? starsHtml(earned, r.stars.length) : ""}</div>
           <p class="verdict ${r.delivered || (m.free && r.feasible) ? "" : "bad"}">${verdict}</p>
-          ${r.stars.length ? `<div>${starsHtml(earned, r.stars.length)}</div><ul class="star-list">${r.stars.map((s) => `<li class="${s.earned ? "earned" : ""}">${s.label}</li>`).join("")}</ul>` : ""}
+          ${r.stars.length ? `<ul class="star-list">${r.stars.map((s) => `<li class="${s.earned ? "earned" : ""}">${s.label}</li>`).join("")}</ul>` : ""}
+        </div>
+        <div>
+          ${r.failure?.kind === "battery" ? `<h3>Battery charge</h3><canvas class="charge-chart" style="width:100%;height:120px" role="img" aria-label="Battery charge over the flight, falling to the ${Math.round(session.player.P.battery.minimum_soc * 100)} % reserve at ${fmtClock(r.failure.t ?? session.player.t)}"></canvas>` : ""}
           <h3>Temperatures</h3>
           ${r.dive ? `<div class="chart-legend"><span class="lg-air">Air</span><span class="lg-surface">Surface</span><span class="lg-water">Under water</span><span class="lg-sea">Sea ${r.dive.seaTemp.toFixed(0)} °C</span></div>` : ""}
           <canvas class="flight-chart" style="width:100%;height:${r.dive ? 200 : 170}px"></canvas>
@@ -659,13 +673,17 @@ export class Screens {
         <div>
           ${badgeHtml}
           ${m.free ? compare : `<h3>Score</h3><table class="score-table">${scoreRows}<tr class="total"><td>Total</td><td>${r.total}</td></tr></table>${r.fansDead && r.delivered ? `<p class="muted">No cooling points: the fans were broken, so there was no cooling choice to make.</p>` : ""}`}
+          ${quiz}
           ${r.delivered && !m.free ? `<h3>${shared ? "Class leaderboard" : "Leaderboard"}</h3><div class="lb">${boardHtml(board)}</div>
             <div class="save-row"><input maxlength="14" placeholder="Your name" aria-label="Name for the leaderboard"><button class="btn" data-a="save">Save score</button></div>` : ""}
-          ${quiz}
         </div>
       </div>
-      <div class="actions"><button class="btn primary" data-a="retry" autofocus>Fly again</button><button class="btn" data-a="menu">${m.free ? "Menu" : "Missions"}</button><button class="btn" data-a="csv" title="One row per second, same columns as the website's Flight Test export">Download flight data (CSV)</button></div>`, "wide");
+      <div class="actions">${nextUp
+        ? `<button class="btn primary" data-a="menu" autofocus>Next delivery</button><button class="btn" data-a="retry">Fly again</button>`
+        : `<button class="btn primary" data-a="retry" autofocus>Fly again</button><button class="btn" data-a="menu">${m.free ? "Menu" : "Missions"}</button>`}<button class="btn" data-a="csv" title="One row per second, same columns as the website's Flight Test export">Download flight data (CSV)</button></div>`, "wide");
     drawFlightChart(el.querySelector(".flight-chart"), session);
+    const chargeCv = el.querySelector(".charge-chart");
+    if (chargeCv) drawChargeChart(chargeCv, session);
     if (r.stars.length && earned === r.stars.length) confetti(this.root);
     if (runs) {
       const cv = el.querySelector(".compare-chart");
@@ -811,7 +829,7 @@ function whatHappened(session) {
   const f = p.failure;
   const r = f.rates;   // the model's rates when it tripped
   const fell = p.crash && p.crash.height > 0.5 ? ` and the drone fell ${Math.round(p.crash.height)} m` : "";
-  if (f.kind === "battery") return `Battery cut-off at the ${Math.round(f.limit * 100)} % reserve, ${fmtClock(f.t)} into the flight: the power was cut${fell}.`;
+  if (f.kind === "battery") return `Battery cut-off at the ${Math.round(f.limit * 100)} % reserve, ${fmtClock(f.t)} into the flight: the power was cut${fell}. <span class="try">Hovering and climbing drain the battery fastest: fly straight and level, and land sooner.</span>`;
   const what = f.component === "Battery" ? "the battery management cut the power" : "the motors stopped";
   const base = `${cutoutTitle(f)} at ${f.limit} °C, ${fmtClock(f.t)} into the flight: ${what}${fell}.`;
   // the water level: current, potting and the sea, not throttle and fans (src/sim/diveTelemetry.js)
@@ -823,14 +841,14 @@ function whatHappened(session) {
     const advice = v.y > 0.8 ? "Fans can't cool a motor. A gentler climb needs less power."
       : speed < 4 ? "Fans can't cool a motor. Hovering is the most power-hungry way to fly; moving forward would have needed less power."
         : "Fans can't cool a motor. A lighter payload or a cooler day lowers the power it needs.";
-    return `${base} At that moment each motor was turning ${r.motor_heat_W.toFixed(0)} W into heat at ${Math.round(r.throttle * 100)} % throttle, and the propeller wash removed ${r.motor_rejection_W.toFixed(0)} W. ${advice}`;
+    return `${base} At that moment each motor was turning ${r.motor_heat_W.toFixed(0)} W into heat at ${Math.round(r.throttle * 100)} % throttle, and the propeller wash removed ${r.motor_rejection_W.toFixed(0)} W. <span class="try">${advice}</span>`;
   }
   if (f.component === "ESC") {
     const advice = p.fanHealthAt(f.t) < 1 ? "With the fans broken, only less power (fast, level flight) keeps the ESCs cooler."
       : p.chargeEmpty ? `The cooling charge ran out at ${fmtClock(p.chargeEmptyAt)} and the fans stopped. Auto runs them at half speed or less, which uses at least 8 times less charge than Max.`
         : r.fan_speed < 0.05 ? "The fans were off. Turning them on moves more heat off the heat sink."
           : "Fast, level flight needs less power, so the ESCs make less heat.";
-    return `${base} Each ESC made ${r.esc_heat_W.toFixed(1)} W while its heat sink shed ${r.sink_rejection_W.toFixed(1)} W with the fans at ${Math.round(r.fan_speed * 100)} %. ${advice}`;
+    return `${base} Each ESC made ${r.esc_heat_W.toFixed(1)} W while its heat sink shed ${r.sink_rejection_W.toFixed(1)} W with the fans at ${Math.round(r.fan_speed * 100)} %. <span class="try">${advice}</span>`;
   }
   return `${base} Battery I²R heating was ${r.battery_heat_W.toFixed(1)} W at ${r.battery_current_A.toFixed(0)} A.`;
 }
@@ -923,8 +941,8 @@ function drawFlightChart(cv, session) {
     g.strokeStyle = "#3fa9f5"; g.globalAlpha = 0.8; g.setLineDash([2, 4]); g.lineWidth = 1.4;
     g.beginPath(); g.moveTo(box.l, Y(seaT)); g.lineTo(W - box.r, Y(seaT)); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
   }
-  const series = [[2, tempToCss(85), p.P.motor.temp_limit, "Motor"], [1, "#5fd3f3", p.P.esc.temp_limit, "ESC"], [0, "#b59cff", p.P.battery.temp_limit, "Battery"]];
-  if (dive) series.push([3, "#c7d0d9", null, "Sink"]);
+  const series = [[2, PART_COLORS.motor, p.P.motor.temp_limit, "Motor"], [1, PART_COLORS.esc, p.P.esc.temp_limit, "ESC"], [0, PART_COLORS.battery, p.P.battery.temp_limit, "Battery"]];
+  if (dive) series.push([3, PART_COLORS.sink, null, "Sink"]);
   for (const [i, c, lim] of series) {
     if (lim !== null && lim <= hi) { g.strokeStyle = c; g.globalAlpha = 0.55; g.setLineDash([6, 5]); g.lineWidth = 1.2; g.beginPath(); g.moveTo(box.l, Y(lim)); g.lineTo(W - box.r, Y(lim)); g.stroke(); }
     g.setLineDash([]); g.globalAlpha = 1; g.lineWidth = i === 3 ? 1.6 : 2.2;
@@ -945,6 +963,33 @@ function drawFlightChart(cv, session) {
     for (const l of labels) { g.fillStyle = l.c; g.fillText(l.name, W - box.r + 6, l.y); }
     g.textBaseline = "alphabetic";
   }
+}
+
+// A battery cut-off: the charge that ran out, against the reserve it hit
+function drawChargeChart(cv, session) {
+  const { g, W, H } = prep(cv);
+  const p = session.player, h = p.history;
+  const T = Math.max(10, p.t), res = p.P.battery.minimum_soc * 100;
+  const box = { l: 46, r: 62, t: 14, b: 20 };
+  const X = (t) => box.l + (t / T) * (W - box.l - box.r);
+  const Y = (v) => H - box.b - (v / 100) * (H - box.t - box.b);
+  g.textBaseline = "middle"; g.textAlign = "right"; g.fillStyle = "#a5b6c6";
+  for (const v of [0, Math.round(res), 50, 100]) {
+    g.fillText(`${v} %`, box.l - 6, Y(v));
+    g.strokeStyle = "rgba(160,190,215,0.14)"; g.lineWidth = 1; g.beginPath(); g.moveTo(box.l, Y(v)); g.lineTo(W - box.r, Y(v)); g.stroke();
+  }
+  g.textBaseline = "alphabetic"; g.textAlign = "left"; g.fillText("0:00", box.l, H - 3);
+  g.textAlign = "right"; g.fillText(fmtClock(T), W - box.r, H - 3); g.textAlign = "left";
+  // the reserve, dashed, labelled in the right margin
+  g.strokeStyle = "#ff6b5e"; g.setLineDash([6, 5]); g.lineWidth = 1.2;
+  g.beginPath(); g.moveTo(box.l, Y(res)); g.lineTo(W - box.r, Y(res)); g.stroke(); g.setLineDash([]);
+  g.fillStyle = "#ff6b5e"; g.textBaseline = "middle"; g.fillText("reserve", W - box.r + 6, Y(res)); g.textBaseline = "alphabetic";
+  // the charge, sampled each second, ending where it hit the reserve (the cut-off)
+  const tc = p.failure?.t ?? p.t;
+  g.strokeStyle = PART_COLORS.battery; g.lineWidth = 2.2;
+  g.beginPath(); h.forEach((x, k) => (k ? g.lineTo(X(x.t), Y(x.soc * 100)) : g.moveTo(X(x.t), Y(x.soc * 100)))); g.lineTo(X(tc), Y(res)); g.stroke();
+  g.fillStyle = "#ff6b5e"; g.beginPath(); g.arc(X(tc), Y(res), 4, 0, Math.PI * 2); g.fill();
+  g.textAlign = "center"; g.fillText(`cut-off ${fmtClock(tc)}`, Math.min(Math.max(X(tc), box.l + 40), W - box.r - 40), box.t - 3); g.textAlign = "left";
 }
 
 // which: 0 = motor, 1 = ESC (runs saved before the Design Lab have motor only)

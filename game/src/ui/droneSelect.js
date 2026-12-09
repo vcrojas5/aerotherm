@@ -77,7 +77,7 @@ function tradeOffs(f) {
 }
 
 const kJ = (j) => `${(j / 1000).toFixed(1)} kJ`;
-const paperLink = (p) => `<a class="dsel-paper" href="${p.url}" target="_blank" rel="noopener noreferrer" title="${p.cite}">Read the paper ↗</a>`;
+const paperLink = (p) => `<a class="dsel-paper" href="${p.url}" target="_blank" rel="noopener noreferrer" title="${p.cite}" aria-label="Read the paper: ${p.cite}">Paper ↗</a>`;
 
 // The water level's deck: the three drives, the Atlantis numbers (sim/refit.js selectFacts).
 // A deck is what the screen draws: { title, intro, order, cards: { key: { label, sub, inset,
@@ -99,7 +99,7 @@ export function atlantisDeck(mission) {
   const wRefit = Object.freeze({ ...REFITS[DEFAULT_REFIT], prop_diameter: WATER_PROP_IN * 0.0254 });
   const rel = (k, v) => { const xs = ORDER.map((j) => bars.find((b) => b.key === k).rows[j].v); return v / Math.max(v, ...xs); };
   cards.water = {
-    locked: "Can't fly here", label: "Water props", sub: "Her motors on small props, for swimming only", inset: `On each motor: a ${WATER_PROP_IN} in water prop`,
+    locked: "Can't fly here", label: "Water props", sub: "Your motors on small props, for swimming only", inset: `On each motor: a ${WATER_PROP_IN} in water prop`,
     refit: wRefit, params: waterPropParams(makeParams(), wRefit),
     stats: [
       { label: "Top swim speed", value: `${wf.topSpeed.toFixed(2)} m/s`, w: rel("speed", wf.topSpeed) },
@@ -108,12 +108,12 @@ export function atlantisDeck(mission) {
       { label: `Hovering in ${Math.round(f.ambient)} °C air`, value: "can't lift off", w: 0, bad: true },
       { label: "Mass", value: `${d.mass.toFixed(2)} kg`, w: rel("mass", d.mass) },
     ],
-    plus: `Sized for water: ${wf.topSpeed.toFixed(2)} m/s, and only ${Math.round(wf.powerW)} W at ${f.at} m/s against ${Math.round(d.powerW)} W on her props.`,
+    plus: `Sized for water: ${wf.topSpeed.toFixed(2)} m/s, and only ${Math.round(wf.powerW)} W at ${f.at} m/s against ${Math.round(d.powerW)} W on the air props.`,
     minus: `At the same speed a ${WATER_PROP_IN} in prop pushes about 1/${Math.round((15 / WATER_PROP_IN) ** 4)} of the air a 15 in one does: it can't lift the drone. This rescue starts and ends in the air. Race it in the Murre Sprint.`,
   };
   return {
     title: "Choose your drone", order: DRONE_ORDER, cards, facts: f,
-    intro: "All four are her drone sealed for the sea, each built like a real one. They differ in how the props push the water, and the rescue has to fly there too.",
+    intro: "Your drone, sealed for the sea, four ways, each like a real one. They differ in how the props push the water, and the rescue has to fly there too.",
     why: `
       <div><b>${f.cool.ratio.toFixed(1)}×</b><span>more heat off a motor in the sea than in a hover's prop wash, through its potting</span></div>
       <div><b>${f.drives.direct.currentA.toFixed(1)} A</b><span>a motor swimming ${f.at} m/s on the same props, against ${f.hoverA.toFixed(1)} A hovering in air: the sea cools it, but it works harder</span></div>
@@ -290,7 +290,7 @@ export function raceDeck(birdImg = "") {
   const pc = (x) => `${Math.round(x * 100)} %`, s2 = (x) => `${x.toFixed(2)} s`;
   const bars = [
     { label: "Top swim speed", get: (x) => x.top, fmt: (v) => `${v.toFixed(2)} m/s`, better: "high" },
-    { label: `${RACE.distance} m flat out (the murre: ${tB.toFixed(1)} s)`, get: (x) => x.time, fmt: s2, better: "low" },
+    { label: `${RACE.distance} m flat out (the murre: ${tB.toFixed(2)} s)`, get: (x) => x.time, fmt: s2, better: "low" },
     { label: `Battery energy for the ${RACE.distance} m`, get: (x) => x.energy, fmt: kJ, better: "low" },
     { label: "Prop efficiency, flat out", get: (x) => x.propEff, fmt: pc, better: "high" },
     { label: "Mass", get: (x) => x.mass, fmt: (v) => `${v.toFixed(2)} kg`, better: "low" },
@@ -299,7 +299,7 @@ export function raceDeck(birdImg = "") {
   const text = {
     direct: {
       plus: `Nothing extra to carry, ${d.mass.toFixed(2)} kg, and the least power flat out: ${Math.round(d.powerW)} W.`,
-      minus: `Her 15 in air props are too big for water: only ${pc(d.propEff)} of the shaft's work pushes the drone. ${d.top.toFixed(2)} m/s at most: ${s2(d.time)} for the ${RACE.distance} m.`,
+      minus: `The 15 in air props are too big for water: only ${pc(d.propEff)} of the shaft's work pushes the drone. ${d.top.toFixed(2)} m/s at most: ${s2(d.time)} for the ${RACE.distance} m.`,
     },
     geared: {
       plus: `A ${g.setup.gear}:1 water gear lets each motor spin fast and easy: ${g.top.toFixed(2)} m/s, ${s2(g.time)} for the ${RACE.distance} m.`,
@@ -318,7 +318,7 @@ export function raceDeck(birdImg = "") {
     direct: `Like the ${DRIVE_SOURCE.direct} · ${paperLink(DRIVE_PAPER.direct)}`,
     geared: `Like the ${DRIVE_SOURCE.geared} · ${paperLink(DRIVE_PAPER.geared)}`,
     coaxial: `Like the ${DRIVE_SOURCE.coaxial} · ${paperLink(DRIVE_PAPER.coaxial)}`,
-    water: "Her motors on small props, for swimming only",
+    water: "Your motors on small props, for swimming only",
   };
   const inset = {
     direct: "On each motor: the prop, straight on",
@@ -341,10 +341,10 @@ export function raceDeck(birdImg = "") {
   const k = f.keepUp, bf = birdFacts(BIRDS.cruise);
   return {
     title: "Choose your drone", order: TYPE_ORDER, cards, facts: f, whyLabel: "The bird",
-    intro: `All four are her drone sealed for the sea, racing a thick-billed murre over ${RACE.distance} m, ${RACE.depth} m down. They differ in how the props push the water.`,
+    intro: `Your drone, sealed for the sea, four ways, racing a thick-billed murre over ${RACE.distance} m, ${RACE.depth} m down. They differ in how the props push the water.`,
     why: `
       <div class="msr-birdtile">${birdImg ? `<img src="${birdImg}" alt="A thick-billed murre swimming">` : ""}<span><strong>Thick-billed murre</strong><br>A seabird, not a penguin: it flies, then dives on the same short wings. Wild ones hold ${MURRE_SWIM.swim} m/s through their dives (Lovvorn et al. 2004).</span></div>
-      <div><b>${Math.round(0.5 * seaRho(RACE.sea) * SWIM.cdAVertical * MURRE_SWIM.swim ** 2)} N</b><span>her drone's drag at the bird's ${MURRE_SWIM.swim} m/s, props and arms flat on. The bird's: ${bf.dragMax.toFixed(1)} N at most, all its muscles can push.</span></div>
+      <div><b>${Math.round(0.5 * seaRho(RACE.sea) * SWIM.cdAVertical * MURRE_SWIM.swim ** 2)} N</b><span>your drone's drag at the bird's ${MURRE_SWIM.swim} m/s, props and arms flat on. The bird's: ${bf.dragMax.toFixed(1)} N at most, all its muscles can push.</span></div>
       <div><b>${Math.round(k.ratio)}×</b><span>the bird's power: the water-prop drone needs ${Math.round(k.power)} W to keep its ${MURRE_SWIM.swim} m/s, the bird about ${BIRDS.cruise.powerW} W (Elliott et al. 2013).</span></div>`,
     buildLabel: (key) => `Set up the ${DRONE_TYPES[key].build} drone`,
     keys: "← → pick · Enter set up",

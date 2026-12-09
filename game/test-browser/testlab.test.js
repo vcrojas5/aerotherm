@@ -34,7 +34,8 @@ const inkOf = (page, chart, rgb) => page.$eval(`#screen canvas[data-c="${chart}"
   for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 120 && Math.abs(d[i] - rgb[0]) < 30 && Math.abs(d[i + 1] - rgb[1]) < 30 && Math.abs(d[i + 2] - rgb[2]) < 30) n++;
   return n;
 }, rgb);
-const ESC_RGB = [0x5f, 0xd3, 0xf3];
+const ESC_RGB = [0xa7, 0xe0, 0x5a];   // PART_COLORS.esc
+const FAN_RGB = [0x5f, 0xd3, 0xf3];   // the Fans chart's command line
 const verdict = (page) => page.$eval("#screen .ls-verdict", (v) => ({ cls: v.className, title: v.querySelector(".ls-stamp b").textContent, line: v.querySelector(".ls-stamp span").textContent, score: v.querySelector(".ls-total b").textContent, nums: v.querySelector(".ls-nums").textContent }));
 
 describe("Test Lab: the website's Flight Test", { skip: SKIP, timeout: 6 * 60 * 1000 }, () => {
@@ -159,7 +160,7 @@ describe("Test Lab: the website's Flight Test", { skip: SKIP, timeout: 6 * 60 * 
     assert.equal(await page.$eval('#screen .ls-temps .ls-tip', (t) => t.hidden), true, "leaving the chart hides it");
     // fans chart: Free simulation's Auto fans stay under half speed
     await page.click('#screen [data-flow="fan"]');
-    assert.ok(await inkOf(page, "flow", ESC_RGB) > 100, "fan command drawn");
+    assert.ok(await inkOf(page, "flow", FAN_RGB) > 100, "fan command drawn");
     // advanced inputs: a less efficient ESC overheats it
     await page.click('#screen .ls-cond [data-pane="parts"]');
     await page.$eval('#screen input[data-q="esc_efficiency"]', (i) => { i.value = 0.9; i.dispatchEvent(new Event("input", { bubbles: true })); });
