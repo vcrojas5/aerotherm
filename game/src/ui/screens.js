@@ -12,6 +12,7 @@ import { PAYLOAD_RANGE, AMBIENT_RANGE } from "../sim/session.js";
 import { STRATEGY_INFO, fmtClock, cutoutTitle } from "./hud.js";
 import { tempToCss } from "../render/thermalColor.js";
 import { PART_COLORS } from "./partColors.js";
+import { droneSvg, partsByMargin } from "./droneDiagram.js";
 import { Progress, browserStorage } from "../sim/progress.js";
 import { BADGES, SKINS, badgeById, badgesForFlight, badgesFromProgress, skinUnlocked, skinById } from "../sim/badges.js";
 import { LESSONS } from "../sim/lessons.js";
@@ -38,6 +39,21 @@ import { kitLabel, DRIVE_LABEL, birdCompare } from "../sim/refit.js";
 import { DRIVES } from "../physics/aquatic.js";
 
 export const progress = new Progress(browserStorage());
+
+const STYLES = {
+  "flight-deck": "Flight Deck",
+  instrument: "Lab Instrument",
+  blueprint: "Blueprint",
+};
+const STYLE_KEY = "aerotherm.ui-style";
+
+function activeStyle() {
+  try {
+    const saved = browserStorage()?.getItem(STYLE_KEY);
+    if (Object.keys(STYLES).includes(saved)) return saved;
+  } catch { /* The embedded game can run without storage. */ }
+  return "flight-deck";
+}
 
 const mwh = (wh) => { const x = wh * 1000; return x === 0 ? "0" : x < 0.1 ? x.toFixed(3) : x < 10 ? x.toFixed(2) : x.toFixed(1); };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -112,6 +128,7 @@ export function paintSwatches(nBadges, current) {
 export class Screens {
   constructor(root, actions) {
     this.root = root;
+    document.documentElement.dataset.style = activeStyle();
     this.actions = actions; // { startMission, menu, resume, restart, endTest, setSkin }
     this.cleanup = null;
   }
@@ -199,9 +216,22 @@ export class Screens {
         <div><b>Unlock every delivery</b><span>Skip the map order, for presenting or grading.</span></div>
         <button class="switch" role="switch" aria-checked="${progress.unlockAll()}" data-a="unlock"><span></span></button>
       </div>
+      <div class="set-row style-row">
+        <div><b id="game-style-label">Panel style</b><span>Build and mission results.</span></div>
+        <div class="style-options" data-native-keys role="group" aria-labelledby="game-style-label">
+          ${Object.entries(STYLES).map(([value, label]) => `<button class="btn small" data-style-option="${value}" aria-pressed="${value === document.documentElement.dataset.style}">${label}</button>`).join("")}
+        </div>
+      </div>
       <h3>Controls</h3>
       <div class="keymap">${keys.map(([k, d]) => `<div>${k.split(" ").map((x) => (x === "or" ? `<i>or</i>` : `<kbd>${x}</kbd>`)).join(" ")}</div><div>${d}</div>`).join("")}</div>
       <p class="muted" style="margin-top:12px">A gamepad works too: left stick to fly, right stick to turn and climb.</p>`, "settings-sheet");
+    const styleOptions = el.querySelectorAll("[data-style-option]");
+    styleOptions.forEach((button) => button.addEventListener("click", () => {
+      const style = button.dataset.styleOption;
+      document.documentElement.dataset.style = style;
+      styleOptions.forEach((option) => option.setAttribute("aria-pressed", String(option === button)));
+      try { browserStorage()?.setItem(STYLE_KEY, style); } catch { /* Keep the session choice. */ }
+    }));
     el.querySelector('[data-a="sound"]').addEventListener("click", () => { this.actions.toggleSound?.(); this.settings(back); });
     el.querySelector('[data-a="unlock"]').addEventListener("click", () => { progress.setUnlockAll(!progress.unlockAll()); this.settings(back); });
     el.querySelector('[data-a="close"]').addEventListener("click", back);
@@ -625,7 +655,7 @@ export class Screens {
     const margins = r.peakMargins.map((x) => `<tr><td>${x.label} peak</td><td><span class="swatch" style="background:${PART_COLORS[{ Battery: "battery", ESC: "esc", Motor: "motor" }[x.label]] ?? tempToCss(x.peak)}"></span>${x.peak.toFixed(1)} °C <span class="muted">/ ${x.limit}</span></td></tr>`).join("");
     const g = r.grade;
     const gradeHtml = `<h3>Engineering score</h3>
-      <div class="grade"><div class="g-num ${g.score >= 80 ? "good" : g.score === 0 ? "bad" : ""}">${g.score}<small>/100</small></div>
+      <div class="grade">
       <table class="score-table"><tr><td>Thermal margin ${(Math.abs(r.minMargin) < 0.05 ? 0 : r.minMargin).toFixed(1)} °C <span class="muted">(full points at 15 °C)</span></td><td>${g.thermal.toFixed(1)}/50</td></tr>
       <tr><td>Battery left ${(r.soc * 100).toFixed(0)} % <span class="muted">(0 at 20 %, full at 50 %)</span></td><td>${g.reserve.toFixed(1)}/30</td></tr>
       ${g.cooling === null ? `<tr class="na"><td>Cooling energy <span class="muted">(no fans fitted)</span></td><td class="muted">not scored</td></tr>` : `<tr><td>Fan energy saved vs fans always on</td><td>${g.cooling.toFixed(1)}/20</td></tr>`}</table></div>
@@ -654,34 +684,38 @@ export class Screens {
     const nextUp = r.delivered && !m.free && ROADMAP.some((x) => x.id === m.id) ? ROADMAP.find((x) => openNow.has(x.id) && starsOf(x.id) === 0) ?? null : null;
     const badgeHtml = fresh.length ? `<h3>Badges earned</h3><div class="badge-row">${badgeCards(fresh)}</div>${this.skinNotice(fresh.length)}` : "";
     const el = this.show(`
-      <div class="results">
+      <div class="results" data-native-keys role="region" aria-label="Flight debrief" tabindex="0">
         <div class="res-head">
           <div class="res-title"><h2>${m.free ? "Test flight" : r.delivered ? "Mission complete" : r.failure ? cutoutTitle(r.failure) : "Mission failed"}</h2>${r.stars.length ? starsHtml(earned, r.stars.length) : ""}</div>
+          <div class="res-scores"><span>Engineering <b>${g.score}/100</b></span>${m.free ? "" : `<span>Mission points <b>${r.total}</b></span>`}</div>
           <p class="verdict ${r.delivered || (m.free && r.feasible) ? "" : "bad"}">${verdict}</p>
           ${r.stars.length ? `<ul class="star-list">${r.stars.map((s) => `<li class="${s.earned ? "earned" : ""}">${s.label}</li>`).join("")}</ul>` : ""}
         </div>
+        <div class="res-band">${yourDroneHtml(session, r)}${lessonHtml(session, r)}</div>
         <div>
           ${r.failure?.kind === "battery" ? `<h3>Battery charge</h3><canvas class="charge-chart" style="width:100%;height:120px" role="img" aria-label="Battery charge over the flight, falling to the ${Math.round(session.player.P.battery.minimum_soc * 100)} % reserve at ${fmtClock(r.failure.t ?? session.player.t)}"></canvas>` : ""}
           <h3>Temperatures</h3>
+          <p class="res-limit-note">Dashed horizontal lines show each part’s limit.</p>
           ${r.dive ? `<div class="chart-legend"><span class="lg-air">Air</span><span class="lg-surface">Surface</span><span class="lg-water">Under water</span><span class="lg-sea">Sea ${r.dive.seaTemp.toFixed(0)} °C</span></div>` : ""}
           <canvas class="flight-chart" style="width:100%;height:${r.dive ? 200 : 170}px"></canvas>
-          <table class="score-table">${margins}${r.fansFitted === false ? "" : `<tr><td>Fan energy used${r.relay ? " (whole flight)" : ""}</td><td>${mwh(r.coolingWh)} mWh <span class="muted">(fans always on: ${mwh(r.alwaysOnWh)} mWh)</span></td></tr>`}${r.charge ? `<tr><td>Cooling charge left</td><td>${mwh(r.charge.leftWh)} of ${mwh(r.charge.wh)} mWh${r.charge.emptyAt !== null ? ` <span class="muted">(empty at ${fmtClock(r.charge.emptyAt)})</span>` : ""}</td></tr>` : ""}</table>
+          <table class="score-table">${margins}${r.charge ? `<tr><td>Cooling charge left</td><td>${mwh(r.charge.leftWh)} of ${mwh(r.charge.wh)} mWh${r.charge.emptyAt !== null ? ` <span class="muted">(empty at ${fmtClock(r.charge.emptyAt)})</span>` : ""}</td></tr>` : ""}</table>
           ${diveSummary(r)}
           ${gradeHtml}
           ${race}${orders}
         </div>
         <div>
           ${badgeHtml}
-          ${m.free ? compare : `<h3>Score</h3><table class="score-table">${scoreRows}<tr class="total"><td>Total</td><td>${r.total}</td></tr></table>${r.fansDead && r.delivered ? `<p class="muted">No cooling points: the fans were broken, so there was no cooling choice to make.</p>` : ""}`}
+          ${m.free ? compare : `<h3>Mission points breakdown</h3><table class="score-table">${scoreRows}</table>${r.fansDead && r.delivered ? `<p class="muted">No cooling points: the fans were broken, so there was no cooling choice to make.</p>` : ""}`}
           ${quiz}
           ${r.delivered && !m.free ? `<h3>${shared ? "Class leaderboard" : "Leaderboard"}</h3><div class="lb">${boardHtml(board)}</div>
             <div class="save-row"><input maxlength="14" placeholder="Your name" aria-label="Name for the leaderboard"><button class="btn" data-a="save">Save score</button></div>` : ""}
         </div>
       </div>
-      <div class="actions">${nextUp
+      <div class="actions" data-native-keys>${nextUp
         ? `<button class="btn primary" data-a="menu" autofocus>Next delivery</button><button class="btn" data-a="retry">Fly again</button>`
-        : `<button class="btn primary" data-a="retry" autofocus>Fly again</button><button class="btn" data-a="menu">${m.free ? "Menu" : "Missions"}</button>`}<button class="btn" data-a="csv" title="One row per second, same columns as the website's Flight Test export">Download flight data (CSV)</button></div>`, "wide");
+        : `<button class="btn primary" data-a="retry" autofocus>Fly again</button><button class="btn" data-a="menu">${m.free ? "Menu" : "Missions"}</button>`}<button class="btn" data-a="csv" title="One row per second, same columns as the website's Flight Test export">Download flight data (CSV)</button></div>`, "wide mission-results");
     drawFlightChart(el.querySelector(".flight-chart"), session);
+    paintPeakDiagram(el, session, r);
     const chargeCv = el.querySelector(".charge-chart");
     if (chargeCv) drawChargeChart(chargeCv, session);
     if (r.stars.length && earned === r.stars.length) confetti(this.root);
@@ -821,6 +855,98 @@ function birdTable(mine, ambient) {
       ${row(`Battery at ${c.direct.at} m/s`, cols.map(([k, f]) => [k, `${Math.round(f.swimW)} W`]), "–")}
     </table>
     <p class="bird-note">Closest to the bird: the ${DRIVE_LABEL[c.closest].toLowerCase()}, swimming like a murre at ${ratio}× its mass. <span class="muted">${m.sources.join("; ")}</span></p>`;
+}
+
+// ------------------------------------------------------------ results: your drone, and what the flight teaches
+// How the flight was flown, from the once-a-second history: each sample's
+// motor heat filed under hover, climb, cruise or descent (air), or the
+// medium it was in (the water levels). Ground time is left out.
+const PHASES_AIR = [["hover", "Hovering"], ["climb", "Climbing"], ["cruise", "Flying level"], ["descend", "Descending"]];
+const PHASES_WET = [["air", "In the air"], ["surface", "On the surface"], ["water", "Under water"]];
+function flightPhases(history, wet = false) {
+  const acc = {};
+  for (let i = 1; i < history.length; i++) {
+    const a = history[i - 1], b = history[i];
+    if (!(b.throttle > 0.05) || !Number.isFinite(b.rates?.motorHeat)) continue;
+    let k;
+    if (wet) k = b.medium ?? "air";
+    else {
+      if (b.alt < 0.3) continue;
+      const vy = (b.alt - a.alt) / Math.max(1e-6, b.t - a.t);
+      const vh = Math.sqrt(Math.max(0, b.speed * b.speed - vy * vy));
+      k = vy > 0.6 ? "climb" : vy < -0.6 ? "descend" : vh >= 3 ? "cruise" : "hover";
+    }
+    (acc[k] ??= []).push(b.rates.motorHeat);
+  }
+  return (wet ? PHASES_WET : PHASES_AIR).filter(([k]) => (acc[k]?.length ?? 0) >= 3).map(([k, label]) => ({
+    key: k, label, heat: acc[k].reduce((x, y) => x + y, 0) / acc[k].length,
+  }));
+}
+
+function lessonHtml(session, r) {
+  const phases = flightPhases(session.player.history, !!r.dive);
+  const top = Math.max(1, ...phases.map((x) => x.heat));
+  const bars = phases.map((x) => `<div class="tb-row"><span class="tb-k">${x.label}</span><span class="tb-bar"><i style="width:${(100 * x.heat / top).toFixed(1)}%"></i></span><b>${x.heat.toFixed(0)} W</b></div>`).join("");
+  const by = Object.fromEntries(phases.map((x) => [x.key, x]));
+  let line = "Some of the power going into the motor becomes heat. Compare a steady hover with a climb on your next flight.";
+  if (r.dive) {
+    line = "Heat generated and temperature tell different stories. The temperature chart shows what happened as the drone moved between air and water.";
+  } else if (by.climb && by.hover && Math.round(by.climb.heat) > Math.round(by.hover.heat)) {
+    line = "Your motors made more heat while climbing than while hovering. Climbing requires power to lift the drone.";
+  } else if (by.hover && by.cruise && Math.round(by.cruise.heat) < Math.round(by.hover.heat)) {
+    line = "Your motors made less heat in level flight than in hover. Airflow through the rotors can reduce the power needed for a given thrust.";
+  }
+  return `<section class="res-card res-teach" aria-label="What this flight teaches">
+    <h3>What this flight teaches</h3>
+    <p class="tb-cap"${bars ? "" : " hidden"}>Average heat generated per motor</p>
+    <div class="tb">${bars}</div>
+    ${line ? `<p class="tb-line">${line}</p>` : ""}
+  </section>`;
+}
+
+// what the drone carried: a delivery's order(s) in the pod, or a set payload
+function carried(m, r) {
+  const d = m.delivery;
+  if (!d) return `${r.payload.toFixed(1)} kg payload`;
+  if (d.orders.length === 1) return `${esc(d.orders[0].item)} ${d.orders[0].mass} kg <span class="muted">in a ${d.pod} kg pod</span>`;
+  return `${d.orders.length} orders <span class="muted">in a ${d.pod} kg pod</span>`;
+}
+
+function yourDroneHtml(session, r) {
+  const p = session.player, P = p.P;
+  const parts = partsByMargin([p.peak[0], p.peak[1], p.peak[2], p.peak[3]], P);
+  const close = parts[0];
+  const why = { motor: "A gentler climb reduces the load on the motors.", esc: r.fansFitted === false ? "The refit conducts heat through the hull." : "The heat sink and fans carry heat away from the ESCs.", battery: "Its heat grows with the current squared." }[close.key];
+  const d = r.design ?? BASELINE_DESIGN;
+  const fans = r.fansFitted === false ? "None (sealed)" : `${STRATEGY_INFO[r.strategy]?.short ?? r.strategy}${r.fansDead ? " · failure in flight" : ""}`;
+  const fanEnergy = `${mwh(r.coolingWh)} mWh${r.relay ? " whole flight" : ""} <span class="muted">· ${mwh(r.alwaysOnWh)} mWh always on</span>`;
+  const row = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
+  const rows = [
+    r.dive ? row("Drive", `${DRIVE_LABEL[r.dive.drive ?? "direct"]}${r.dive.gear ? ` ${r.dive.gear}:1` : ""}`) : "",
+    r.dive ? row("Refit", esc(kitLabel(r.dive.refit))) : "",
+    row(r.fansFitted === false ? "Fans" : "Final fan mode", fans),
+    r.fansFitted === false ? "" : row("Fan energy", fanEnergy),
+    r.dive ? "" : row("Heat sinks", `${d.n_fins} fins × ${d.fin_height_mm} mm · ${d.pad_thickness_mm.toFixed(1)} mm pad`),
+    row(session.mission.delivery ? "Mission load" : "Payload", carried(session.mission, r)),
+    row(r.dive ? "Air / sea" : "Air", r.dive ? `${r.ambient.toFixed(0)} / ${r.dive.seaTemp.toFixed(0)} °C` : `${r.ambient.toFixed(0)} °C`),
+  ].join("");
+  return `<section class="res-card res-drone" aria-label="Your drone">
+    <h3>Your drone</h3>
+    <div class="rd-body"><div class="rd-dia">${droneSvg()}<span>Peak vs. limit</span></div><dl class="rd-spec">${rows}</dl></div>
+    <p class="rd-close">${close.margin >= 0 ? `Closest call: <b>${close.short} ${close.t.toFixed(1)} °C</b> of ${close.lim} °C <span class="muted">(${close.margin.toFixed(1)} °C to spare)</span>.` : `Over its limit: <b>${close.short} ${close.t.toFixed(1)} °C</b> of ${close.lim} °C.`} ${why}</p>
+  </section>`;
+}
+
+// Use warning colours only when a component approached its limit.
+function paintPeakDiagram(root, session, r) {
+  const svg = root.querySelector(".res-drone .dd-svg");
+  if (!svg) return;
+  const p = session.player, P = p.P;
+  const parts = partsByMargin([p.peak[0], p.peak[1], p.peak[2], p.peak[3]], P);
+  for (const x of parts) svg.querySelector(`.dd-${x.key === "esc" ? "escs" : x.key === "motor" ? "motors" : "battery"}`)?.style.setProperty("--c", x.margin < 5 ? "var(--danger)" : x.margin < 10 ? "var(--warn)" : "#8096ab");
+  svg.querySelector(`.dd-${parts[0].key === "esc" ? "escs" : parts[0].key === "motor" ? "motors" : "battery"}`)?.classList.add("top");
+
+  svg.classList.add(r.fansFitted === false ? "fans-none" : r.fansDead ? "fans-dead" : "fans-off");
 }
 
 // Plain-language account of a failure, from the model state at that moment.

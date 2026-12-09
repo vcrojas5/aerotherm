@@ -34,7 +34,10 @@ export class Input {
     this.handlers = new Map();
     target.addEventListener("keydown", (e) => {
       if (e.target instanceof HTMLInputElement) return;
-      if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
+      if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) {
+        if (e.target instanceof Element && e.target.closest("[data-native-keys]")) return;
+        e.preventDefault();
+      }
       if (!e.repeat) this.handlers.get(e.code)?.(e);
       this.down.add(e.code);
     });

@@ -22,7 +22,7 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { waterPropParams, seaRho } from "../physics/aquatic.js";
-import { DEFAULT_REFIT } from "../sim/refit.js";
+import { DEFAULT_REFIT, kitLabel } from "../sim/refit.js";
 import { SWIM } from "../physics/swim.js";
 import { FF_RATE } from "../sim/warp.js";
 import { createDrone } from "../render/droneModel.js";
@@ -250,6 +250,7 @@ export function mountMurreSprint(root, { kicker = "", skin = null, setup: setup0
     race = new MurreRace(setup);
     raceBird = birdOf();
     acc = 0; after = 0; speedUp = 1; ghostT = 0;
+    wrap.classList.remove("msr-finished");
     wrap.classList.add("racing");
     wrap.innerHTML = `
       <div class="msr-stage"></div>
@@ -311,6 +312,7 @@ export function mountMurreSprint(root, { kicker = "", skin = null, setup: setup0
   function renderResults(r, stars) {
     phase = "results";
     wrap.classList.remove("racing");
+    wrap.classList.add("msr-finished");
     const B = raceBird, bf = birdFacts(B), tB = bf.time;
     const won = r.finished && r.time < tB, d = r.finished ? tB - r.time : null;
     const who = `the ${B.id === "sprint" ? "sprinting" : "cruising"} murre`;
@@ -345,6 +347,7 @@ export function mountMurreSprint(root, { kicker = "", skin = null, setup: setup0
         <p>${r.finished ? `${s1(r.time)} for ${RACE.distance} m against the murre's ${s1(tB)}` : `${r.distance.toFixed(1)} m swum`}, on ${kJ(r.energy)} of battery; the murre swims it on about ${kJ(bf.energy)} of food${B.measured ? "" : " (estimated)"}.</p>
         <ul class="msr-stars">${stars.map((s) => `<li class="${s.earned ? "got" : ""}"><span>★</span>${s.label}</li>`).join("")}</ul>
       </header>
+      <p class="msr-drone-spec"><b>Your drone</b> ${setup.rotors} rotors · ${setup.prop} in props · ${GEAR_LABEL(setup.gear)} · ${kitLabel(setup.kit)} · ${r.pace.toFixed(2)} m/s target</p>
       <div class="msr-res">
         <article class="dsel-card msr-table">
           <h2>Who gets closest to the bird?</h2>

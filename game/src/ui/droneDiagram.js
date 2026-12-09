@@ -69,7 +69,7 @@ export function fanModes(P) {
 const MOTORS = [[20, 20], [100, 20], [100, 100], [20, 100]];
 const FAN_ICON = `<svg class="dd-fico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 12c0-4 1.5-6.5 4-7M12 12c3.5 2 5 4.5 4 7M12 12c-3.5 2-6.4 2-8-.2"/></svg>`;
 
-function droneSvg() {
+export function droneSvg() {
   const arms = MOTORS.map(([x, y]) => `<line x1="60" y1="60" x2="${x}" y2="${y}"/>`).join("");
   const props = MOTORS.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="17"/>`).join("");
   const motors = MOTORS.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="8.5"/>`).join("");

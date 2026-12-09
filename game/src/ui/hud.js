@@ -154,7 +154,10 @@ export class Hud {
     this.forecastEl = el("div", "forecast");
     this.forecastEl.setAttribute("aria-live", "off");
     this.nextForecast = 0;
-    this.dia.root.append(this.forecastEl);
+    // cause -> effect: how the drone is flying now and what that does to each motor's heat
+    this.causeEl = el("div", "dd-cause");
+    this.cause = { phase: null, cand: null, since: 0, html: "" };
+    this.dia.root.append(this.causeEl, this.forecastEl);
     r.append(this.dia.root);
 
     // Bottom strip
@@ -677,6 +680,33 @@ export class Hud {
     a.classList.add("out");
   }
 
+  // Pair current motion with live heat. The flow comparison uses
+  // still air at the same thrust, as in the rotor power model.
+  updateCause(p) {
+    const r = p.lastRates, f = p.flight;
+    let phase = null;
+    if (r && f.airborne && r.throttle > 0.05 && !this.dive && !p.finished) {
+      const { x, y, z } = f.vel;
+      const forward = -x * Math.sin(f.yaw) - z * Math.cos(f.yaw);
+      phase = y > 0.6 ? "Climbing" : y < -0.6 ? "Descending" : forward >= 3 ? "Flying forward"
+        : forward <= -3 ? "Flying backward" : Math.hypot(x, z) >= 3 ? "Flying sideways" : "Hovering";
+    }
+    const c = this.cause;
+    if (phase !== c.cand) { c.cand = phase; c.since = p.t; }
+    if (!phase || !c.phase || p.t - c.since >= 0.5) c.phase = phase;
+
+    const pct = Math.round((f.powerRatio - 1) * 100);
+    const compare = !f.belowData && r?.throttle > 0.5 && Math.abs(pct) >= 5;
+    const html = c.phase
+      ? `<b class="dc-ph">${c.phase}</b><span class="dc-h"><b>${Math.round(r.motor_heat_W)} W</b> heat per motor</span>${compare ? `<span class="dc-ref">${pct > 0 ? "+" : "−"}${Math.abs(pct)}% rotor power vs still air at the same thrust</span>` : ""}`
+      : "";
+    if (html !== c.html) {
+      c.html = html;
+      this.causeEl.innerHTML = html;
+    }
+    return c.phase !== null;
+  }
+
   // The fan control (status bar, Engineer strip, keys 1-4). With broken
   // fans or an empty cooling charge it is greyed out and does nothing.
   setFans(strategy) {
@@ -1035,6 +1065,7 @@ export class Hud {
       temps: p.temps, ambient: p.ambient, fan: { speed: p.lastRates?.fan_speed ?? 0, dead: fanDead, empty, none: !!this.dive?.sealed },
       env: this.dive ? (p.mode === "air" ? (p.inCave ? { label: "Cave air", t: p.sea.sea_temp } : null) : { label: p.medium === "water" ? "Sea" : "Sea (sinks)", t: p.sea.sea_temp }) : null,
     });
+    const showsHeat = this.updateCause(p) && !this.root.classList.contains("simple");
     // Heat vignette: grows as the tightest part nears its limit, pulses under 3 °C
     const heat = Math.max(0, Math.min(1, (10 - tight.margin) / 10));
     this.vignette.style.opacity = String(heat);
@@ -1052,8 +1083,8 @@ export class Hud {
     const ratio = p.flight.powerRatio ?? 1;
     let note = "";
     if (thr > 0 && thr <= 0.5 + 1e-9 && (ratio < 1 || p.flight.belowData)) note = "below test range";
-    else if (ratio > 1.02) note = `climb: +${Math.round((ratio - 1) * 100)}\u00a0% power`;
-    else if (ratio < 0.98) note = `cruise: −${Math.round((1 - ratio) * 100)}\u00a0% power`;
+    else if (!showsHeat && ratio > 1.02) note = `climb: +${Math.round((ratio - 1) * 100)}\u00a0% power`;
+    else if (!showsHeat && ratio < 0.98) note = `cruise: −${Math.round((1 - ratio) * 100)}\u00a0% power`;
     else if (p.flight.saturated && thr > 0.99) note = "at full power";
     this.nThrottle.textContent = thr > 0 ? note : "";
     this.nThrottle.style.color = ratio > 1.02 || thr > 0.99 ? "var(--warn)" : "var(--air)";

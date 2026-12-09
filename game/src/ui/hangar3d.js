@@ -14,6 +14,7 @@ import { makeParams } from "../physics/params.js";
 import { buildSteps, buildSheet, fits, autoFill, CORNERS } from "../sim/assembly.js";
 import { massBudget } from "../sim/hangar.js";
 import { PART_COLORS } from "./partColors.js";
+import { icon } from "./icons.js";
 import {
   layout, boxSide, GROUND_CLEARANCE, ESC_Z, frameGeometries, motorGeometry, propGeometry, propDiscGeometry, sinkGeometry,
   fanFrameGeometry, fanRotorGeometry, createCanopy, payloadGeometry, MATERIALS, THERMAL_LOOK,
@@ -22,6 +23,17 @@ import {
 const PAYLOAD = 2.0;
 const SNAP = 0.1;           // m: how close a held part must be to a spot to snap
 // direction colours, not temperature: white clockwise, violet counter-clockwise
+const HEAT_ICON = icon("flame");
+const HEAT_IDEA = {
+  motor: "A quarter of the motor’s electrical input becomes heat. Watch motor temperature when you climb.",
+  prop: "Air pushed down by the propellers carries heat away from the motors.",
+  battery: "Battery heat grows with current squared. Double the current and resistive heating quadruples.",
+  esc: "Even a small power loss can heat a tiny speed controller quickly. Give that heat a path out.",
+  sink: "Heat travels from the controller through the pad and fins to the air. The pad resists that flow.",
+  fan: "Half speed uses one-eighth the fan power. Turn the fans up when the speed controllers need cooling.",
+  pod: "A heavier payload needs more thrust to hover. The motors draw more power and release more heat.",
+};
+const KEY_STAT = { motor: 1, prop: 1, battery: 1, esc: 0, sink: 1, fan: 0, pod: 2 };
 const CW_COL = 0xeef3f6, CCW_COL = 0xb59cff;
 
 const mat = {
@@ -116,7 +128,7 @@ export function mountHangar3D(root, { onFinish, onExit, onDone, paint }) {
     <canvas class="hg-canvas" aria-label="3D workshop: drag parts onto the drone"></canvas>
     <div class="hg-labels"></div>
     <button class="icon-btn hg-back" data-a="exit" aria-label="Back to start" data-tip="Back"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
-    <aside class="hg-panel" aria-live="polite"></aside>
+    <aside class="hg-panel" data-native-keys aria-live="polite"></aside>
     <div class="hg-hint">Drag a part onto the drone · drag empty space to turn it</div>`;
   root.append(wrap);
   const canvas = wrap.querySelector("canvas"), panel = wrap.querySelector(".hg-panel"), labels = wrap.querySelector(".hg-labels");
@@ -243,10 +255,9 @@ export function mountHangar3D(root, { onFinish, onExit, onDone, paint }) {
   function sheetHtml() {
     let mass = SHEET.base, heat = 0;
     for (const st of steps) { const n = placedCount(st); mass += n * st.unitMass; heat += n * st.unitHeat; }
-    const now = steps[si]?.id;
     const segs = steps.filter((st) => st.unitHeat > 0).map((st) => {
       const full = st.count * st.unitHeat, got = placedCount(st) * st.unitHeat;
-      return `<span class="hg-seg ${st.id === now ? "now" : ""}" style="flex:${full};--c:${HEAT_COL[st.id]}"><i style="width:${(100 * got) / full}%"></i></span>`;
+      return `<span class="hg-seg" style="flex:${full};--c:${HEAT_COL[st.id]}"><i style="width:${(100 * got) / full}%"></i></span>`;
     }).join("");
     const legend = steps.filter((st) => st.unitHeat > 0).map((st) => `<span><i style="background:${HEAT_COL[st.id]}"></i>${HEAT_NAME[st.id]} ${Math.round(placedCount(st) * st.unitHeat)} of ${Math.round(st.count * st.unitHeat)} W</span>`).join("");
     return `
@@ -258,8 +269,11 @@ export function mountHangar3D(root, { onFinish, onExit, onDone, paint }) {
   }
   function updateSheet() { const el = panel.querySelector(".hg-sheet"); if (el) el.innerHTML = sheetHtml(); }
 
+  let moreOpen = false;
   function renderPanel(feedback = "", kind = "") {
     const st = steps[si];
+    const hadFocus = panel.contains(document.activeElement);
+    moreOpen = panel.querySelector(".hg-more")?.open ?? moreOpen;
     const dots = steps.map((s, i) => `<span class="${i < si ? "done" : i === si ? "now" : ""}" title="${s.title}"></span>`).join("");
     if (!st) return;
     panel.innerHTML = `
@@ -267,16 +281,19 @@ export function mountHangar3D(root, { onFinish, onExit, onDone, paint }) {
       <div class="hg-step">Build · step ${si + 1} of ${steps.length}</div>
       <h2>${st.title}</h2>
       <p class="hg-ask">${st.ask}</p>
-      <div class="hg-tiles">${st.stats.map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join("")}</div>
-      <p class="hg-short">${st.short}</p>
       <p class="hg-feedback ${kind}" role="status">${feedback}</p>
       <div class="hg-actions"><button class="btn" data-a="help">Place one for me</button></div>
-      <section class="hg-more"><h3>The physics</h3><p>${st.what}</p><p>${st.heat}</p></section>
+      <section class="hg-idea" aria-label="Why it matters in flight"><h3>${HEAT_ICON}Why it matters in flight</h3><p>${HEAT_IDEA[st.id]}</p></section>
+      <div class="hg-tiles">${st.stats.map(([v, l], i) => `<div${i === KEY_STAT[st.id] ? ' class="hg-key-stat"' : ""}><b>${v}</b><span>${l}</span></div>`).join("")}</div>
+      <details class="hg-more"${moreOpen ? " open" : ""}><summary>The physics</summary><p>${st.short}</p><p>${st.what}</p><p>${st.heat}</p></details>
       <section class="hg-sheet" aria-label="Build sheet">${sheetHtml()}</section>`;
-    panel.querySelector('[data-a="help"]').addEventListener("click", placeForMe);
+    const help = panel.querySelector('[data-a="help"]');
+    help.addEventListener("click", placeForMe);
+    if (hadFocus) help.focus({ preventScroll: true });
   }
 
   function finishPanel(badgeHtml) {
+    const hadFocus = panel.contains(document.activeElement);
     const b = massBudget(P);
     panel.innerHTML = `
       <div class="hg-dots">${steps.map(() => `<span class="done"></span>`).join("")}</div>
@@ -286,7 +303,9 @@ export function mountHangar3D(root, { onFinish, onExit, onDone, paint }) {
       ${badgeHtml ? `<h3>Badges</h3><div class="badge-row">${badgeHtml}</div>` : ""}
       ${paint ? `<h3>Paint it</h3><div class="hg-paint">${paint.html()}</div>` : ""}
       <div class="hg-actions"><button class="btn primary big" data-a="go">See the deliveries</button></div>`;
-    panel.querySelector('[data-a="go"]').addEventListener("click", () => onDone?.());
+    const next = panel.querySelector('[data-a="go"]');
+    next.addEventListener("click", () => onDone?.());
+    if (hadFocus) next.focus({ preventScroll: true });
     panel.querySelectorAll("[data-skin]").forEach((btn) => btn.addEventListener("click", () => {
       if (btn.getAttribute("aria-disabled") === "true") return;
       const sk = paint.pick(btn.dataset.skin);
