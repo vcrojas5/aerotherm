@@ -2078,7 +2078,7 @@ h2 .ft-tag { margin: 0 0 0 10px; font-size: 13px; }
 .hg-panel .hg-actions .btn, .mission-results .btn, .mission-results .res-card {
   border-radius: max(3px, calc(var(--panel-rim) - 5px));
 }
-.hg-panel .btn.primary, .mission-results .btn.primary {
+.hg-panel .btn.primary:not(:disabled), .mission-results .btn.primary:not(:disabled) {
   background: var(--trim);
   border-color: var(--trim);
 }

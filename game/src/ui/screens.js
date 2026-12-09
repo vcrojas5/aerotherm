@@ -898,7 +898,7 @@ function lessonHtml(session, r) {
   }
   return `<section class="res-card res-teach" aria-label="What this flight teaches">
     <h3>What this flight teaches</h3>
-    <p class="tb-cap"${bars ? "" : " hidden"}>Average heat generated per motor</p>
+    <p class="tb-cap"${bars ? "" : " hidden"}>Average heat per motor on this flight</p>
     <div class="tb">${bars}</div>
     ${line ? `<p class="tb-line">${line}</p>` : ""}
   </section>`;
