@@ -713,7 +713,14 @@ export class Screens {
       </div>
       <div class="actions" data-native-keys>${nextUp
         ? `<button class="btn primary" data-a="menu" autofocus>Next delivery</button><button class="btn" data-a="retry">Fly again</button>`
-        : `<button class="btn primary" data-a="retry" autofocus>Fly again</button><button class="btn" data-a="menu">${m.free ? "Menu" : "Missions"}</button>`}<button class="btn" data-a="csv" title="One row per second, same columns as the website's Flight Test export">Download flight data (CSV)</button></div>`, "wide mission-results");
+        : `<button class="btn primary" data-a="retry" autofocus>Fly again</button><button class="btn" data-a="menu">${m.free ? "Menu" : "Missions"}</button>`}<button class="btn" data-a="csv" title="One row per second, same columns as the website's Flight Test export">Download flight data (CSV)</button><span class="res-more" hidden>More flight details below ↓</span></div>`, "wide mission-results");
+    const debrief = el.querySelector(".results");
+    const moreDetails = el.querySelector(".res-more");
+    const updateMore = () => { moreDetails.hidden = debrief.scrollTop + debrief.clientHeight >= debrief.scrollHeight - 4; };
+    updateMore();
+    debrief.addEventListener("scroll", updateMore, { passive: true });
+    const observer = new ResizeObserver(updateMore);
+    observer.observe(debrief);
     drawFlightChart(el.querySelector(".flight-chart"), session);
     paintPeakDiagram(el, session, r);
     const chargeCv = el.querySelector(".charge-chart");
@@ -735,10 +742,11 @@ export class Screens {
     });
     el.querySelector('[data-a="retry"]').addEventListener("click", () => this.actions.restart());
     el.querySelector('[data-a="menu"]').addEventListener("click", () => (m.free ? this.actions.menu() : (this.actions.menu(), this.challenge())));
-    this.cleanup = classboard.onChange(() => {
+    const unsubscribe = classboard.onChange(() => {
       const lb = el.querySelector(".lb"), list = classboard.boardFor(m.id);
       if (lb && list) lb.innerHTML = boardHtml(list, mine);
     });
+    this.cleanup = () => { observer.disconnect(); unsubscribe(); };
     const saveBtn = el.querySelector('[data-a="save"]');
     if (saveBtn) {
       saveBtn.addEventListener("click", () => {
@@ -898,7 +906,7 @@ function lessonHtml(session, r) {
   }
   return `<section class="res-card res-teach" aria-label="What this flight teaches">
     <h3>What this flight teaches</h3>
-    <p class="tb-cap"${bars ? "" : " hidden"}>Average heat per motor on this flight</p>
+    <p class="tb-cap"${bars ? "" : " hidden"}>Average heat per motor on this flight${r.dive ? "" : " · depends on speed and payload"}</p>
     <div class="tb">${bars}</div>
     ${line ? `<p class="tb-line">${line}</p>` : ""}
   </section>`;
