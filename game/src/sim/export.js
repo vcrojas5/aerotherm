@@ -69,3 +69,24 @@ export function csvFilename(missionId, date = new Date()) {
   const pad = (n) => String(n).padStart(2, "0");
   return `aerotherm_${missionId}_${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}_${pad(date.getHours())}${pad(date.getMinutes())}.csv`;
 }
+
+// The Murre Sprint's race (sim/murreRace.js MurreRace history): one row per
+// thermal step (0.1 s), the same names as the flight export where the
+// quantity is the same. murre_m: where the bird was (at `birdSpeed`).
+export const RACE_CSV_COLUMNS = [
+  "time_s", "distance_m", "murre_m", "speed_m_s", "thrust_N", "phase_current_A",
+  "terminal_power_W", "battery_current_A", "heat_W", "battery_C", "esc_C", "motor_C", "sink_C", "battery_energy_used_J",
+];
+export function raceCsv(race, { label = "", birdSpeed = 1.6, distance = 50 } = {}) {
+  const lines = [
+    `# AeroTherm Murre Sprint export: ${label}, sea ${race.sea.sea_temp} C, ${distance} m lane. One row per 0.1 s; battery_energy_used_J is cumulative; thrust_N and phase_current_A are per motor.`,
+    RACE_CSV_COLUMNS.join(","),
+  ];
+  for (const h of race.history) {
+    lines.push([
+      num(h.t, 2), num(Math.min(h.d, distance), 3), num(Math.min(distance, birdSpeed * h.t), 3), num(h.speed, 3), num(h.thrust, 3), num(h.phaseA, 3),
+      num(h.power, 2), num(h.current, 3), num(h.heat, 2), num(h.temps[0], 4), num(h.temps[1], 4), num(h.temps[2], 4), num(h.temps[3], 4), num(h.energy, 1),
+    ].join(","));
+  }
+  return lines.join("\n") + "\n";
+}

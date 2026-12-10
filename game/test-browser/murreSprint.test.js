@@ -24,6 +24,11 @@ const view = (page, fn) => page.evaluate(`(${fn})(window.__aerotherm.screens.spr
 const setupOf = (page) => page.evaluate(() => window.__aerotherm.screens.setupView.setup);
 const set = (page, id, v) => page.evaluate(([i, x]) => window.__aerotherm.screens.setupView.set(i, x), [id, v]);
 const text = (page, sel) => page.$eval(sel, (e) => e.textContent.replace(/\s+/g, " "));
+// the results sheet: inside the window, its buttons on screen, nothing wider than it (it scrolls inside, as the flight levels' debrief)
+const sheetFits = (page) => page.$eval(".msr-sheet", (e) => {
+  const r = e.getBoundingClientRect(), a = e.querySelector(".actions").getBoundingClientRect(), d = e.querySelector(".results");
+  return { out: Math.max(0, r.bottom - innerHeight, r.right - innerWidth, -r.top, -r.left), actions: a.bottom <= innerHeight && a.top >= r.top, wide: d.scrollWidth - d.clientWidth };
+});
 const fits = (page, sel) => page.evaluate((q) => {
   const el = document.querySelector(q);
   return { scroll: el.scrollHeight - el.clientHeight, wide: el.scrollWidth - el.clientWidth };
@@ -161,6 +166,23 @@ describe("Murre Sprint (the challenge)", { skip: SKIP, timeout: 6 * 60 * 1000 },
       const d = g.getImageData(0, 0, 64, 40).data; const seen = new Set(); for (let i = 0; i < d.length; i += 4) seen.add(`${d[i] >> 4},${d[i + 1] >> 4},${d[i + 2] >> 4}`); return seen.size;
     });
     assert.ok(drawn > 8, `the race scene has ${drawn} colours`);
+    // the live chart, as the flight HUD's: three tabs, G cycles them, each draws the race so far
+    const chartInk = () => page.$eval(".msr-chart canvas", (c) => {
+      const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++; return n;
+    });
+    const pressed = () => page.$$eval(".msr-chart [data-c]", (bs) => bs.map((b) => b.getAttribute("aria-pressed")));
+    assert.deepEqual(await page.$$eval(".msr-chart [data-c]", (bs) => bs.map((b) => b.textContent)), ["Temperatures", "Power & heat", "Speed"]);
+    assert.deepEqual(await pressed(), ["true", "false", "false"]);
+    assert.match(await text(page, ".msr-chart .k"), /Motor \d+\.\d °C/);
+    assert.ok(await chartInk() > 500, "the temperature chart is drawn");
+    await page.keyboard.press("g");
+    assert.deepEqual(await pressed(), ["false", "true", "false"]);
+    assert.match(await text(page, ".msr-chart .k"), /Battery \d+ W · heat made \d+ W/);
+    await page.click('.msr-chart [data-c="2"]');
+    assert.deepEqual(await pressed(), ["false", "false", "true"]);
+    assert.match(await text(page, ".msr-chart .k"), /murre 1\.60 m\/s/);
+    assert.ok(await chartInk() > 500, "the speed chart is drawn");
+    await page.click('.msr-chart [data-c="0"]');
     // Z: six times faster, as the Atlantis dive; the tag says so
     await page.keyboard.press("z");
     await new Promise((r) => setTimeout(r, 1000));
@@ -174,20 +196,43 @@ describe("Murre Sprint (the challenge)", { skip: SKIP, timeout: 6 * 60 * 1000 },
     const head = await text(page, ".msr-res-head");
     assert.match(head, new RegExp(`beat the cruising murre by ${(31.25 - r.time).toFixed(2)} s`));
     assert.match(head, /only beats the bird by burning 23× its power: 633 W .* 27 W/);
-    assert.match(await text(page, ".msr-why3"), /Loon Copter 0\.5 m\/s/);
+    assert.match(await text(page, ".msr-whylist"), /Loon Copter 0\.5 m\/s/);
     const table = await text(page, ".msr-table");
     for (const t of ["31.25 s", "59.94 s", "30.63 s", "25.20 s", "53.80 s"]) assert.ok(table.includes(t), `${t} in the table`);
+    // the flight levels' parts: the drone card (its setup, the diagram), the temperature chart, the tiles
+    const card = await text(page, ".msr-sheet .res-drone");
+    for (const t of ["Water props, direct", "4 × 6 in", "Sealed, filled potting", "Flat out, 2.17 m/s", "7.08 kg", "33 °C, 2 m down", "Closest call"]) assert.ok(card.includes(t), `${t} in the drone card: ${card}`);
+    assert.ok(await page.$(".msr-sheet .res-drone .dd-svg"), "the drone diagram");
+    const ink = (sel) => page.$eval(sel, (c) => { const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++; return n; });
+    assert.ok(await ink(".msr-temp-chart") > 2000, "the temperature chart is drawn");
+    assert.match(await text(page, ".msr-sheet .dive-sum"), /2\.15\s*m\/s\s*Top speed.*72\s*A\s*Peak from the pack.*53\s*%\s*Prop efficiency/);
+    // every drone compared on a chart: three views, each drawn
+    for (const i of [0, 1, 2]) {
+      await page.click(`.msr-sheet [data-cmp="${i}"]`);
+      assert.equal(await page.$eval(`.msr-sheet [data-cmp="${i}"]`, (b) => b.getAttribute("aria-pressed")), "true");
+      assert.ok(await ink(".msr-cmp-chart") > 2000, `compare chart ${i} drawn`);
+    }
+    await page.click('.msr-sheet [data-cmp="0"]');
+    // the race's data, as the flight levels' CSV
+    const csv = await page.evaluate(async () => {
+      let url = null; const orig = URL.createObjectURL; URL.createObjectURL = (b) => { url = b; return orig.call(URL, b); };
+      document.querySelector('.msr-sheet [data-a="csv"]').click(); URL.createObjectURL = orig; return url ? await url.text() : null;
+    });
+    const rows = csv.trim().split("\n");
+    assert.match(rows[1], /^time_s,distance_m,murre_m,speed_m_s/);
+    const last = rows[rows.length - 1].split(",").map(Number);
+    assert.ok(last[1] > 49.9 && last[1] <= 50 && Math.abs(last[13] - r.energy) < 1, `last row ${rows[rows.length - 1]}`);
     // the energy ledger adds up to the battery energy
-    const parts = await page.$$eval(".msr-ledger li b", (bs) => bs.map((b) => parseFloat(b.textContent)));
+    const parts = await page.$$eval(".msr-teach .tb-row b", (bs) => bs.map((b) => parseFloat(b.textContent)));
     assert.ok(Math.abs(parts.reduce((a, b) => a + b, 0) - r.energy / 1000) < 0.06 * parts.length, `ledger ${parts} vs ${r.energy}`);
     // two stars (beat the murre, not on 25 kJ), recorded, the setup kept
-    assert.equal(await page.$$eval(".msr-stars li.got", (l) => l.length), 2);
+    assert.equal(await page.$$eval(".msr-sheet .star-list li.earned", (l) => l.length), 2);
     const saved = await page.evaluate(() => ({ best: window.__aerotherm.progress.best("murre-sprint"), sprint: window.__aerotherm.progress.load().sprint }));
     assert.equal(saved.best.stars, 2);
     assert.equal(saved.best.total, -Math.round(r.energy));
     assert.deepEqual({ prop: saved.sprint.prop, gear: saved.sprint.gear }, { prop: 6, gear: 1 });
-    const f = await fits(page, ".msr");
-    assert.ok(f.scroll <= 0 && f.wide <= 0, `results: ${JSON.stringify(f)}`);
+    const f = await sheetFits(page);
+    assert.ok(f.out <= 0 && f.actions && f.wide <= 0, `results: ${JSON.stringify(f)}`);
     // Retune: the same setup screen, on the same drone
     await page.click('.msr [data-a="retune"]');
     await page.waitForSelector(".dset");
@@ -220,9 +265,9 @@ describe("Murre Sprint (the challenge)", { skip: SKIP, timeout: 6 * 60 * 1000 },
     const r = await view(page, (v) => v.result);
     assert.ok(r.finished && !r.beatMurre && Math.abs(r.time - 59.94) < 0.01, `her props: ${r.time} s`);
     assert.match(await text(page, ".msr-res-head"), new RegExp(`murre wins by ${(r.time - 31.25).toFixed(2)} s`));
-    assert.equal(await page.$eval(".msr-res-head h1", (e) => e.classList.contains("won")), false);
-    assert.equal(await page.$$eval(".msr-stars li.got", (l) => l.length), 1);
-    assert.doesNotMatch(await text(page, ".msr-why3"), /NaN|undefined|Infinity/);
+    assert.equal(await page.$eval(".msr-res-head h2", (e) => e.classList.contains("won")), false);
+    assert.equal(await page.$$eval(".msr-sheet .star-list li.earned", (l) => l.length), 1);
+    assert.doesNotMatch(await text(page, ".msr-whylist"), /NaN|undefined|Infinity/);
     assert.equal((await page.evaluate(() => window.__aerotherm.progress.best("murre-sprint"))).stars, 1);
     // the eight-rotor drone: 8 rotors in the race, 53.80 s
     await page.keyboard.press("Escape"); await page.waitForSelector(".dset");
@@ -355,9 +400,9 @@ describe("Murre Sprint (the challenge)", { skip: SKIP, timeout: 6 * 60 * 1000 },
     assert.match(head, /estimated/);
     assert.match(await text(page, ".msr-table"), /22\.94 s/);
     // the stars are still the cruising murre's (the drone's time beats 31.25 s)
-    assert.equal(await page.$$eval(".msr-stars li.got", (l) => l.length), 2);
-    const f = await fits(page, ".msr");
-    assert.ok(f.scroll <= 0 && f.wide <= 0, JSON.stringify(f));
+    assert.equal(await page.$$eval(".msr-sheet .star-list li.earned", (l) => l.length), 2);
+    const f = await sheetFits(page);
+    assert.ok(f.out <= 0 && f.actions && f.wide <= 0, JSON.stringify(f));
     assert.deepEqual(page.errors, []);
     await page.close();
   });

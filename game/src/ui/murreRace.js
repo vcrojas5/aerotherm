@@ -10,12 +10,16 @@
 //           (render/droneModel.js reads the rotor axis), a thick-billed
 //           murre beside it at its measured 1.6 m/s, flapping at its
 //           measured 2.46 strokes a second [B5], named on screen with a
-//           close-up of it in the corner
-//  results  time, stars, the energy and where it went, every entrant and
-//           the bird side by side, and why the bird is faster in the
+//           close-up of it in the corner, and a live chart beside the
+//           readouts (temperatures, power and heat, speed), as the
+//           flight HUD's
+//  results  the flight levels' debrief (ui/resultParts.js: the drone
+//           card, the temperature chart), the energy and where it went,
+//           and every drone type raced the same 50 m beside the bird, on
+//           a chart and a table, and why the bird is faster in the
 //           model's own numbers
 //
-// Keys: race: Z fast-forward, R restart, Esc back to the setup.
+// Keys: race: Z fast-forward, G chart, R restart, Esc back to the setup.
 // Results: Enter race again, Esc the setup.
 // ============================================================
 
@@ -26,10 +30,13 @@ import { DEFAULT_REFIT, kitLabel } from "../sim/refit.js";
 import { SWIM } from "../physics/swim.js";
 import { FF_RATE } from "../sim/warp.js";
 import { createDrone } from "../render/droneModel.js";
+import { PART_COLORS } from "./partColors.js";
+import { drawTempChart, drawLines, droneCardHtml, paintPeaks } from "./resultParts.js";
+import { raceCsv } from "../sim/export.js";
 import {
-  MurreRace, runRace, raceRefit, setupSheet, sprintStars,
+  MurreRace, raceRefit, setupSheet, sprintStars,
   BIRDS, birdFacts, keepUp, REAL_DRONES,
-  RACE, MURRE_SWIM, PROPS, GEARS, ENTRANTS,
+  RACE, MURRE_SWIM, PROPS, GEARS, ENTRANTS, DRONE_TYPES, typeOf,
 } from "../sim/murreRace.js";
 
 const GEAR_LABEL = (g) => (g === 1 ? "Direct" : `${g}:1`);
@@ -37,6 +44,13 @@ const kJ = (j) => `${(j / 1000).toFixed(1)} kJ`;
 const s1 = (t) => `${t.toFixed(2)} s`;
 const MURRE_X = -1.5;                  // m: the murre's lane, beside the drone's
 // a setup in words: "6 in props · direct", "8 rotors · 15 in props · direct"
+// the race HUD's live chart tabs, as the flight HUD's (G cycles them)
+const LIVE = [{ id: "temps", label: "Temperatures" }, { id: "power", label: "Power & heat" }, { id: "speed", label: "Speed" }];
+// the results' drone comparison: one colour per entrant (yours is the air blue), the bird dashed
+const ENTRANT_COLORS = { her: "#b59cff", gearbox: "#f2c14e", "water-props": "#7fdc9a", eight: "#f98e09" };
+const YOU_COLOR = "#5fd3f3", BIRD_COLOR = "#f2f0ea";
+const COMPARE = [{ id: "distance", label: "Distance" }, { id: "power", label: "Battery power" }, { id: "motor", label: "Motor temperature" }];
+const starsHtml = (n, of = 3) => `<span class="stars" aria-label="${n} of ${of} stars">${"★".repeat(n)}<span class="off">${"★".repeat(Math.max(0, of - n))}</span></span>`;
 const setupWords = (st) => `${st.rotors === 8 ? "8 rotors · " : ""}${st.prop} in props · ${GEAR_LABEL(st.gear).toLowerCase()}`;
 
 // ---------------------------------------------------------------- the murre, drawn
@@ -240,6 +254,7 @@ export function mountMurreSprint(root, { kicker = "", skin = null, setup: setup0
   const sea = buildSea(world.scene);
   const murre = createMurre();
   world.scene.add(murre.group);
+  let chartMode = 0;   // the live chart's tab (kept from race to race)
   let speedUp = 1, acc = 0, after = 0, ghostT = 0;   // ghostT: the murre's own clock (it swims on after the drone is home)
   let raceBird = birdOf();
   const ghostD = () => Math.min(RACE.distance, raceBird.speed * ghostT);
@@ -250,7 +265,7 @@ export function mountMurreSprint(root, { kicker = "", skin = null, setup: setup0
     race = new MurreRace(setup);
     raceBird = birdOf();
     acc = 0; after = 0; speedUp = 1; ghostT = 0;
-    wrap.classList.remove("msr-finished");
+    wrap.classList.remove("msr-done");
     wrap.classList.add("racing");
     wrap.innerHTML = `
       <div class="msr-stage"></div>
@@ -260,6 +275,7 @@ export function mountMurreSprint(root, { kicker = "", skin = null, setup: setup0
           <div class="msr-lane you"><span>Drone</span><i><em data-h="you"></em></i><b data-h="youD">0.0 m</b></div>
           <div class="msr-lane bird"><span>Murre · ${raceBird.label.toLowerCase()}</span><i><em data-h="bird"></em></i><b data-h="birdD">0.0 m</b></div>
         </div>
+        <div class="msr-side">
         <ul class="msr-read">
           <li><span>Speed</span><b data-h="speed">0.00 m/s</b></li>
           <li><span>Battery</span><b data-h="power">0 W</b></li>
@@ -267,13 +283,20 @@ export function mountMurreSprint(root, { kicker = "", skin = null, setup: setup0
           <li><span>Motor</span><b data-h="motor">33 °C</b></li>
           <li><span>Energy</span><b data-h="energy">0.0 kJ</b></li>
         </ul>
+        <div class="msr-chart panel" data-h="chartPanel">
+          <div class="chart-tabs" role="group" aria-label="Chart">${LIVE.map((c, i) => `<button type="button" data-c="${i}" aria-pressed="${i === chartMode}">${c.label}</button>`).join("")}</div>
+          <div class="k" data-h="chartCap"></div>
+          <canvas data-h="chart"></canvas>
+        </div>
+        </div>
         <div class="msr-ff" data-h="ff">${ffTag()}</div>
         <div class="msr-tag bird" data-h="birdTag">Thick-billed murre</div>
         <div class="msr-tag you" data-h="droneTag">Your drone</div>
         <div class="msr-birdcam" data-h="birdcam"><span>The murre, close up: ${MURRE_SWIM.strokeHz} wingbeats a second, ${raceBird.speed} m/s</span></div>
-        <div class="msr-keys"><kbd>Z</kbd> ×${FF_RATE} · <kbd>R</kbd> restart · <kbd>Esc</kbd> setup</div>
+        <div class="msr-keys"><kbd>Z</kbd> ×${FF_RATE} · <kbd>G</kbd> chart · <kbd>R</kbd> restart · <kbd>Esc</kbd> setup</div>
       </div>`;
     wrap.querySelector(".msr-stage").append(canvas);
+    wrap.querySelectorAll(".msr-chart [data-c]").forEach((b) => b.addEventListener("click", () => { setChart(Number(b.dataset.c)); b.blur(); }));
     droneFor(world.scene);
     resize();
   }
@@ -293,6 +316,43 @@ export function mountMurreSprint(root, { kicker = "", skin = null, setup: setup0
     const ff = hud("ff"), tag = ffTag();
     if (ff.dataset.v !== tag) { ff.innerHTML = tag; ff.dataset.v = tag; ff.classList.toggle("on", speedUp > 1); }
     hud("energy").textContent = kJ(r.energy);
+    drawLive();
+  }
+
+  // ------------------------------------------------ the live chart (G), as the flight HUD's
+  // The race so far: the drone's temperatures against their limits and the
+  // sea, its battery power and the heat it makes, or its speed against the
+  // bird's. The time axis grows in 10 s steps to the race's length.
+  function setChart(i) {
+    chartMode = (i + LIVE.length) % LIVE.length;
+    wrap.querySelectorAll(".msr-chart [data-c]").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.c) === chartMode)));
+    if (race) drawLive();
+  }
+  function drawLive() {
+    const cv = hud("chart"), cap = hud("chartCap");
+    if (!cv || !cap) return;
+    const r = race, h = r.history, lr = r.lastRates;
+    const T = Math.max(20, Math.ceil(r.t / 10) * 10);
+    const pts = (get) => [[0, get(null)], ...h.map((x) => [x.t, get(x)])];
+    const box = { l: 46, r: 12, t: 8, b: 18 };
+    const mode = LIVE[chartMode].id;
+    if (mode === "temps") {
+      const T0 = r.sea.sea_temp, t = r.temps, sea = "#3fa9f5";
+      cap.innerHTML = `<b style="color:${PART_COLORS.motor}">Motor ${t[2].toFixed(1)} °C</b> · <b style="color:${PART_COLORS.esc}">ESC ${t[1].toFixed(1)}</b> · <b style="color:${PART_COLORS.battery}">battery ${t[0].toFixed(1)}</b> <span>(dashed: limits)</span>`;
+      drawLines(cv, { T, lo: 30, hi: 90, ticks: [30, 60, 90], fmt: (v) => `${v} °C`, box, names: false,
+        hlines: [{ v: r.P.motor.temp_limit, color: PART_COLORS.motor }, { v: r.P.esc.temp_limit, color: PART_COLORS.esc }, { v: r.P.battery.temp_limit, color: PART_COLORS.battery }, { v: T0, color: sea }],
+        series: [[2, "motor"], [1, "esc"], [0, "battery"]].map(([i, k]) => ({ color: PART_COLORS[k], width: 2.2, pts: pts((x) => (x ? x.temps[i] : T0)) })) });
+    } else if (mode === "power") {
+      const heatNow = h.length ? h[h.length - 1].heat : 0;
+      cap.innerHTML = `<b>Battery ${Math.round(lr?.terminal_power_W ?? 0)} W</b> · <b style="color:#f98e09">heat made ${Math.round(heatNow)} W</b>`;
+      drawLines(cv, { T, lo: 0, hi: 2000, ticks: [0, 1000, 2000], fmt: (v) => `${v} W`, box, names: false,
+        series: [{ color: "#eef3f6", width: 2.2, pts: pts((x) => (x ? x.power : 0)) }, { color: "#f98e09", width: 2.2, pts: pts((x) => (x ? x.heat : 0)) }] });
+    } else {
+      cap.innerHTML = `<b style="color:var(--air)">Drone ${r.speed.toFixed(2)} m/s</b> · <b>murre ${raceBird.speed.toFixed(2)} m/s</b> <span>(dashed)</span>`;
+      drawLines(cv, { T, lo: 0, hi: 2.6, ticks: [0, 1.3, 2.6], fmt: (v) => `${v.toFixed(1)}`, box, names: false,
+        hlines: [{ v: raceBird.speed, color: "#f2f0ea" }],
+        series: [{ color: "#5fd3f3", width: 2.4, pts: pts((x) => (x ? x.speed : 0)) }] });
+    }
   }
 
   // the race state as render/droneModel.js update() reads a sim
@@ -306,13 +366,21 @@ export function mountMurreSprint(root, { kicker = "", skin = null, setup: setup0
   }
 
   // ------------------------------------------------ results
+  // The same debrief as the flight levels' (ui/screens.js results: the
+  // drone card, what the run teaches, the temperature chart, the tiles),
+  // over the race's last frame, plus what only a race has: every drone
+  // type raced the same 50 m, side by side with the bird.
   const entrantCache = new Map();
-  function entrantResult(e) { const k = `${e.prop}|${e.gear}|${e.rotors ?? 4}`; if (!entrantCache.has(k)) entrantCache.set(k, runRace({ prop: e.prop, gear: e.gear, rotors: e.rotors ?? 4 })); return entrantCache.get(k); }
+  function entrantRun(e) {
+    const k = `${e.prop}|${e.gear}|${e.rotors ?? 4}`;
+    if (!entrantCache.has(k)) { const x = new MurreRace({ prop: e.prop, gear: e.gear, rotors: e.rotors ?? 4 }); x.run(); entrantCache.set(k, { r: x.result(), h: x.history }); }
+    return entrantCache.get(k);
+  }
+  let compareMode = 0;
 
   function renderResults(r, stars) {
     phase = "results";
-    wrap.classList.remove("racing");
-    wrap.classList.add("msr-finished");
+    wrap.classList.add("msr-done");
     const B = raceBird, bf = birdFacts(B), tB = bf.time;
     const won = r.finished && r.time < tB, d = r.finished ? tB - r.time : null;
     const who = `the ${B.id === "sprint" ? "sprinting" : "cruising"} murre`;
@@ -321,64 +389,150 @@ export function mountMurreSprint(root, { kicker = "", skin = null, setup: setup0
     const powerLine = k.reaches
       ? `${won ? "It only beats the bird" : "To keep up it would have to burn"}${won ? " by burning" : ""} ${Math.round(ratio)}× its power: ${Math.round(pw)} W from the battery at ${B.speed} m/s against the bird's ${Math.round(B.powerW)} W${B.measured ? "" : " (estimated)"}.`
       : `It cannot even reach the bird's ${B.speed} m/s: flat out, ${k.top.toFixed(2)} m/s, it already burns ${Math.round(ratio)}× the bird's power (${Math.round(pw)} W against ${Math.round(B.powerW)} W${B.measured ? "" : ", estimated"}).`;
+    const earned = stars.filter((x) => x.earned).length;
+    // your drone, as the flight levels' card: the setup, the peaks on the diagram, the closest call
+    const type = DRONE_TYPES[typeOf(setup)];
+    const drive = setup.rotors === 8 ? "Eight rotors, direct" : `${type.label}${setup.gear > 1 ? ` ${setup.gear}:1` : setup.prop !== 15 ? ", direct" : ""}`;
+    const card = droneCardHtml({
+      P: race.P, peaks: r.peak,
+      rows: [
+        ["Drive", drive],
+        ["Props", `${setup.rotors} × ${setup.prop} in${setup.prop === 15 ? " <span class=\"muted\">her air props</span>" : " <span class=\"muted\">water props</span>"}`],
+        ["Refit", kitLabel(setup.kit)],
+        ["Pace", setup.pace == null ? `Flat out, ${r.pace.toFixed(2)} m/s` : `${r.pace.toFixed(2)} m/s <span class="muted">of ${r.top.toFixed(2)} flat out</span>`],
+        ["Mass", `${r.mass.toFixed(2)} kg`],
+        ["Sea", `${race.sea.sea_temp.toFixed(0)} °C, ${RACE.depth} m down`],
+      ],
+      why: { motor: "Its heat grows with the current: a slower pace or a water gear lowers it.", esc: "Sealed in the dry box, it sheds its heat through the hull.", battery: "Its heat grows with the current squared." },
+    });
+    // what the race teaches: where the battery's energy went
     const lossTotal = r.heat.battery + r.heat.motor + r.heat.esc + r.heat.gear;
-    const water = Math.max(0, r.energy - lossTotal);
     const ledger = [
-      ["Pushing water (drag and the props' wake)", water],
-      ["Motor copper and iron", r.heat.motor],
-      ["ESCs", r.heat.esc],
-      ["Battery's own I²R", r.heat.battery],
-      ["Gearbox", r.heat.gear],
+      ["Pushing water", Math.max(0, r.energy - lossTotal)], ["Motors", r.heat.motor], ["ESCs", r.heat.esc], ["Battery I²R", r.heat.battery], ["Gearbox", r.heat.gear],
     ].filter(([, v]) => v > 0.5);
-    // your drone, or the entrant it is (the same setup, flat out, on the standard kit): one row, not two
+    const teach = `<section class="res-card res-teach msr-teach" aria-label="What this race teaches">
+      <h3>Where the ${kJ(r.energy)} went</h3>
+      <p class="tb-cap">Battery energy over the race · pushing water is the drag and the props' wake</p>
+      <div class="tb">${ledger.map(([l, v]) => `<div class="tb-row"><span class="tb-k">${l}</span><span class="tb-bar"><i style="width:${((v / r.energy) * 100).toFixed(1)}%"></i></span><b>${kJ(v)}</b></div>`).join("")}</div>
+      <p class="tb-line">Faster always costs more: drag grows with v², so the power with v³, and the pack's own I²R with the current squared. The bird swims it on about ${kJ(bf.energy)} of food${B.measured ? "" : " (estimated)"}.</p>
+    </section>`;
+    const sheet = setupSheet(setup);
+    const tile = (v, u, label, title = "") => `<div class="bf-tile"${title ? ` title="${title}"` : ""}><b>${v}${u ? `<small>${u}</small>` : ""}</b><span>${label}</span></div>`;
+    const peakRows = [["Motor", 2, race.P.motor.temp_limit], ["ESC", 1, race.P.esc.temp_limit], ["Battery", 0, race.P.battery.temp_limit]]
+      .map(([l, i, lim]) => `<tr><td>${l} peak</td><td><span class="swatch" style="background:${PART_COLORS[l.toLowerCase()]}"></span>${r.peak[i].toFixed(1)} °C <span class="muted">/ ${lim}</span></td></tr>`).join("");
+    // every drone type, flat out, and yours (one row if yours is one of them)
     const isYou = (e) => e.prop === setup.prop && e.gear === setup.gear && (e.rotors ?? 4) === (setup.rotors ?? 4) && (setup.kit ?? DEFAULT_REFIT) === DEFAULT_REFIT && setup.pace == null;
     const mine = ENTRANTS.find(isYou);
-    const rows = [
-      ...(mine ? [] : [{ label: "Your drone", note: `${setupWords(setup)}, ${r.pace.toFixed(2)} m/s`, r }]),
-      ...ENTRANTS.map((e) => (e === mine ? { label: `${e.label} (yours)`, note: `${setupWords({ rotors: 4, ...e })}, flat out`, r } : { label: e.label, note: `${setupWords({ rotors: 4, ...e })}, flat out`, r: entrantResult(e) })),
+    const runs = [
+      ...(mine ? [] : [{ label: "Your drone", name: "You", note: `${setupWords(setup)}, ${r.pace.toFixed(2)} m/s`, r, h: race.history, color: YOU_COLOR, you: true }]),
+      ...ENTRANTS.map((e) => (e === mine
+        ? { label: `${e.label} (yours)`, name: `${e.label} (you)`, note: `${setupWords({ rotors: 4, ...e })}, flat out`, r, h: race.history, color: YOU_COLOR, you: true }
+        : { label: e.label, name: e.label, note: `${setupWords({ rotors: 4, ...e })}, flat out`, ...entrantRun(e), color: ENTRANT_COLORS[e.id] })),
     ];
     const dragBird = dragAt(B.speed);
     const dragMaxHi = bf.dragMax * (1 + MURRE_SWIM.metabolicSd / MURRE_SWIM.metabolicW);   // at +1 SE of the 27 W
-    wrap.innerHTML = `
-      <header class="dsel-head msr-res-head">
-        <div class="dsel-kicker">${kicker}</div>
-        <h1 class="${won ? "won" : ""}">${head}</h1>
-        <p class="msr-power"><b>${powerLine}</b></p>
-        <p>${r.finished ? `${s1(r.time)} for ${RACE.distance} m against the murre's ${s1(tB)}` : `${r.distance.toFixed(1)} m swum`}, on ${kJ(r.energy)} of battery; the murre swims it on about ${kJ(bf.energy)} of food${B.measured ? "" : " (estimated)"}.</p>
-        <ul class="msr-stars">${stars.map((s) => `<li class="${s.earned ? "got" : ""}"><span>★</span>${s.label}</li>`).join("")}</ul>
-      </header>
-      <p class="msr-drone-spec"><b>Your drone</b> ${setup.rotors} rotors · ${setup.prop} in props · ${GEAR_LABEL(setup.gear)} · ${kitLabel(setup.kit)} · ${r.pace.toFixed(2)} m/s target</p>
-      <div class="msr-res">
-        <article class="dsel-card msr-table">
-          <h2>Who gets closest to the bird?</h2>
-          <table>
-            <thead><tr><th></th><th>${RACE.distance} m</th><th>Top speed</th><th>Battery</th><th>Cost of transport</th><th>Motor peak</th></tr></thead>
-            <tbody>
-              <tr class="bird"><th>Murre, ${B.label.toLowerCase()}<small>${bf.mass.toFixed(1)} kg, ${B.speed} m/s</small></th><td>${s1(tB)}</td><td>${B.speed.toFixed(2)} m/s</td><td>${kJ(bf.energy)}<small>food${B.measured ? "" : ", est."}</small></td><td>${bf.cot.toFixed(1)}</td><td>–</td></tr>
-              ${rows.map(({ label, note, r: x }) => `<tr class="${x === r ? "you" : ""}"><th>${label}<small>${note}</small></th><td class="${x.finished && x.time < tB ? "ok" : ""}">${x.finished ? s1(x.time) : "–"}</td><td>${x.top.toFixed(2)} m/s</td><td>${kJ(x.energy)}</td><td>${x.cot.toFixed(1)}</td><td>${x.peak[2].toFixed(0)} °C</td></tr>`).join("")}
-            </tbody>
-          </table>
-          <p class="msr-note">Cost of transport: energy from the store per newton of weight per metre, J/(N·m). The bird's is food energy (whole-animal metabolism, Elliott et al. 2013); the drones' is battery energy. Drone ${r.mass.toFixed(2)} kg, bird ${bf.mass.toFixed(1)} kg. The murre: ${B.species.toLowerCase()}, ${B.source}.</p>
-        </article>
-        <article class="dsel-card msr-ledger">
-          <h2>Where the ${kJ(r.energy)} went</h2>
-          <ul class="dsel-stats">${ledger.map(([l, v]) => `<li><span class="dsel-l">${l}</span><b>${kJ(v)}</b><i><em style="width:${((v / r.energy) * 100).toFixed(1)}%"></em></i></li>`).join("")}</ul>
-          <p class="msr-note">Peaks: motor ${r.peak[2].toFixed(1)} °C, ESC ${r.peak[1].toFixed(1)} °C, battery ${r.peak[0].toFixed(1)} °C, ${Math.round(r.peakBatteryA)} A from the pack. Faster always costs more: the drag grows with v², so the power with v³, and the pack's own I²R with the current squared.</p>
-        </article>
+    wrap.querySelector(".msr-hud")?.remove();
+    wrap.querySelector(".msr-over")?.remove();
+    const over = document.createElement("div");
+    over.className = "msr-over";
+    over.innerHTML = `<section class="sheet wide mission-results msr-sheet">
+      <div class="results" data-native-keys role="region" aria-label="Race debrief" tabindex="0">
+        <div class="res-head msr-res-head">
+          <div class="dsel-kicker">${kicker}</div>
+          <div class="res-title"><h2 class="${won ? "won" : ""}">${head}</h2>${starsHtml(earned, stars.length)}</div>
+          <div class="res-scores"><span>Your time <b>${r.finished ? s1(r.time) : `${r.distance.toFixed(1)} m`}</b></span><span>Murre <b>${s1(tB)}</b></span><span>Battery <b>${kJ(r.energy)}</b></span><span>Bird's food <b>${kJ(bf.energy)}${B.measured ? "" : " est."}</b></span></div>
+          <p class="verdict msr-verdict-power">${powerLine}</p>
+          <ul class="star-list">${stars.map((x) => `<li class="${x.earned ? "earned" : ""}">${x.label}</li>`).join("")}</ul>
+        </div>
+        <div class="res-band">${card}${teach}</div>
+        <div>
+          <h3>Temperatures</h3>
+          <p class="res-limit-note">Dashed horizontal lines show each part’s limit.</p>
+          <div class="chart-legend"><span class="lg-water">Under water</span><span class="lg-sea">Sea ${race.sea.sea_temp.toFixed(0)} °C</span></div>
+          <canvas class="flight-chart msr-temp-chart" style="width:100%;height:200px" role="img" aria-label="Motor, ESC, battery and sink temperatures over the race"></canvas>
+          <table class="score-table">${peakRows}</table>
+          <h3>Race <span class="muted">${setupWords(setup)} · ${kitLabel(setup.kit)}</span></h3>
+          <div class="bf-tiles dive-sum">
+            ${tile(r.topSpeed.toFixed(2), "m/s", "Top speed")}
+            ${tile(Math.round(r.peakBatteryA), "A", "Peak from the pack")}
+            ${tile(r.peakPhaseA.toFixed(1), "A", "Peak per motor, of 30")}
+            ${tile(Math.round(r.energyPerMetre), "J/m", "Battery per metre")}
+            ${tile(r.cot.toFixed(1), "", "Cost of transport", "Battery energy per newton of weight per metre, J/(N·m)")}
+            ${tile(Math.round(sheet.propEff * 100), "%", "Prop efficiency", "The share of the shafts' work that pushes the drone, steady at this pace (T·V / Q·ω)")}
+          </div>
+          <h3>Why the bird is faster</h3>
+          <ul class="msr-whylist">
+            <li><b>${Math.round(ratio)}× the power</b> ${k.reaches ? `To swim at ${B.speed} m/s your drone draws ${Math.round(pw)} W` : `Flat out your drone draws ${Math.round(pw)} W`}; the murre runs on about ${Math.round(B.powerW)} W of food energy${B.measured ? " (measured, the dive's average)" : " (estimated from its 27 W cruise)"}.</li>
+            <li><b>${Math.round(dragBird / dragMaxHi)}× the drag or more</b> At ${B.speed} m/s the drone drags ${Math.round(dragBird)} N (C<sub>D</sub>A ${SWIM.cdAVertical.toFixed(2)} m²). The murre's drag can be no more than its muscles push: ${bf.dragMax.toFixed(1)} N, ${dragMaxHi.toFixed(1)} N at the top of its measured power, a drag area under ${(bf.cdaMax * 1e4).toFixed(0)} cm².</li>
+            <li class="msr-real"><b>Real drones</b> Measured under water: ${REAL_DRONES.map((x) => `${x.name} ${x.speed}`).join(", ")}. This model: the air props ${herTop.toFixed(2)} m/s; tuned, up to ${bestTop.toFixed(2)} m/s, predicted for these motors, not built.</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Against the other drones</h3>
+          <div class="seg msr-cmp-tabs" role="group" aria-label="Compare">${COMPARE.map((c, i) => `<button class="btn small" data-cmp="${i}" aria-pressed="${i === compareMode}">${c.label}</button>`).join("")}</div>
+          <canvas class="msr-cmp-chart" style="width:100%;height:200px" role="img" aria-label="Every drone type raced over the ${RACE.distance} m, and the murre"></canvas>
+          <article class="msr-table">
+            <table>
+              <thead><tr><th></th><th>${RACE.distance} m</th><th>Top speed</th><th>Battery</th><th>CoT</th><th>Motor peak</th></tr></thead>
+              <tbody>
+                <tr class="bird"><th><span class="swatch" style="background:${BIRD_COLOR}"></span>Murre, ${B.label.toLowerCase()}<small>${bf.mass.toFixed(1)} kg, ${B.speed} m/s</small></th><td>${s1(tB)}</td><td>${B.speed.toFixed(2)} m/s</td><td>${kJ(bf.energy)}<small>food${B.measured ? "" : ", est."}</small></td><td>${bf.cot.toFixed(1)}</td><td>–</td></tr>
+                ${runs.map(({ label, note, r: x, color, you }) => `<tr class="${you ? "you" : ""}"><th><span class="swatch" style="background:${color}"></span>${label}<small>${note}</small></th><td class="${x.finished && x.time < tB ? "ok" : ""}">${x.finished ? s1(x.time) : "–"}</td><td>${x.top.toFixed(2)} m/s</td><td>${kJ(x.energy)}</td><td>${x.cot.toFixed(1)}</td><td>${x.peak[2].toFixed(0)} °C</td></tr>`).join("")}
+              </tbody>
+            </table>
+            <p class="msr-note">CoT, cost of transport: energy per newton of weight per metre, J/(N·m); the bird's is food energy (Elliott et al. 2013), the drones' battery energy. Drone ${r.mass.toFixed(2)} kg, bird ${bf.mass.toFixed(1)} kg. The murre: ${B.species.toLowerCase()}, ${B.source}.</p>
+          </article>
+        </div>
       </div>
-      <section class="msr-why3" aria-label="Why the bird is faster">
-        <div><b>${Math.round(ratio)}× the power</b><span><em>Energy.</em> ${k.reaches ? `To swim at ${B.speed} m/s your drone draws ${Math.round(pw)} W` : `Flat out your drone draws ${Math.round(pw)} W`}; the murre runs on about ${Math.round(B.powerW)} W of food energy${B.measured ? " (measured, the dive's average)" : " (estimated from its 27 W cruise)"}.</span></div>
-        <div><b>${Math.round(dragBird / dragMaxHi)}× the drag or more</b><span><em>Shape.</em> At ${B.speed} m/s the drone drags ${Math.round(dragBird)} N (C<sub>D</sub>A ${SWIM.cdAVertical.toFixed(2)} m²). The murre's drag can be no more than its muscles push: ${bf.dragMax.toFixed(1)} N, ${dragMaxHi.toFixed(1)} N at the top of its measured power, a drag area under ${(bf.cdaMax * 1e4).toFixed(0)} cm².</span></div>
-        <div class="msr-real"><b>Real drones</b><span>Measured under water: ${REAL_DRONES.map((x) => `${x.name} ${x.speed}`).join(", ")}. This model: the air props ${herTop.toFixed(2)} m/s; tuned, up to ${bestTop.toFixed(2)} m/s, predicted for these motors, not built.</span></div>
-      </section>
-      <footer class="dsel-foot">
-        <button class="btn" data-a="map">Map</button>
-        <button class="btn" data-a="retune">Retune</button>
-        <button class="btn primary big" data-a="again">Race again</button>
-      </footer>`;
-    wrap.querySelector('[data-a="map"]').addEventListener("click", () => onExit?.());
-    wrap.querySelector('[data-a="retune"]').addEventListener("click", () => onRetune?.(setup));
-    wrap.querySelector('[data-a="again"]').addEventListener("click", startRace);
+      <div class="actions" data-native-keys>
+        <button class="btn primary" data-a="again">Race again</button><button class="btn" data-a="retune">Retune</button><button class="btn" data-a="map">Map</button><button class="btn" data-a="csv" title="One row per 0.1 s of the race">Download race data (CSV)</button><span class="res-more" hidden>More race details below ↓</span>
+      </div>
+    </section>`;
+    wrap.append(over);
+    const debrief = over.querySelector(".results"), more = over.querySelector(".res-more");
+    const updateMore = () => { more.hidden = debrief.scrollTop + debrief.clientHeight >= debrief.scrollHeight - 4; };
+    debrief.addEventListener("scroll", updateMore, { passive: true });
+    requestAnimationFrame(updateMore);
+    // the temperatures: the flight levels' chart, the whole race under water
+    const T0 = race.sea.sea_temp;
+    drawTempChart(over.querySelector(".msr-temp-chart"), {
+      history: [{ t: 0, temps: [T0, T0, T0, T0], medium: "water" }, ...race.history.map((x) => ({ t: x.t, temps: x.temps, medium: "water" }))],
+      T: Math.max(10, r.time ?? race.t), P: race.P, floor: T0, dive: { seaTemp: T0, entries: [], breaches: [] }, clock: (t) => `${t.toFixed(0)} s`,
+    });
+    paintPeaks(over, r.peak, race.P, "fans-none");
+    // the drones compared: who is where, the battery's power, the motors' heat
+    const cmpCv = over.querySelector(".msr-cmp-chart");
+    const drawCompare = (i) => {
+      compareMode = i;
+      over.querySelectorAll("[data-cmp]").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.cmp) === i)));
+      const T = Math.ceil(Math.max(tB, ...runs.map((x) => x.r.time ?? RACE.timeLimit)) / 10) * 10;
+      const ordered = [...runs.filter((x) => !x.you), ...runs.filter((x) => x.you)];   // yours drawn last, on top
+      const line = (get, start) => ordered.map((x) => ({ name: x.name, color: x.color, width: x.you ? 3.2 : 1.8, pts: [[0, start], ...x.h.map((p) => [p.t, get(p)])] }));
+      const box = { l: 52, r: 116, t: 10, b: 20 };
+      const id = COMPARE[i].id;
+      if (id === "distance") {
+        drawLines(cmpCv, { T, lo: 0, hi: RACE.distance, ticks: [0, 25, 50], fmt: (v) => `${v} m`, box,
+          series: [{ name: "Murre", color: BIRD_COLOR, dash: [5, 4], width: 2, pts: [[0, 0], [tB, RACE.distance], [T, RACE.distance]] }, ...line((p) => Math.min(p.d, RACE.distance), 0)] });
+      } else if (id === "power") {
+        drawLines(cmpCv, { T, lo: 0, hi: 2000, ticks: [0, 1000, 2000], fmt: (v) => `${v} W`, box,
+          series: [{ name: `Murre ${Math.round(B.powerW)} W`, color: BIRD_COLOR, dash: [5, 4], width: 2, pts: [[0, B.powerW], [tB, B.powerW]] }, ...line((p) => p.power, 0)] });
+      } else {
+        drawLines(cmpCv, { T, lo: 30, hi: 90, ticks: [30, 60, 90], fmt: (v) => `${v} °C`, box,
+          hlines: [{ v: race.P.motor.temp_limit, color: "#ff4d3d", name: "limit" }], series: line((p) => p.temps[2], race.sea.sea_temp) });
+      }
+    };
+    over.querySelectorAll("[data-cmp]").forEach((b) => b.addEventListener("click", () => drawCompare(Number(b.dataset.cmp))));
+    drawCompare(compareMode);
+    over.querySelector('[data-a="map"]').addEventListener("click", () => onExit?.());
+    over.querySelector('[data-a="retune"]').addEventListener("click", () => onRetune?.(setup));
+    over.querySelector('[data-a="again"]').addEventListener("click", startRace);
+    over.querySelector('[data-a="csv"]').addEventListener("click", () => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([raceCsv(race, { label: `${setupWords(setup)}, ${kitLabel(setup.kit)}, ${r.pace.toFixed(2)} m/s`, birdSpeed: B.speed, distance: RACE.distance })], { type: "text/csv" }));
+      a.download = `aerotherm-murre-sprint-${new Date().toISOString().slice(0, 16).replace(/[T:]/g, "-")}.csv`;
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    });
+    over.querySelector('[data-a="again"]').focus({ preventScroll: true });
   }
 
   // ------------------------------------------------ frame loop
@@ -418,6 +572,8 @@ export function mountMurreSprint(root, { kicker = "", skin = null, setup: setup0
     const r = host.getBoundingClientRect(), w = Math.max(1, r.width), h = Math.max(1, r.height);
     renderer.setSize(w, h, false);
     world.camera.aspect = w / h; world.camera.updateProjectionMatrix();
+    // the results sit over the race's last frame: draw it again at the new size
+    if (phase === "results") renderer.render(world.scene, world.camera);
   }
   window.addEventListener("resize", resize);
   let raf = 0, last = performance.now();
@@ -466,8 +622,11 @@ export function mountMurreSprint(root, { kicker = "", skin = null, setup: setup0
       // Z: real speed / xFF_RATE, as the Atlantis dive (F stays full screen, main.js)
       if (e.code === "KeyZ") { e.preventDefault(); if (!e.repeat) speedUp = speedUp === 1 ? FF_RATE : 1; }
       else if (e.code === "KeyR") { e.preventDefault(); if (!e.repeat) startRace(); }
+      else if (e.code === "KeyG") { e.preventDefault(); if (!e.repeat) setChart(chartMode + 1); }
       else if (e.key === "Escape") { e.preventDefault(); onRetune?.(setup); }
     } else if (phase === "results") {
+      // a focused button takes its own Enter (Race again has the focus)
+      if (e.key === "Enter" && e.target instanceof HTMLButtonElement) return;
       if (e.key === "Enter") { e.preventDefault(); startRace(); }
       else if (e.key === "Escape") { e.preventDefault(); onRetune?.(setup); }
     }

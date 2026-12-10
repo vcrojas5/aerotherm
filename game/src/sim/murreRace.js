@@ -303,7 +303,9 @@ export class MurreRace {
     const y = this.h.y;
     for (let i = 0; i < 4; i++) this.peak[i] = Math.max(this.peak[i], y[i]);
     this.history.push({ t: this.t, d: this.distance, murre: this.murreDistance, speed: input.speed, thrust: input.thrust,
-      power: r.terminal_power_W, current: r.battery_current_A, phaseA: r.phase_current_A, temps: y.slice(0, 4), energy: y[4] });
+      power: r.terminal_power_W, current: r.battery_current_A, phaseA: r.phase_current_A, temps: y.slice(0, 4), energy: y[4],
+      // the heat made in the drone: motors, ESCs, the pack's I^2 R and the gearbox (the HUD chart's "heat made")
+      heat: n * (r.motor_heat_W + r.esc_heat_W) + r.battery_heat_W + r.gear_loss_W });
   }
 
   run() { while (!this.finished) this.step(); return this.result(); }
