@@ -42,7 +42,31 @@ export class Input {
       this.down.add(e.code);
     });
     target.addEventListener("keyup", (e) => this.down.delete(e.code));
-    window.addEventListener("blur", () => this.down.clear());
+    this.mouseEnabled = true;
+    this.turnSeconds = 0;
+    target.addEventListener("blur", () => this.reset());
+  }
+
+  // Collect horizontal motion only over the flight view. A small capped
+  // queue bridges frames without a physics step and limits overshoot.
+  bindMouse(canvas, active) {
+    canvas.addEventListener("mousemove", (e) => {
+      if (e.buttons || !this.mouseEnabled || !active()) { this.turnSeconds = 0; return; }
+      const dx = e.movementX || 0;
+      if (dx * this.turnSeconds > 0) this.turnSeconds = 0;
+      this.turnSeconds = Math.max(-0.12, Math.min(0.12, this.turnSeconds - dx / 400));
+    });
+    const stop = () => { this.turnSeconds = 0; };
+    canvas.addEventListener("mousedown", stop);
+    canvas.addEventListener("mouseleave", stop);
+  }
+
+  withMouse(stick, dt) {
+    if (!this.turnSeconds) return stick;
+    if (stick.yaw || !this.mouseEnabled) { this.turnSeconds = 0; return stick; }
+    const use = Math.max(-dt, Math.min(dt, this.turnSeconds));
+    this.turnSeconds -= use;
+    return { ...stick, yaw: use / dt };
   }
 
   on(code, fn) { this.handlers.set(code, fn); }
@@ -61,5 +85,5 @@ export class Input {
     return { ...this.value, boost: this.down.has("KeyB") || !!pad?.buttons?.[0]?.pressed };
   }
 
-  reset() { this.down.clear(); for (const k of Object.keys(this.value)) this.value[k] = 0; }
+  reset() { this.turnSeconds = 0; this.down.clear(); for (const k of Object.keys(this.value)) this.value[k] = 0; }
 }

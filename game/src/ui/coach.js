@@ -130,19 +130,19 @@ export function diveCoach(d) {
   if (d.phase === "air" && d.wet && !d.pocket && (d.job === "land" || d.job === "out")) {
     return { id: "wet-exit", head: "Wet from the sea", act: "Evaporation cools the motors", why: "A wet part cools toward the 30 °C wet-bulb, until it dries", tmp: tmpMotor, level: "tip" };
   }
-  if (d.phase !== "air" && d.floating && under) {
+  if (d.phase !== "air" && d.floating && d.net > 0 && under) {
     return d.ballast === "flood"
       ? { id: "flooding", head: "Tank filling", act: "It sinks once heavy enough", why: "The props can't run this close to the surface", tmp: `tank ${Math.round(d.fill * 100)} %`, level: "warn" }
       : { id: "floating", head: "Floating", act: `${B} Flood the tank to dive`, why: "The props can't run this close to the surface", tmp: `${d.net >= 0 ? "+" : "−"}${Math.abs(d.net).toFixed(1)} N`, level: "warn" };
   }
   if (d.phase === "water" && d.motorMargin < 8) {
-    return { id: "water-motor-hot", head: "Motors hot", act: "Ease off W: less current", why: "Copper heat grows with current² · the potting holds it in", tmp: tmpMotor, level: "warn" };
+    return { id: "water-motor-hot", head: "Motors hot", act: "Release ↑ to reduce current", why: "Copper heat grows with current² · the potting holds it in", tmp: tmpMotor, level: "warn" };
   }
-  if (d.phase !== "air" && d.job === "out") {
-    if (d.ballast === "flood" && d.fill > 0.05 && d.doorOut !== false) return { id: "blow-before-breach", head: "Blow the tank", act: `${B} Blow before you breach`, why: `${d.tankKg.toFixed(2)} kg of water in it would fly with you`, tmp: `tank ${Math.round(d.fill * 100)} %`, level: "warn" };
+  if (d.phase !== "air" && d.job === "out" && d.doorOut !== false) {
+    if (d.ballast === "flood" && d.fill > 0.05) return { id: "blow-before-breach", head: "Blow the tank", act: `${B} Blow before you breach`, why: `${d.tankKg.toFixed(2)} kg of water in it would fly with you`, tmp: `tank ${Math.round(d.fill * 100)} %`, level: "warn" };
     if (d.depth < 14) return { id: "breach", head: "Breach", act: `Hold ${SPACE} all the way up`, why: d.netBlown < 0 ? "Too heavy to float: the props must punch through the surface" : "Props must cross the surface fast: no thrust in the last 0.19 m", tmp: `${Math.round(d.depth)} m down`, level: "warn" };
   }
-  if (d.phase === "water" && d.net < -0.5 && d.ballast === "flood") {
+  if (d.phase === "water" && d.job !== "out" && d.net < -0.5 && d.ballast === "flood") {
     return { id: "heavy", head: "Heavy", act: `${B} Blow the tank`, why: "Holding depth on thrust costs current", tmp: `−${Math.abs(d.net).toFixed(1)} N`, level: "tip" };
   }
   return null;

@@ -308,11 +308,13 @@ python game/test/make_reference.py
 
 | Key | Action |
 |---|---|
-| W / S | Forward and back |
-| A / D | Slide sideways |
-| Arrows or Q / E | Turn |
-| Space | Climb; hold it to take off |
-| Shift | Descend |
+| Space | Hold the spacebar to take off and climb. Release to level off. |
+| Shift | Hold to descend and land. |
+| ↑ / ↓ | Fly forward / brake, then reverse if held |
+| ← / → | Turn left / right |
+| Mouse | Move sideways over the flight view to turn without clicking. |
+| B | Hold to boost in Paris. In Atlantis, press once to fill or empty the ballast tank. |
+| Z | Cycle playback speed underwater |
 | 1–4 | Fans: off, auto, max, ramp |
 | T | Telemetry |
 | H | Energy balance |
@@ -323,10 +325,10 @@ python game/test/make_reference.py
 | M | Sound on / off |
 | L | Test Lab panel |
 | Enter | End the test |
-| P / Esc | Pause |
+| P / Esc | Pause and toggle the flight guide or mouse turning |
 | F | Full screen |
 
-A gamepad also works, using the standard mapping: the left stick flies (forward and slide), the right stick turns and climbs. Each stick has a scaled radial dead zone (0.15), so rest noise reads zero and diagonals aren't snapped to the axes. `test/input.test.js` checks it with a mocked `navigator.getGamepads`.
+The earlier W/S, Q/E and A/D bindings remain available for forward/reverse, turning and sliding. A gamepad also works, using the standard mapping: the left stick flies (forward and slide), the right stick turns and climbs. Each stick has a scaled radial dead zone (0.15), so rest noise reads zero and diagonals aren't snapped to the axes. `test/input.test.js` checks it with a mocked `navigator.getGamepads`.
 
 ## Playability testing
 

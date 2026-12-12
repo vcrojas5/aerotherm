@@ -435,7 +435,7 @@ function gearboxStep(kit, P, gear = null) {
   return {
     id: "gearbox", kind: "install", title: "Gearboxes", auto: true,
     ask: "Fit a gearbox unit under each prop.",
-    short: `Forward the motor drives the prop straight (air, −${Math.round((1 - r.gear_eta_air) * 1000) / 10} %); reversed it goes through the ${r.gear_ratio}:1 water gear (−${Math.round((1 - r.gear_eta_water) * 1000) / 10} %). A servo swivels each unit to steer under water.`,
+    short: `The motor turns the propeller directly in air and through a ${r.gear_ratio}:1 gear in water. There it spins ${r.gear_ratio}× faster than the propeller with far less torque, so it needs less current and makes less heat. The gears lose ${Math.round((1 - r.gear_eta_water) * 1000) / 10}% of the power in water and ${Math.round((1 - r.gear_eta_air) * 1000) / 10}% in air. A servo turns the unit to steer.`,
     stats: [[`${r.gear_ratio}:1`, "water gear"], [`+${g(P.system.n_motors * unit)}`, "4 units"], [`${Math.round(r.gear_eta_water * 100)} %`, "gear efficiency"]],
     piles: [{ type: "gearbox", label: "Gearbox unit", spec: `${r.gear_ratio}:1 · ${g(unit)}`, n: P.system.n_motors, mass: unit }],
     slots: ["a", "b", "c", "d"].map((k) => ({ id: `gearbox-${k}`, accepts: "gearbox", corner: k })),
@@ -557,7 +557,7 @@ export function refitSteps(kit = DEFAULT_REFIT, P = makeParams(), opts = {}) {
     {
       id: "drybox", kind: "install", title: "Dry box",
       ask: "Drag the sealed hull under the frame.",
-      short: `The battery and ESCs go inside. The heat sinks pass through the end caps, fins in the water.${refit.fans ? " IP68 fans blow through them in air." : ""}`,
+      short: `The hull keeps the battery and speed controllers dry. Heat flows from the controllers through the end caps to fins cooled by the water.${refit.fans ? " IP68 fans blow through them in air." : ""}`,
       stats: [[`+${(hullMass + (refit.fans ? fanMass : 0)).toFixed(2)} kg`, refit.fans ? "hull + fans" : "hull"], [`${f.batteryG.toFixed(2)} W/K`, "battery to air (was 0.26)"], [f.depthRating, "rated depth"]],
       piles: [{ type: "hull", label: hullName, spec: `4 in × 300 mm · ${g(hullMass)}`, n: 1, mass: hullMass + (refit.fans ? fanMass : 0) }],
       slots: [{ id: "hull", accepts: "hull" }],
@@ -565,7 +565,7 @@ export function refitSteps(kit = DEFAULT_REFIT, P = makeParams(), opts = {}) {
     {
       id: "motors", kind: "install", title: "Sealed motors", auto: true,
       ask: opts.prop && opts.prop !== HER_PROP_IN ? `Fit a potted motor on each arm. Each gets a ${opts.prop} in water prop.` : "Fit a potted motor on each arm.",
-      short: `Potted stators run flooded, like underwater thrusters. The seal adds ${f.sealKW.toFixed(2)} K/W between coil and water.`,
+      short: `Epoxy protects the motor coils from water but slows heat loss. The seal adds ${f.sealKW.toFixed(2)} K/W of thermal resistance.`,
       stats: [[`+${g(potting)}`, "potting"], [`${f.sealKW.toFixed(2)} K/W`, "seal, each"], [f.motorLimitS === null ? "never" : `${Math.round(f.motorLimitS)} s`, "to 80 °C in air"]],
       // the potting's water-side trade-off, in one line: flat out (30 A) under water
       fact: (() => {
@@ -604,7 +604,7 @@ export function refitSteps(kit = DEFAULT_REFIT, P = makeParams(), opts = {}) {
     {
       id: "ballast", kind: "install", title: "Ballast tank",
       ask: "Drop the piston tank into the hull.",
-      short: "Pumping water in or out trims the drone: hover at zero rpm, or float up to fly out.",
+      short: "Taking in water adds weight and helps the drone sink. Pumping it out makes rising easier. The pump only uses power while it runs.",
       stats: [[`+${g(refit.ballast_mass)}`, "tank + pump"], [`${Math.round(refit.tank_volume * 1e6)} ml`, `±${Math.abs(f.netBlownN - f.netHalfN).toFixed(1)} N trim`], ["6 W", "while pumping"]],
       piles: [{ type: "tank", label: "Piston tank", spec: `${Math.round(refit.tank_volume * 1e6)} ml · ${g(refit.ballast_mass)}`, n: 1, mass: refit.ballast_mass }],
       slots: [{ id: "tank", accepts: "tank" }],
@@ -612,7 +612,7 @@ export function refitSteps(kit = DEFAULT_REFIT, P = makeParams(), opts = {}) {
     {
       id: "pod", kind: "install", title: "Rescue pod",
       ask: "Hang the rescue pod under the hull.",
-      short: `A sealed ${pod.volumeL.toFixed(2)} L can for the diver's kit. Hand it over and the drone gets ${pod.heavierAfterDropKg.toFixed(2)} kg heavier in water.`,
+      short: `The sealed pod displaces ${pod.volumeL.toFixed(2)} L of water. Handing it over removes more buoyancy than weight. The drone feels ${pod.heavierAfterDropKg.toFixed(2)} kg heavier underwater.`,
       stats: [[`${pod.mass.toFixed(1)} kg`, "light, reel, lift bag"], [`${pod.volumeL.toFixed(2)} L`, "sealed"], [`+${pod.heavierAfterDropKg.toFixed(2)} kg`, "in water once dropped"]],
       piles: [{ type: "rescuepod", label: "Rescue pod", spec: `${pod.volumeL.toFixed(2)} L · ${pod.mass.toFixed(1)} kg`, n: 1, mass: pod.mass }],
       slots: [{ id: "rescuepod", accepts: "rescuepod" }],

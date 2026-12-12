@@ -93,7 +93,7 @@ export class DiveHud {
       ballast: p.ballast, fill: p.fill, tankKg: p.tankWater, net: body.net, netBlown: blown, depth: p.depth,
       pocket: this.pocket(), landed: !f.airborne,
       // on the way out: through the sea door yet? (before it, the tank stays flooded to get under)
-      doorOut: (() => { const D = s.mission.dive.door, q = polylineDist3(f.pos.x, f.pos.y, f.pos.z, D); return q.d > 8 || q.s > lineLength(D) - 5; })(),
+      doorOut: (() => { const D = s.mission.dive.door, q = polylineDist3(f.pos.x, f.pos.y, f.pos.z, D); return q.d > 8 || q.s > lineLength(D) - 3; })(),
       wet: (p.y[8] ?? 0) > 0,
     };
   }
@@ -104,6 +104,7 @@ export class DiveHud {
     const s = this.s, p = this.p, job = this.job(), dv = s.diver;
     const dist = (t) => Math.round(Math.hypot(t.x - pos.x, t.z - pos.z));
     let big, small = "", extra = "", target;
+    this.stage = job;
     if (job === "gate") return null;
     if (job === "dive") {
       const st = s.objective().stop;
@@ -124,12 +125,15 @@ export class DiveHud {
         extra = `<div class="hold"><i style="width:${hold * 100}%"></i></div>`;
       } else if (q.d < 12 && q.s > Z.squeeze.s0 - 12 && q.s < Z.squeeze.s1 + 1) {
         // the funnel and the squeeze (real time: sim/warp.js)
+        this.stage = "hole";
         big = "Through the hole";
         small = "Slow, keep to the middle";
       } else if (q.d < 14 && q.s >= Z.squeeze.s1 + 1) {
+        this.stage = "shaft";
         big = "Go up";
         small = `Hold Space: up the shaft into the air pocket · ${Math.round(p.depth)} m`;
       } else {
+        this.stage = "cave";
         big = "Into the cave";
         small = `Follow the yellow line to the hole · ${Math.max(0, Math.round(Z.squeeze.s0 - (q.d < 14 ? q.s : 0)))} m`;
       }
@@ -137,13 +141,15 @@ export class DiveHud {
     } else if (job === "out") {
       const door = s.mission.dive.door, e = door[door.length - 1];
       if (p.mode === "air") {
+        this.stage = "pool";
         big = "Back into the pool";
         small = "Hold Shift: down into the water. The way out is under it";
         const pool = s.mission.dive.line[s.mission.dive.line.length - 1];
         target = { x: pool.x, y: 0, z: pool.z };
       } else {
         const q = polylineDist3(pos.x, pos.y, pos.z, door);
-        big = q.s > lineLength(door) - 3 || q.d > 8 ? "Breach" : "Out by the sea door";
+        this.stage = q.s > lineLength(door) - 3 || q.d > 8 ? "breach" : "arch";
+        big = this.stage === "breach" ? "Breach" : "Out by the sea door";
         small = big === "Breach" ? `Hold Space up through the surface · ${Math.round(p.depth)} m down` : "Through the arch, 4 m down";
         target = big === "Breach" ? { x: pos.x, y: 0, z: pos.z } : { x: e.x, y: e.y, z: e.z };
       }
@@ -205,8 +211,9 @@ export class DiveHud {
     const r = p.lastRates;
     if (p.medium === "water" && r) {
       this.set("thrK", this.throttleLabel, "Motor current");
-      hud.vThrottle.innerHTML = `${(r.phase_current_A ?? 0).toFixed(1)}<small>A</small>`;
-      hud.mThrottle.firstChild.style.width = `${Math.min(100, ((r.phase_current_A ?? 0) / 30) * 100)}%`;
+      const current = Number.isFinite(r.phase_current_A) ? r.phase_current_A : null;
+      hud.vThrottle.innerHTML = `${current === null ? "—" : current.toFixed(1)}<small>A</small>`;
+      hud.mThrottle.firstChild.style.width = `${Math.min(100, (current / 30) * 100)}%`;
       hud.nThrottle.textContent = `${Math.round(r.rpm)} rpm · 30 A max`;
       hud.nThrottle.style.color = "var(--air)";
     } else this.set("thrK", this.throttleLabel, "Throttle");

@@ -291,6 +291,12 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
   // Like the main build: the step names one part, the drone shows which.
   // Removing: the parts of the next type glow white, with a label on one
   // of them. Installing: the open spots glow, with a label on the first.
+  const removalLesson = {
+    prop: "The blades push air down to lift the drone and cool its motors. In dense water the same blades need to turn much more slowly.",
+    motor: "Salt water can short an exposed winding. Sealing the coils protects them but makes it harder for their heat to escape.",
+    fan: "Without a fan, less air flows over the fins. Once submerged, the fins can transfer heat directly to the water.",
+    shell: "An open shell lets air flow over the electronics. A sealed hull keeps water out, so heat must leave through the hull wall and the heat sinks instead.",
+  };
   const GUIDE = {
     prop: { name: "Propeller", item: "propellers, onto the tray", ask: waterProp ? `Props first: drag one onto the tray. The others follow. ${waterProp} in water props go on instead.` : "Props first: drag one onto the tray. The others follow. They go back on later.", tag: "drag one to the tray" },
     motor: { name: "Open motor", item: "open motors", ask: "Drag an open motor into the bin. The other three follow.", tag: "drag one to the bin" },
@@ -469,14 +475,16 @@ export function mountRefit3D(root, { mission, kicker = "", kit: kit0 = DEFAULT_R
   function renderPanel(feedback = "", cls = "") {
     const st = steps[si];
     if (!st) return;
+    panel.scrollTop = 0;
     const dots = steps.map((s, i) => `<span class="${i < si ? "done" : i === si ? "now" : ""}" title="${s.title}"></span>`).join("");
     panel.innerHTML = `
       <div class="hg-dots" aria-label="Step ${si + 1} of ${steps.length}">${dots}</div>
       <div class="hg-step">${kicker ? `${kicker} · ` : ""}Refit ${si + 1} of ${steps.length}</div>
       <h2>${st.title}</h2>
-      <p class="hg-ask">${askFor(st)}</p>
+      <p class="hg-ask">${askFor(st)}${st.kind === "choose" ? "" : `<span class="hg-instruction">Hold the mouse button on the part. Move it to ${st.kind === "remove" ? "the marked container" : "the glowing spot"} and let go.</span>`}</p>
       ${st.kind === "choose" ? chooseHtml(st) : st.kind === "remove" ? `<ul class="rf-check">${st.remove.map((r) => { const off = !!done[`${st.id}:${r.type}`], now = r === nextRemove(st); return `<li class="${off ? "off" : now ? "now" : ""}"><i>${off ? "✓" : ""}</i>${r.n > 1 ? `${r.n} ` : ""}${GUIDE[r.type].item}</li>`; }).join("")}</ul>` : `<div class="hg-tiles">${st.stats.map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join("")}</div>`}
-      <p class="hg-short">${st.short}</p>
+      <section class="hg-idea"><h3>What changes</h3><p>${removalLesson[nextRemove(st)?.type] ?? st.short}</p></section>
+      ${st.kind === "remove" ? `<p class="hg-short">${st.short}</p>` : ""}
       ${st.fact ? `<p class="rf-fact">${st.fact.text}</p>` : ""}
       ${st.note ? `<div class="rf-note"><b>${st.note.q}</b><p>${st.note.a}</p></div>` : ""}
       <p class="hg-feedback ${cls}" role="status">${feedback}</p>

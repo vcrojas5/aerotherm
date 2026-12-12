@@ -85,17 +85,19 @@ describe("AeroTherm in Chrome", { skip: SKIP, timeout: 15 * 60 * 1000 }, () => {
     assert.equal(await page.$eval('#screen input[data-k="tutorial"]', (e) => e.checked), true, "tutorial is on for a new player");
     await page.click('#screen [data-act="go"]');
     await page.waitForFunction(() => window.__aerotherm.game.state === "play");
-    // on the pad: one big card with every flight key, and no second take-off prompt
+    // The prompt should teach just one key while keeping the chart.
     await page.evaluate(() => window.__aerotherm.advance(0.5));
-    const pad = await page.evaluate(() => { const c = document.querySelector("#hud .coach"), pr = document.querySelector("#hud .prompt"); return { big: c?.classList.contains("big"), keys: c?.querySelectorAll(".keys-big kbd").length, prompt: pr && getComputedStyle(pr).display !== "none" && !pr.hidden, step: window.__aerotherm.game.tutorial.stepId }; });
-    assert.deepEqual(pad, { big: true, keys: 8, prompt: false, step: "controls" });
+    const pad = await page.evaluate(() => {
+      const visible = sel => !!document.querySelector(sel)?.offsetWidth;
+      return { keys: [...document.querySelectorAll(".coach .lit")].map(e => e.innerText.toLowerCase()),
+        prompt: visible("#hud .prompt"), chart: visible(".panel.chart"), step: window.__aerotherm.game.tutorial.stepId };
+    });
+    assert.deepEqual(pad, { keys: ["space"], prompt: false, chart: true, step: "controls" });
     const seen = [];
-    let firstGateBig = null;
-    for (let i = 0; i < 80; i++) {
+    // The checks use live DOM layout, not WebGL pixels. Skip GPU draws between samples.
+    await page.evaluate(() => { window.__aerotherm.scene.render = () => {}; });
+    for (let i = 0; i < 500; i++) {
       const step = await page.evaluate(() => { const t = window.__aerotherm.game.tutorial; return t && !t.finished ? t.stepId : null; });
-      if (step === null) break;
-      // the big card must be gone before the drone reaches any gate
-      if (firstGateBig === null) firstGateBig = await page.evaluate(() => window.__aerotherm.game.session.playerRacer.nextGate >= 1 ? !!document.querySelector("#hud .coach.big") : null);
       if (step === null) break;
       if (!seen.includes(step)) seen.push(step);
       const clash = await page.evaluate(() => {
@@ -105,20 +107,66 @@ describe("AeroTherm in Chrome", { skip: SKIP, timeout: 15 * 60 * 1000 }, () => {
         return Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)) * Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
       });
       assert.equal(clash, 0, `coach card overlaps the quiz card at step ${step}`);
-      // two steps ask for a key press (X, then T); the pilot flies the rest
-      if (step === "telemetry") await page.keyboard.press("KeyT");
-      await page.evaluate(() => window.__kb.fly(4, { seed: 31, corners: 8 }));
+      await page.evaluate(() => window.__kb.fly(0.5, { seed: 31, corners: 8 }));
     }
     const done = await page.evaluate(() => ({ finished: window.__aerotherm.game.tutorial?.finished, saved: window.__aerotherm.progress.tutorialDone(), status: window.__aerotherm.game.session.player.status }));
-    // steps only move forward; the X and T steps wait for their key, so
-    // they are always seen (others can finish inside one sampling window)
-    const ORDER = ["controls", "pickup", "gate", "gauge", "telemetry", "free", "land"];
-    assert.deepEqual(seen, ORDER.filter((x) => seen.includes(x)), `steps in order: ${seen}`);
-    assert.ok(seen.includes("telemetry"), `seen ${seen}`);
-    assert.equal(seen[0], "controls");
-    assert.notEqual(firstGateBig, true, "the big controls card was still up at the first gate");
+    for (const name of ["controls", "climb", "forward", "pickup", "turn", "quiz", "delivery"])
+      assert.ok(seen.includes(name), `expected ${name}, saw ${seen}`);
+    assert.equal(done.status, "delivered");
     assert.equal(done.finished, true);
     assert.equal(done.saved, true);
+    assert.deepEqual(page.errors, []);
+    await page.close();
+  });
+
+  test("mouse movement only turns in flight, arrows and pause switches work independently", async () => {
+    const page = await h.page({ storage: {} });
+    await page.evaluate(() => window.__aerotherm.advance(0));
+    await startMission(page, "first-delivery");
+    const advance = (t = 0.25) => page.evaluate(t => {
+      const a = window.__aerotherm;
+      a.advance(t);
+      const { pos, yaw } = a.game.session.player.flight;
+      return { ...pos, yaw, step: a.game.tutorial?.stepId };
+    }, t);
+    const pad = await advance(4);
+    await page.mouse.move(500, 410);
+    assert.deepEqual(await advance(), pad);
+    await page.keyboard.down("Space");
+    assert.equal((await advance(1)).step, "climb");
+    await page.keyboard.up("Space");
+    const start = await advance(3);
+    assert.equal(start.step, "climb", "early release should still prompt a climb");
+    await page.mouse.move(500, 330);
+    assert.equal((await advance()).yaw, start.yaw);
+    await page.mouse.move(545, 330);
+    const right = await advance();
+    assert.ok(right.yaw < start.yaw);
+    assert.equal(right.x, start.x);
+    assert.equal(right.z, start.z);
+    await page.mouse.move(500, 330);
+    assert.ok(Math.abs((await advance()).yaw - start.yaw) < 1e-6);
+    await page.keyboard.press("Escape");
+    await page.click('[data-a="mouse"]');
+    await page.click('[data-a="guide"]');
+    await page.click('[data-a="resume"]');
+    await page.mouse.move(760, 330);
+    const off = await advance();
+    assert.ok(Math.abs(off.yaw - start.yaw) < 1e-6);
+    assert.equal(await page.$(".coach"), null);
+    await page.keyboard.down("ArrowLeft");
+    assert.ok((await advance()).yaw > off.yaw);
+    await page.keyboard.up("ArrowLeft");
+    await page.keyboard.press("Escape");
+    await page.click('[data-a="guide"]');
+    await page.click('[data-a="resume"]');
+    assert.equal((await advance()).step, "climb");
+    await page.keyboard.press("KeyT");
+    await advance();
+    assert.equal(await page.$eval(".coach", c => c.hidden), true);
+    await page.keyboard.press("KeyT");
+    await advance();
+    assert.equal(await page.$eval(".coach", c => c.hidden), false);
     assert.deepEqual(page.errors, []);
     await page.close();
   });

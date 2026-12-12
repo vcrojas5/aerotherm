@@ -129,7 +129,7 @@ export function mountHangar3D(root, { onFinish, onExit, onDone, paint }) {
     <div class="hg-labels"></div>
     <button class="icon-btn hg-back" data-a="exit" aria-label="Back to start" data-tip="Back"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
     <aside class="hg-panel" data-native-keys aria-live="polite"></aside>
-    <div class="hg-hint">Drag a part onto the drone · drag empty space to turn it</div>`;
+    <div class="hg-hint">Drag empty space to turn the drone.</div>`;
   root.append(wrap);
   const canvas = wrap.querySelector("canvas"), panel = wrap.querySelector(".hg-panel"), labels = wrap.querySelector(".hg-labels");
 
@@ -280,7 +280,7 @@ export function mountHangar3D(root, { onFinish, onExit, onDone, paint }) {
       <div class="hg-dots" aria-label="Step ${si + 1} of ${steps.length}">${dots}</div>
       <div class="hg-step">Build · step ${si + 1} of ${steps.length}</div>
       <h2>${st.title}</h2>
-      <p class="hg-ask">${st.ask}</p>
+      <p class="hg-ask">${st.ask}<span class="hg-instruction">Hold the mouse button on the part, move it to a glowing spot and let go on green.</span></p>
       <p class="hg-feedback ${kind}" role="status">${feedback}</p>
       <div class="hg-actions"><button class="btn" data-a="help">Place one for me</button></div>
       <section class="hg-idea" aria-label="Why it matters in flight"><h3>${HEAT_ICON}Why it matters in flight</h3><p>${HEAT_IDEA[st.id]}</p></section>

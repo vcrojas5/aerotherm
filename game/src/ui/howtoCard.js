@@ -11,7 +11,7 @@ import { icon } from "./icons.js";
 const GUARD_MS = 300;   // the key that skipped the intro must not also close this
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 // "Space / Shift" -> two keys with a slash between; "1 – 4" -> a range
-const keyHtml = (k) => k.split(" ").map((x) => (["/", "–", "→"].includes(x) ? `<i>${x}</i>` : `<kbd>${esc(x)}</kbd>`)).join("");
+const keyHtml = (k) => k.split(" ").map((x) => (["/", "–"].includes(x) ? `<i>${x}</i>` : `<kbd>${esc(x)}</kbd>`)).join("");
 
 export function showHowto(mission, { onDone = () => {}, parent = document.body, action = "Ready" } = {}) {
   const h = howTo(mission);
@@ -26,7 +26,7 @@ export function showHowto(mission, { onDone = () => {}, parent = document.body, 
       <div class="ht-keys">${h.keys.map(([k, t]) => `<div class="ht-key"><div class="ht-k">${keyHtml(k)}</div><span>${esc(t)}</span></div>`).join("")}</div>
       <div class="ht-lose">${icon("warn", "ico")}<span>${esc(h.lose)}</span></div>
       <div class="ht-tip"><b>Tip</b><span>${esc(h.tip)}</span></div>
-      <button class="btn primary ht-go" data-a="howto-go">${esc(action)} <kbd>Space</kbd></button>
+      <button class="btn primary ht-go" data-a="howto-go">${action === "Ready" ? "Start countdown" : esc(action)} <kbd>Space</kbd></button>
     </div>`;
   parent.append(el);
   const opened = performance.now();

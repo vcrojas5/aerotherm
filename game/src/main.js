@@ -71,10 +71,22 @@ function start() {
     rate: 1,                 // the rate this frame played at
   };
 
+  input.bindMouse(canvas, () => game.state === "play" && !(game.countdown > 0) &&
+    game.session.player.flight.airborne && !game.session.done && !hud.side && !autopilot);
+
+  function setGuide(enabled) {
+    game.tutorial?.remove();
+    game.tutorial = enabled ? new Tutorial(hud, game.session, input, () => progress.setTutorialDone()) : null;
+  }
+
   const screens = new Screens(screenRoot, {
     startMission: (mission, opts) => beginFlight(mission, opts),
     menu: () => toMenu(),
     resume: () => resume(),
+    guideOn: () => !!game.tutorial,
+    setGuide,
+    mouseOn: () => input.mouseEnabled,
+    setMouse: (on) => { input.mouseEnabled = on; },
     // a restart skips the flyover (already seen) but keeps the start lights
     restart: () => beginFlight(game.setup.mission, game.setup.opts, { replay: true }),
     endTest: () => endTest(),
@@ -196,7 +208,7 @@ function start() {
   let howtosOn = true;
   function startLights() {
     const m = game.session.mission;
-    if (howtosOn && hasHowto(m) && !progress.howtoSeen(m.id) && !game.tutorial) {
+    if (howtosOn && hasHowto(m) && !progress.howtoSeen(m.id) && !(m.id === "first-delivery" && game.tutorial)) {
       game.intro = null;
       game.state = "howto";
       hudRoot.hidden = false;
@@ -229,9 +241,7 @@ function start() {
     scene.setXray(false);
     hud.engineer = true;
     hud.build(game.session);
-    game.tutorial = mission.id === "first-delivery" && opts?.tutorial
-      ? new Tutorial(hudRoot, { hud, session: game.session, scene, onDone: () => progress.setTutorialDone() })
-      : null;
+    setGuide(opts?.tutorial ?? true);
     hudRoot.hidden = false;
     screens.clear();
     input.reset();
@@ -421,7 +431,7 @@ function start() {
       const rate = game.speed.effective(s);
       const dive = autopilot instanceof DivePilot;
       if (dive) autopilot.rate = rate;
-      game.accumulator = playFrame(s, game.accumulator, simDt, rate, (ss) => (dive ? autopilot.input(ss) : fastStick(stick, rate)), speedAllowed);
+      game.accumulator = playFrame(s, game.accumulator, simDt, rate, (ss) => (dive ? autopilot.input(ss) : fastStick(input.withMouse(stick, DT / rate), rate)), speedAllowed);
       game.rate = rate;
       // the buttons under the radar, as things stand after the frame
       hud.setSpeed(speedAllowed(s) ? { rate: game.speed.rate, vTop: s.player.swim?.maxSpeed } : null);
@@ -431,7 +441,6 @@ function start() {
         else game.slowCard = true;
       }
       for (const e of s.events.splice(0)) { hud.handleEvent(e); scene.handleEvent(e); audio.handleEvent(e); }
-      game.tutorial?.update(now);
       {
         const r = s.player.lastRates, v = s.player.flight.vel;
         // a drone falling after a cut-out still has wind noise; the beep stops (the alarm has sounded)
@@ -490,6 +499,7 @@ function start() {
       let inset = null;
       if (game.state === "play" || game.state === "paused" || game.state === "howto") {
         hud.update(project, now);
+        if (game.state === "play") game.tutorial?.update();
         const r = hud.insetRect();
         if (r) inset = { x: canvas.clientWidth - r.right - r.w, y: r.bottom, w: r.w, h: r.h };
       }

@@ -554,6 +554,8 @@ test("the coaching: each water situation gets its line, and only then", () => {
   assert.equal(diveCoach({ ...base, phase: "surface", floating: true, ballast: "flood", fill: 0.3 })?.id, "flooding");
   assert.equal(diveCoach({ ...base, motorMargin: 6 })?.id, "water-motor-hot");
   assert.equal(diveCoach({ ...base, job: "out", depth: 30 }), null);
+  assert.equal(diveCoach({ ...base, job: "out", depth: 4, doorOut: false }), null, "stay below the arch");
+  assert.equal(diveCoach({ ...base, phase: "surface", floating: true, net: -2 }), null, "already sinking");
   assert.equal(diveCoach({ ...base, job: "out", depth: 10 })?.id, "breach");
   assert.match(diveCoach({ ...base, job: "out", depth: 10, netBlown: -2 }).why, /Too heavy to float/);
   assert.equal(diveCoach({ ...base, job: "out", ballast: "flood", fill: 0.5, tankKg: 0.2 })?.id, "blow-before-breach");

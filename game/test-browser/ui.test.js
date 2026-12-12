@@ -188,7 +188,7 @@ describe("Test Lab and level setup screens", { skip: SKIP, timeout: 6 * 60 * 100
         assert.equal(r.stars, 3, where);
         assert.equal(r.fans, 4, where);
         assert.equal(r.pressed, 1, where);
-        assert.equal(r.tutorial, id === "first-delivery", `${where}: tutorial switch only on the first delivery`);
+        assert.equal(r.tutorial, true, `${where}: tutorial switch available on each flight`);
         if (id === "fan-failure") assert.equal(r.relay, 4, `${where}: hand-over state`);
         assert.ok(r.rivals.every((c) => c !== "rgba(0, 0, 0, 0)"), `${where}: rival colours ${r.rivals}`);
         assert.equal(r.hOverflow, 0, `${where}: no sideways overflow`);

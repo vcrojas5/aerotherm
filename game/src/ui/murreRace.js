@@ -293,7 +293,7 @@ export function mountMurreSprint(root, { kicker = "", skin = null, setup: setup0
         <div class="msr-tag bird" data-h="birdTag">Thick-billed murre</div>
         <div class="msr-tag you" data-h="droneTag">Your drone</div>
         <div class="msr-birdcam" data-h="birdcam"><span>The murre, close up: ${MURRE_SWIM.strokeHz} wingbeats a second, ${raceBird.speed} m/s</span></div>
-        <div class="msr-keys"><kbd>Z</kbd> ×${FF_RATE} · <kbd>G</kbd> chart · <kbd>R</kbd> restart · <kbd>Esc</kbd> setup</div>
+        <div class="msr-keys">Automatic swim · press <kbd>Z</kbd> for ×${FF_RATE} · <kbd>G</kbd> chart · <kbd>R</kbd> restart · <kbd>Esc</kbd> setup</div>
       </div>`;
     wrap.querySelector(".msr-stage").append(canvas);
     wrap.querySelectorAll(".msr-chart [data-c]").forEach((b) => b.addEventListener("click", () => { setChart(Number(b.dataset.c)); b.blur(); }));

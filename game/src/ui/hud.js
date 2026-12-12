@@ -182,7 +182,7 @@ export class Hud {
       this.nBatt = el("div", "note"); c.append(this.nBatt);
     }
     [c, this.vMass] = cell("Mass"); this.strip.append(c);
-    [c, this.vAlt] = cell("Altitude"); this.strip.append(c);
+    [c, this.vAlt] = cell("Altitude"); c.classList.add("altitude"); this.strip.append(c);
     [c, this.vSpeed] = cell("Speed"); this.strip.append(c);
     r.append(this.strip);
     for (const [name, info] of Object.entries(STRATEGY_INFO)) {
@@ -445,6 +445,10 @@ export class Hud {
     // the race position sits at the bottom right, left of an open side
     // panel; the toast band ends before it
     if (this.racePos) {
+      // On shorter displays a multi-line instruction can push the radar
+      // down into the standings. Put them side by side for that frame.
+      if (radarBottom + 8 > H - bottom - 8 - this.racePos.offsetHeight)
+        rightReserve = Math.max(rightReserve, 16 + this.radar.offsetWidth + 10);
       Object.assign(this.racePos.style, { right: `${rightReserve}px`, bottom: `${bottom + 8}px` });
       rightReserve += this.racePos.offsetWidth + 12;
     }
@@ -733,11 +737,11 @@ export class Hud {
     const keys = (...ks) => ks.map(([k, n]) => `<kbd>${k}</kbd>${n}`).join(" ");
     // the sealed refit (the water level) has no fans to switch on
     if (part === "ESC" && this.dive?.sealed) return { head: "ESCs hot", act: p.mode === "air" ? "Get into the sea: it cools the sinks" : "Ease off: less current", why: "Sealed, no fans: in air only natural convection cools the sinks", always: true };
-    if (part === "Motor" && this.dive && p.mode !== "air") return { head: "Motors hot", act: "Ease off W: less current", why: "Copper heat grows with current² · the potting holds it in", always: true };
+    if (part === "Motor" && this.dive && p.mode !== "air") return { head: "Motors hot", act: "Release ↑ to reduce current", why: "Copper heat grows with current² · the potting holds it in", always: true };
     if (part === "Motor" && this.dive) return { head: "Motors hot", act: "Dive: the sea cools them", why: "Sealed, no fans: in 42 °C air the motors only heat up", always: true };
     if (part === "ESC") {
       const fan = p.lastRates?.fan_speed ?? 0, charge = p.coolingCharge !== null;
-      if (p.fanHealth() === 0) return { head: "ESCs hot", act: "Cruise level: no hovering, no climbs", why: p.chargeEmpty ? "No charge left for the fans: only less power cools the ESCs" : "Fans failed: only less power cools the ESCs", always: true };
+      if (p.fanHealth() === 0) return { head: "ESCs hot", act: "Fly level once clear of the roof", why: p.chargeEmpty ? "No charge left for the fans: only less power cools the ESCs" : "Fans failed: only less power cools the ESCs", always: true };
       // on a cooling charge, Auto: Max drains it at least 8x faster
       if (fan < 0.3) return charge
         ? { head: "ESCs hot", act: `Fans help: ${keys(["2", "Auto"])}`, why: "Max drains the charge at least 8× faster than Auto", always: true }
@@ -746,7 +750,7 @@ export class Hud {
       // barely sheds more (heatsinkCooling, baseline sink at 75 °C in 35 °C
       // air: 2.4 W fans off, 5.3 W at 30 %, 5.7 W at 100 %), so faster fans
       // are no answer: less power is
-      return { head: "ESCs hot", act: "Cruise level: no hovering, no climbs", why: "Fans are on · hovering and climbing need the most power, so the most heat" };
+      return { head: "ESCs hot", act: "Fly level once clear of the roof", why: "Fans are on · hovering and climbing need the most power, so the most heat" };
     }
     if (part === "Motor") {
       // speeds through the AIR (flight.js F8): a tailwind's ground speed is no boost
@@ -872,7 +876,7 @@ export class Hud {
         break;
       }
       case "fan-failure":
-        this.alert("Cooling fans failed", "Only natural convection cools the ESCs now. Cruise level: hovering and climbing need the most power.", { target: () => this.fanControl });
+        this.alert("Cooling fans failed", "Only natural convection cools the ESCs now. Climb just enough to clear the roof, then fly level.", { target: () => this.fanControl });
         break;
       case "charge-empty":
         this.alert("Cooling charge empty", "The fans have stopped for the rest of the flight.", { target: () => this.chargeControl });

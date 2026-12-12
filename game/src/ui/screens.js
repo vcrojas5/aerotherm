@@ -60,10 +60,9 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 const starsHtml = (n, of = 3) => `<span class="stars" aria-label="${n} of ${of} stars">${"★".repeat(n)}<span class="off">${"★".repeat(Math.max(0, of - n))}</span></span>`;
 
 export const CONTROLS = [
-  ["<kbd>W</kbd> <kbd>S</kbd>", "Fly forward / back"],
-  ["<kbd>A</kbd> <kbd>D</kbd>", "Slide left / right"],
-  ["<kbd>←</kbd> <kbd>→</kbd> or <kbd>Q</kbd> <kbd>E</kbd>", "Turn"],
-  ["<kbd>Space</kbd> / <kbd>Shift</kbd>", "Climb / descend (hold Space to take off)"],
+  ["<kbd>Space</kbd> / <kbd>Shift</kbd>", "Hold Space to rise. Let go to level off. Hold Shift to descend."],
+  ["<kbd>↑</kbd> / <kbd>↓</kbd>", "Hold ↑ to fly forward. Tap ↓ to brake or hold it to reverse."],
+  ["<kbd>←</kbd> / <kbd>→</kbd>", "Turn left or right. Or move the mouse sideways in flight, without clicking."],
   ["<kbd>1</kbd> – <kbd>4</kbd>", "Fans: off, auto, max, ramp"],
   ["<kbd>I</kbd>", "Engineer view: every instrument"],
   ["<kbd>X</kbd>", "X-ray: see inside the drone"],
@@ -201,7 +200,7 @@ export class Screens {
   settings(back = () => this.menu()) {
     const muted = this.actions.isMuted?.() ?? false;
     const keys = [
-      ["W S", "Forward and back"], ["A D", "Slide sideways"], ["Q E or ← →", "Turn"],
+      ["↑ ↓", "Fly forward / brake and reverse"], ["← →", "Turn left / right"], ["Mouse", "Move left or right to turn in flight. No click needed."],
       ["Space", "Climb (hold to take off)"], ["Shift", "Descend"],
       ["1 2 3", "Fans: off, auto, max"], ["I", "Engineer view: every instrument"], ["X", "X-ray: see inside the drone"],
       ["C", "Camera"], ["M", "Sound on or off"], ["F", "Full screen"], ["P or Esc", "Pause"],
@@ -616,12 +615,22 @@ export class Screens {
 
   pause(session) {
     const free = session?.mission.free;
+    const controls = CONTROLS.filter(([, d]) => (free || !d.startsWith("Test Lab")) &&
+      (session.player.fansFitted !== false || !d.startsWith("Fans:")));
+    if (session.mission.boost) controls.splice(3, 0, ["<kbd>B</kbd>", "Hold to boost on straight sections. Release before turns."]);
+    if (session.mission.dive) controls.splice(3, 0, ["<kbd>B</kbd>", "Press once to fill the ballast tank. Press again to empty it."], ["<kbd>Z</kbd>", "Change playback speed underwater."]);
     const el = this.show(`<h2>Paused</h2>
-      <div class="controls-grid">${CONTROLS.filter(([, d]) => free || !d.startsWith("Test Lab")).map(([k, d]) => `<span class="keys">${k}</span><span>${d}</span>`).join("")}</div>
+      <div class="guide-settings">
+        <label><input type="checkbox" data-a="guide" ${this.actions.guideOn() ? "checked" : ""}> Step-by-step tutorial</label>
+        <label><input type="checkbox" data-a="mouse" ${this.actions.mouseOn() ? "checked" : ""}> Mouse turning</label>
+      </div>
+      <div class="controls-grid">${controls.map(([k, d]) => `<span class="keys">${k}</span><span>${d}</span>`).join("")}</div>
       <div class="actions"><button class="btn primary" data-a="resume" autofocus>Resume</button>
         ${free ? `<button class="btn" data-a="end">End test and see results</button>` : ""}
         ${this.actions.hasHowto?.(session?.mission) ? `<button class="btn" data-a="howto">How to play</button>` : ""}
         <button class="btn" data-a="restart">Restart</button><button class="btn" data-a="menu">Quit to menu</button></div>`);
+    el.querySelector('[data-a="guide"]').onchange = (e) => this.actions.setGuide(e.target.checked);
+    el.querySelector('[data-a="mouse"]').onchange = (e) => this.actions.setMouse(e.target.checked);
     el.querySelector('[data-a="resume"]').addEventListener("click", () => this.actions.resume());
     el.querySelector('[data-a="howto"]')?.addEventListener("click", () => { this.clear(); this.actions.howto(); });
     el.querySelector('[data-a="end"]')?.addEventListener("click", () => this.actions.endTest());

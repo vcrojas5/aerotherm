@@ -61,3 +61,37 @@ test("a disconnected pad is ignored", () => {
   assert.deepEqual(settle(inp), { forward: 0, right: 0, yaw: 0, climb: 0, boost: false });
   pads = [];
 });
+
+test("mouse turns use only horizontal motion and clear on reset, drag, exit or keyboard steering", () => {
+  const inp = new Input(window), canvas = new EventTarget();
+  let flying = false;
+  inp.bindMouse(canvas, () => flying);
+  const move = (movementX, buttons = 0) =>
+    canvas.dispatchEvent(Object.assign(new Event("mousemove"), { movementX, movementY: 100, buttons }));
+  const neutral = { yaw: 0, right: 0, climb: 0, forward: 0 };
+  const step = () => inp.withMouse(neutral, 1 / 60);
+  move(30);
+  assert.deepEqual(step(), neutral);
+  flying = true;
+  move(0);
+  assert.deepEqual(step(), neutral);
+  move(-40);
+  assert.deepEqual(step(), { ...neutral, yaw: 1 });
+  move(40);
+  assert.deepEqual(step(), { ...neutral, yaw: -1 });
+  move(-40, 1);
+  assert.deepEqual(step(), neutral);
+  for (const cancel of [() => inp.reset(), () => canvas.dispatchEvent(new Event("mouseleave")),
+    () => canvas.dispatchEvent(new Event("mousedown")), () => inp.withMouse({ ...neutral, yaw: -1 }, 1 / 60)]) {
+    move(50);
+    cancel();
+    assert.deepEqual(step(), neutral);
+  }
+  for (const rate of [1, 2, 5, 10]) {
+    move(20);
+    const dt = 1 / (60 * rate);
+    let sum = 0;
+    for (let i = 0; i < 60 * rate; i++) sum += inp.withMouse(neutral, dt).yaw * dt;
+    near(sum, -0.05);
+  }
+});

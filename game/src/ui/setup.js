@@ -58,7 +58,7 @@ export function levelSetup(screens, mission, { progress, kicker, ftTag }) {
   const { ambient, payload } = mission;
   let strategy = mission.defaultStrategy;
   let design = { ...(screens.setupDesign ?? BASELINE_DESIGN) };
-  let tutorial = mission.id === "first-delivery" && !progress.tutorialDone();
+  let tutorial = mission.id !== "first-delivery" || !progress.tutorialDone();
   let tested = null;          // trial key of the last test flight shown
   let gen = 0;                // background fan runs: bumped to cancel stale ones
   let timer = 0, anim = 0;
@@ -141,7 +141,7 @@ export function levelSetup(screens, mission, { progress, kicker, ftTag }) {
         <div class="bf-label">Stars</div>
         <ul class="bf-stars">${mission.stars.map((g, k) => `<li class="${k < best ? "got" : ""}"><span class="st">★</span>${g.label}</li>`).join("")}</ul>
         ${tips.length ? `<details class="bf-tips"><summary>${icon("book", "ico")}Pilot tips <span>${tips.length}</span></summary><ul>${tips.map((b) => `<li>${b}</li>`).join("")}</ul></details>` : ""}
-        ${mission.id === "first-delivery" ? `<label class="bf-toggle"><span><b>Step-by-step tutorial</b><i>Shows every control as you fly</i></span><input type="checkbox" data-k="tutorial" ${tutorial ? "checked" : ""}><span class="bf-switch" aria-hidden="true"></span></label>` : ""}
+        <label class="bf-toggle"><span><b>Step-by-step tutorial</b><i>Highlights the next key as you fly</i></span><input type="checkbox" data-k="tutorial" ${tutorial ? "checked" : ""}><span class="bf-switch" aria-hidden="true"></span></label>
       </section>
       <section class="bf-col su-setup">
         <div class="bf-label">Fans <span class="lab-tag su-esc-only">cool the ESCs only</span><span class="su-sub">ESC peak · fan energy on this level</span></div>

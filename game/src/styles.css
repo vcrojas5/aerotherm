@@ -561,16 +561,57 @@ svg.board .dirlbl { font-size: 13px; fill: var(--paper); }
 .confetti i { position: absolute; top: -12px; width: 8px; height: 13px; border-radius: 2px; animation: fall linear forwards; }
 @keyframes fall { to { transform: translate(var(--dx), 105vh) rotate(var(--r)); } }
 
-/* tutorial coach */
-.coach { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); width: min(460px, 60vw); padding: 12px 16px 13px; border-left: 4px solid var(--air); pointer-events: none; }
-.coach.in { animation: coachin 0.35s ease-out; }
-@keyframes coachin { from { opacity: 0; transform: translate(-50%, -8px); } }
-.coach-step { font-size: 12px; color: var(--air); font-weight: 600; }
-.coach-title { font-size: 20px; font-weight: 700; margin-top: 2px; }
-.coach-body { font-size: 15px; margin-top: 3px; line-height: 1.4; }
-.coach-focus { outline: 2px solid var(--air); outline-offset: 3px; animation: focuspulse 1.2s ease-in-out infinite; }
-@keyframes focuspulse { 50% { outline-color: rgba(95,211,243,0.25); } }
-@media (prefers-reduced-motion: reduce) { .coach.in, .coach-focus { animation: none; } }
+/* A single live instruction, anchored to the objective. The radar and
+   instrument panels use this column's measured lower edge. */
+.hud-objective:has(.coach:not([hidden])) { width: min(360px, 31vw); background: rgba(13,23,36,.94); }
+#hud:has(.coach:not([hidden])) .prompt,
+.hud-objective:has(.coach[data-step="quiz"]:not([hidden])) .quiz-tip { display: none; }
+.hud-objective:has(.coach) .turn-cue { order: 1; }
+.hud-objective:has(.coach) { display: flex; flex-direction: column; }
+.coach { order: 2; margin: 12px -14px -10px; padding: 11px 15px 15px; text-align: left; border-top: 1px solid #385369; border-left: 4px solid var(--air); border-radius: 0 0 10px 10px; background: #102337; }
+.coach:empty { display: none; }   /* behind the how-to card, before the first instruction */
+/* no turn arrow while the guide says to stay still */
+.hud-objective:has(.coach:is([data-step="handover"], [data-step="pickup"], [data-step="delivery"]):not([hidden])) .turn-cue { display: none; }
+.coach-step { font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--air); }
+.coach-title { font-size: clamp(20px, 1.75vw, 25px); font-weight: 700; line-height: 1.1; margin: 4px 0 6px; }
+.coach-body { color: #d8e7f4; font-size: 17px; line-height: 1.3; }
+.guide-board, .guide-arrows { display: grid; gap: 3px; margin: 12px auto 0; }
+.guide-board > div { display: flex; gap: 3px; }
+.guide-board i, .guide-arrows i { display: grid; place-items: center; border-radius: 3px; background: #31495d; box-shadow: inset 0 -2px #1c3245; color: #bcd1df; min-width: 0; font-style: normal; font-size: 12px; font-weight: 600; line-height: 16px; height: 16px; }
+.guide-board i.lit, .guide-arrows i.lit { background: var(--air); box-shadow: inset 0 -2px #209ac0; color: #071523; font-weight: 700; }
+.coach[data-step="release"] .lit { color: var(--air); background: transparent; outline: 2px dashed var(--air); box-shadow: none; }
+.guide-board > div:last-child i { height: 22px; font-size: 15px; text-transform: uppercase; }
+.guide-arrows { grid-template-columns: repeat(3, 40px); gap: 4px; justify-content: center; }
+.guide-arrows i { font-family: Arial, sans-serif; font-size: 25px; height: 32px; }
+.guide-arrows i:first-child { grid-column: 2; }
+.guide-arrows i:nth-child(2) { grid-column: 1; }
+.guide-settings { display: flex; flex-wrap: wrap; gap: 16px; margin: 12px 0; color: var(--air); }
+.guide-settings input { accent-color: var(--air); }
+.hg-instruction { display: block; margin-top: 4px; font-size: 15px; font-weight: 400; color: #d8e7f4; }
+#hud.quiz-up .hud-objective:has(.coach) { width: min(304px, 29vw); }
+@media (max-height: 810px), (max-width: 1190px) {
+  .coach { padding: 8px 12px 10px; margin-top: 8px; }
+  .coach-title { font-size: 20px; }
+  .coach-body { font-size: 15px; }
+  .guide-board, .guide-arrows { margin-top: 7px; gap: 2px; }
+  .guide-board i { height: 13px; line-height: 13px; }
+  .guide-arrows i { height: 25px; font-size: 21px; }
+}
+@media (max-height: 675px) {
+  .coach-step, .guide-board > div:nth-child(2), .guide-board > div:nth-child(3) { display: none; }
+}
+
+#hud:has(.coach[data-step="climb"]:not([hidden])) .altitude {
+  background: #163749; color: var(--air); box-shadow: inset 0 0 0 2px var(--air); border-radius: 6px;
+}
+#hud:has(.coach) .hud-alert {
+  min-width: 0; width: clamp(280px, calc(100vw - 760px), 590px); padding: 12px 16px;
+}
+@media (max-height: 830px) {
+  #hud:has(.race-pos):has(.coach) .radar { width: 118px; }
+  #hud:has(.race-pos):has(.coach) .radar canvas { width: 110px; height: 110px; }
+  #hud:has(.coach) .rp-place { font-size: 54px; }
+}
 
 /* Design Lab */
 .design-bad { margin: 10px 0 0; padding: 10px 12px; border-left: 3px solid var(--danger); background: rgba(255, 77, 61, 0.08); font-size: 14px; line-height: 1.45; }
@@ -585,23 +626,6 @@ svg.board .dirlbl { font-size: 13px; fill: var(--paper); }
 .sheet { scroll-padding-bottom: 84px; }
 /* scroll cue (Screens.show): a shade at the foot while there is more below */
 .sheet.more-below:not(:has(> .actions:last-child))::after { content: ""; position: sticky; bottom: -26px; display: block; height: 30px; margin: -30px 0 0; z-index: 2; background: linear-gradient(rgba(15, 26, 40, 0), rgba(15, 26, 40, 0.9)); pointer-events: none; }
-
-/* tutorial coach while a quiz card shows: it steps aside until the gate
-   is passed (one prompt at a time, so nothing stacks over the rings) */
-#hud.quiz-up .coach:not(.big) { display: none; }
-
-/* tutorial, first step: every flight key, big, while on the pad */
-.coach.big { top: 12%; width: min(640px, 86vw); padding: 22px 28px 20px; border-left-width: 6px; }
-.coach.big .coach-step { font-size: 14px; }
-.coach.big .coach-title { font-size: clamp(28px, 3.4vw, 40px); margin-top: 4px; }
-.keys-big { display: grid; grid-template-columns: auto 1fr; gap: 10px 18px; align-items: center; margin-top: 14px; font-size: clamp(17px, 1.7vw, 21px); }
-.keys-big > div:nth-child(odd) { text-align: right; white-space: nowrap; }
-.keys-big kbd { font-size: 0.95em; min-width: 34px; padding: 3px 9px; }
-.big-foot { margin-top: 16px; font-size: clamp(16px, 1.5vw, 19px); color: var(--air); font-weight: 600; }
-#hud.tut-big .prompt { display: none; }
-/* First Delivery opens on a quiz gate: its question waits until the
-   big "How to fly" card is gone (you are up and moving), so they never stack */
-#hud.tut-big .panel.quiz { display: none; }
 
 /* one marker per quiz answer ring, same size, each in its ring's colour */
 .marker.quizmark { display: grid; place-items: center; font-weight: 700; font-size: 15px; text-shadow: 0 1px 2px rgba(0,0,0,0.7); }
@@ -1174,6 +1198,11 @@ h2 .ft-tag { margin: 0 0 0 10px; font-size: 13px; }
 .su-job .bf-stars li { font-size: 14.5px; line-height: 1.3; }
 .su-job .bf-tips { margin-top: 12px; padding-top: 10px; }
 .su-job .bf-toggle { margin-top: 12px; padding-top: 12px; }
+@media (max-height: 840px) {   /* Paris's rivals and the tutorial switch fit 1280x800 */
+  .su-job .bf-toggle { margin-top: 8px; padding-top: 8px; }
+  .su-job .bf-toggle i { display: none; }
+  .su-job .bf-tips { margin-top: 8px; padding-top: 6px; }
+}
 /* fans: a segmented control whose segments show what each setting does here */
 .su-fans { padding: 3px; gap: 3px; }
 .su-fans .choice.su-fan { height: auto; display: grid; grid-template-columns: 1fr; justify-items: start; gap: 4px; padding: 8px 10px 8px; text-align: left; font-size: 15px; }
@@ -2049,7 +2078,24 @@ h2 .ft-tag { margin: 0 0 0 10px; font-size: 13px; }
 }
 .mission-results .results:focus-visible { outline-offset: -3px; }
 .mission-results .res-card > :last-child { margin-bottom: 0; }
-.hg-panel:not(.rf-panel) .hg-feedback:empty { display: none; }
+.hg-panel .hg-feedback:empty { display: none; }
+.rf-panel .rf-check { grid-template-columns: 1fr 1fr; }
+.rf-panel .rf-check li { padding: 6px; gap: 5px; font-size: 14px; }
+.rf-panel .hg-idea { margin-top: 8px; padding: 8px 12px; }
+.rf-panel .hg-short { margin-top: 6px; font-size: 14px; }
+.rf-panel .hg-sheet { margin-top: 10px; padding-top: 6px; }
+.rf-panel .rf-go { padding-top: 8px; }
+.rf-panel:has(.rf-note) .hg-tiles > div { padding: 6px 8px; }
+.rf-panel:has(.rf-note) .hg-ask, .rf-panel:has(.rf-note) .hg-idea p { line-height: 1.3; }
+.rf-panel:has(.rf-note) .hg-actions { margin-top: 4px; }
+.rf-panel:has(.rf-note) .rf-note { padding: 6px 10px; }
+.rf-panel .rf-go button[disabled] { font-size: 16px; padding: 7px 12px; }
+@media (max-height: 810px) {
+  .hg-panel { padding: 14px 16px; }
+  .hg-panel .hg-ask, .hg-panel .hg-idea p { line-height: 1.28; }
+  .rf-panel .hg-actions, .rf-panel .hg-feedback { margin-top: 5px !important; }
+  .rf-panel .hg-actions button { padding: 6px 10px; }
+}
 .hg-panel h2, .mission-results .res-title h2 { letter-spacing: -0.025em; }
 .hg-panel .hg-ask:not(.rf-ok) {
   border-left-color: var(--trim);

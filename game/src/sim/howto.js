@@ -22,7 +22,7 @@ const pickup = (m) => m.route.stops?.[0]?.name;
 const HOWTO = {
   "first-delivery": (m) => ({
     situation: `A mild ${m.ambient} °C day. Pick up the medicine at the ${pickup(m)}, fly five quiz gates, drop it on the hospital roof.`,
-    keys: [["W A S D", "Fly"], ["Space / Shift", "Up / down"], ["Q E", "Turn"]],
+    keys: [["↑ ↓", "Forward / brake"], ["Space / Shift", "Up / down"], ["← →", "Turn or move the mouse"]],
     lose: "Any part over its temperature limit cuts out, and the drone falls.",
     tip: "At a pad, hover low or land for 3 s. At a gate, fly through the ring with the right answer.",
   }),
@@ -34,25 +34,25 @@ const HOWTO = {
   }),
   "dinner-rush": (m) => ({
     situation: `You take over mid-shift with ${Math.round(prewarmState(m.prewarm, { payload: m.payload, ambient: m.ambient }).soc * 100)} % battery. ${["One", "Two", "Three", "Four", "Five"][m.delivery.orders.length - 1]} orders to pick up and drop off.`,
-    keys: [["Shift", "Land on the pad"], ["Space", "Take off again"], ["W", "Fly to the next stop"]],
+    keys: [["Shift", "Land on the pad"], ["Space", "Take off again"], ["↑", "Fly to the next stop"]],
     lose: "At 20 % battery the power is cut, and the drone falls.",
     tip: "Land on the pads (the motors stop, no battery used). Hovering drains it fastest.",
   }),
   "street-race": (m) => ({
     situation: `${m.rivals.length + 1} drones race ${m.route.gates.length} quiz gates, picking up at the ${pickup(m)} on the way. ${m.ambient} °C at night; every motor is warm.`,
-    keys: [["B", "Boost: 16 → 24 m/s"], ["W A S D", "Fly"], ["Space / Shift", "Up / down"]],
+    keys: [["B", "Hold to boost · 16 → 24 m/s"], ["↑ ↓", "Forward / brake"], ["Space / Shift", "Up / down"]],
     lose: "Motors over 80 °C cut out, and the drone falls.",
     tip: "Boost on the straights only. The fans can't cool the motors. A wrong ring: no boost until the next gate.",
   }),
   "fan-failure": (m) => ({
     situation: `${m.ambient} °C, a hot drone, antivenom on ${pickup(m).replace(/^The /, "the ")}'s head, and the cooling fans will fail ${m.fanFailAfter} s after take-off.`,
-    keys: [["W", "Fly fast and level"], ["Space / Shift", "Up / down"], ["Q E", "Turn"]],
+    keys: [["↑", "Fly fast and level"], ["Space / Shift", "Up / down"], ["← →", "Turn or move the mouse"]],
     lose: "ESCs over 85 °C cut out, and the drone falls.",
     tip: "Without fans only less power cools the ESCs: don't hover or climb more than you must.",
   }),
   "deep-dive": (m) => ({
     situation: `${Math.round(m.ambient)} °C air, ${Math.round(GULF.sea_temp)} °C sea. Drop in at the ${pickup(m).toLowerCase()}, swim ${m.route.gates.length} quiz gates into the cave, through the squeeze, up to the diver in the air pocket.`,
-    keys: [["Shift", "Down onto the water: dive"], ["B", "Ballast: flood / blow"], ["Space", "Up: hold it to breach"]],
+    keys: [["Shift", "Tap to lower gently"], ["B", "Press once to fill, again to empty"], ["Space", "Up: hold it to breach"]],
     lose: "Motors over 80 °C cut out. In this hot air the sealed motors heat fast.",
     tip: "Keep the air legs short: the sea cools the motors. Enter the water slowly, under 2 m/s. In the pocket, land to hand over.",
   }),
